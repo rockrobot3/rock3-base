@@ -5,6 +5,7 @@
 //! 收紧 0750 与运维属组；落盘句柄/字节预算/冷却重试住 [`super`]。
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// per-unit 日志目录的派生单点：socket 全路径 + `.log` 后缀（批N4 件八定形，批N5
 /// 件二笔2 迁本文件供两路共用——supervisor 的 per-unit 文件与 rrd 自身落盘同一
