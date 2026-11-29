@@ -156,6 +156,27 @@ fn counters_accumulate() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 数据目录自建（批357）：RR3_DATA_DIR 指向不存在的嵌套路径——出厂镜像的
+/// rr_data 分区出厂为空、`/data/rr3` 无人预建的同病形。rrd 必须自建目录并回写
+/// `boots`：单测只证 store 层，这里走完整 daemon 链（启动加载 → 回写 → 落盘）。
+#[test]
+fn counters_creates_dir() {
+    let (root, _) = scratch_dir("rrd-counters-mkdir");
+    let dir = root.join("missing").join("nested");
+    let path = dir.join("counters.json");
+    let envs = [("RR3_DATA_DIR", dir.to_str().unwrap())];
+    let t = boot_persist("counters-mkdir", &envs);
+    assert!(
+        path.is_file(),
+        "rrd 应自建数据目录并回写 counters.json: {path:?}"
+    );
+    let stored: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).expect("counters.json 合法");
+    assert_eq!(stored["boots"], 1, "首启回写 boots=1: {stored}");
+    drop(t);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 第一世：启动自增 boots（=1）并回写；模块一拍带 counters 的心跳落盘。
 fn first_life(dir: &Path, path: &Path, envs: &[(&str, &str)]) {
     let t = boot_persist("counters-gen1", envs);
