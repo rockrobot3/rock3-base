@@ -18,6 +18,17 @@ extern crate alloc;
 #[cfg(not(target_os = "none"))]
 extern crate std;
 
+/// 发布版本：编译期嵌入仓根 `VERSION`。真值单点放本 crate——rrd（守护侧）与六个
+/// 模块（`rr3mod` 及直依）都依赖 rr-ipc，是两侧唯一的共同底座；此前 rrd 横幅与
+/// 六模块自述各自写死 `0.0.1`，发布到 0.0.8 后板上日志仍在印旧号。
+pub const RR3_BUILD_VERSION: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../VERSION"));
+
+/// 嵌入版本行去掉尾部换行（`include_str!` 原样带换行）。
+pub fn rr3_build_version() -> &'static str {
+    RR3_BUILD_VERSION.trim()
+}
+
 // 板侧绑定载荷真值（批N4 件七(b) 基-24 桥上配置腿）：no_std 纯 core，宿主
 // （rr-hal 下发腿）与板侧（esp32-periph-base 接收腿）两侧消费；JSON 遍历留
 // 各自消费面（本 crate 不引 serde_json——no_std 纪律）。

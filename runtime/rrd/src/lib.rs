@@ -63,16 +63,9 @@ pub(crate) fn rr3_lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub const RRD_UNSUPPORTED: &str =
     "rrd: 本平台不支持 UDS 总线（需 Unix；Windows 侧只编译协议层与平台无关逻辑）";
 
-/// 发布版本：编译期嵌入仓根 `VERSION`（与 `rr3-pack` 的 deb 版本、发布 tag 同源）。
-/// 横幅是板上唯一"这一跑是哪个发布版"的可见凭证——写死在源码里必然随版本漂移
-/// （此前长期印 `rrd 0.0.1`，而仓根已推进到 0.0.8，现场无法据此判断装的是哪一版）。
-pub const RR3_BUILD_VERSION: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../VERSION"));
-
-/// 嵌入的版本行去掉尾部换行（`include_str!` 原样带换行）。
-pub fn rr3_build_version() -> &'static str {
-    RR3_BUILD_VERSION.trim()
-}
+/// 发布版本：真值单点在 `rr-ipc`（rrd 与六模块共同依赖的底座），本处再导出供
+/// 横幅与用例使用——不在 rrd 再嵌一份，避免同一事实两处 include。
+pub use rr_ipc::{rr3_build_version, RR3_BUILD_VERSION};
 
 /// 启动横幅。主题数来自装载结果，不得写死 21；版本取编译期嵌入值，不写死。
 pub fn rr3_banner(contract: u32, manifest: u32, bus: &str, topics: usize) -> String {
