@@ -17,6 +17,7 @@ path = "src/lib.rs"
 rr-ipc = { path = "../rr-ipc" }
 # OTA 签名/验签（ADR-0026）：Ed25519 用纯 Rust 实现，避免目标 C 工具链与
 # 外部 openssl 依赖；zeroize 让签名密钥离开作用域即擦除。sha2 同一棵树，
-# 不另引 hash crate。
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+# 不另引 hash crate。3.0 起依赖 curve25519-dalek 5.x——RUSTSEC-2026-0620
+# （AVX-512 后端标量乘缺陷）的 patched 线；3.0 无 `std` feature，只开 zeroize。
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 sha2 = "0.10"
