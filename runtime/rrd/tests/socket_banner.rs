@@ -26,7 +26,7 @@ fn banner_show_absolute() {
     // 横幅若按原词回显，这里超时并把实际读到的日志打出来。
     let mut rrd = RrdTest::rr3_spawn(&abs, Some(Path::new("/tmp")), Path::new(&name));
 
-    let banner = rrd.rr3_wait_log("rrd 0.0.1");
+    let banner = rrd.rr3_wait_log(&format!("rrd {}", rrd::rr3_build_version()));
     assert!(
         banner.contains(&format!("bus {},", abs.display())),
         "版本横幅的 bus 字段也必须是解析后的绝对路径，实际: {banner}"
