@@ -2,7 +2,8 @@
 //! linux（chardev UAPI）GPIO 数字输出后端：LED / 继电器。
 //!
 //! 编译门单重 `target_os = "linux"`，无 feature；libc 仅取 `ioctl`/`close` extern。
-//! 主机 CI 不编译；验证 = aarch64 musl 交叉 check + 板上 `cargo test`（不触真件）。
+//! 验证面 = 宿主 gate（x86_64-linux 同过平台门：check/test/clippy）+ 交叉腿随 rrd
+//! 编译（aarch64 musl / riscv64 gnu）+ 板上 `cargo test`（不触真件）。
 //!
 //! 接口：GPIO chardev UAPI v1（`/dev/gpiochipN`，sysfs 已弃用）：`GPIO_GET_LINEHANDLE_IOCTL`
 //! 取 OUTPUT 句柄，`GPIOHANDLE_SET/GET_LINE_VALUES_IOCTL` 写/读电平。芯片/线偏移由描述符

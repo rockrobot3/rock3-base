@@ -2,8 +2,9 @@
 //! linux（I2C）电池读数后端：INA219 总线电压 / 电流（BOM #5，0x40）。
 //!
 //! 编译门单重 `target_os = "linux"`，无 feature；I2C 传输原语（ioctl/read/write）
-//! 在 i2c 子模块，本文件只用 libc 的 `close`。主机 CI 不编译本文件，验证 =
-//! aarch64 musl 交叉 check + 板上 `cargo test`（换算纯函数与假设备错误路径，不触真件）。
+//! 在 i2c 子模块，本文件只用 libc 的 `close`。验证面 = 宿主 gate（x86_64-linux 同过
+//! 平台门：check/test/clippy）+ 交叉腿随 rrd 编译（aarch64 musl / riscv64 gnu）+
+//! 板上 `cargo test`（换算纯函数与假设备错误路径，不触真件）。
 //! 接口：I2C chardev UAPI（`/dev/i2c-N`），`I2C_SLAVE` 定址，原生寄存器读 = 写
 //! 1 字节寄存器号 + 读 2 字节（大端，与 `i2cget w` 的小端字不同，对拍先交换）。
 //! INA219：0x00 配置（复位值 0x399F = devices.toml 的 `id_reg.expect`）、0x02 总线
