@@ -275,3 +275,37 @@ fn key_id_stable() {
     assert_ne!(rr3_key_id(&pubkey()), rr3_key_id(&[9u8; 32]));
     assert_eq!(rr3_hex_encode(&key_id()).len(), 16);
 }
+
+/// RFC 8032 §7.1 标准向量（TEST 1 空消息 / TEST 3 两字节）：签名实现替换
+/// （`ed25519-dalek` 2.2 → 3.0，RUSTSEC-2026-0620 修复）后的**标准符合性**判据——
+/// 自签自验只证内部自洽，跨实现互通与既有制品验签靠标准向量钉住。
+#[test]
+fn rfc8032_vectors_hold() {
+    let cases: [(&str, &[u8], &str, &str); 2] = [
+        (
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+            b"",
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        ),
+        (
+            "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+            &[0xaf, 0x82],
+            "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+        ),
+    ];
+    for (sk_hex, msg, pk_hex, sig_hex) in cases {
+        let seed = rr3_seed_parse(sk_hex).unwrap();
+        let want_pk = rr3_pubkey_parse(pk_hex).unwrap();
+        let want_sig = rr3_signature_parse(sig_hex).unwrap();
+        assert_eq!(rr3_pubkey(&seed), want_pk, "公钥须与 RFC 8032 向量一致");
+        assert_eq!(rr3_sign(msg, &seed), want_sig, "签名须与 RFC 8032 向量一致");
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&want_pk).unwrap();
+        let sig = ed25519_dalek::Signature::from_bytes(&want_sig);
+        assert!(
+            vk.verify_strict(msg, &sig).is_ok(),
+            "标准向量须通过严格验签"
+        );
+    }
+}
