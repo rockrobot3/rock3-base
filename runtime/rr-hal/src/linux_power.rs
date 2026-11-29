@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! linux（I2C）电池读数后端：INA219 总线电压 / 电流（BOM #5，0x40）。
 //!
-//! 编译门单重 `target_os = "linux"`，无 feature；libc 仅取 ioctl/read/write/close
-//! 的 extern 声明。主机 CI 不编译本文件，验证 = aarch64 musl 交叉 check + 板上
-//! `cargo test`（换算纯函数与假设备错误路径，不触真件）。
+//! 编译门单重 `target_os = "linux"`，无 feature；I2C 传输原语（ioctl/read/write）
+//! 在 i2c 子模块，本文件只用 libc 的 `close`。主机 CI 不编译本文件，验证 =
+//! aarch64 musl 交叉 check + 板上 `cargo test`（换算纯函数与假设备错误路径，不触真件）。
 //! 接口：I2C chardev UAPI（`/dev/i2c-N`），`I2C_SLAVE` 定址，原生寄存器读 = 写
 //! 1 字节寄存器号 + 读 2 字节（大端，与 `i2cget w` 的小端字不同，对拍先交换）。
 //! INA219：0x00 配置（复位值 0x399F = devices.toml 的 `id_reg.expect`）、0x02 总线
@@ -20,13 +20,12 @@ use std::sync::Mutex;
 
 use crate::{Rr3BatteryState, Rr3ErrText, Rr3HalError, Rr3Power};
 
+mod i2c;
+
+use i2c::{rr3_bad_text, rr3_reg_read, rr3_reg_write_u16, rr3_slave_set};
+
 /// I2C chardev 设备根（构造参数是测试/夹具的根目录接缝；真实路径 = `{root}/i2c{N}`）
 pub const RR3_I2C_DEV_ROOT_DEFAULT: &str = "/dev";
-
-/// `I2C_SLAVE`（i2c-dev.h `_IO(0x07, 0x03)` = 0x0703）：设从地址。libc 0.2
-/// 的 musl 面未导出 I2C 常量组（glibc/musl 差异），照 GPIO 批先例自定义
-/// 硬编码——i2c-dev.h 定值不随内核版本漂移，单测钉死。
-const I2C_SLAVE_IOCTL: u32 = 0x0703;
 
 /// INA219 寄存器：配置（0x00，上电复位值即契约 `id_reg.expect`）
 const INA219_REG_CONFIG: u8 = 0x00;
@@ -91,24 +90,6 @@ impl Rr3InaCal {
             )
         })
     }
-}
-
-/// 定从地址（`I2C_SLAVE` ioctl）：失败点名总线路径与地址（errno 就地取出）。
-fn rr3_slave_set(fd: std::os::raw::c_int, bus_path: &Path, addr: u8) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，I2C_SLAVE 是 i2c-dev.h 定值 ioctl（0x0703），参数
-    // 为 7-bit 从地址。errno 在 File drop 前取出（close 可能改写 errno）。
-    let ret = unsafe { libc::ioctl(fd, I2C_SLAVE_IOCTL as _, addr as u32) };
-    if ret < 0 {
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-        let detail = std::io::Error::from_raw_os_error(errno);
-        return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
-            &format!(
-                "i2c {:?} 设从地址 {addr:#04x} 失败: {detail}（errno {errno}）",
-                bus_path.display()
-            ),
-        )));
-    }
-    Ok(())
 }
 
 /// linux I2C INA219 电池读数（[`crate::Rr3Power`] 的 linux 后端）。
@@ -218,11 +199,6 @@ impl Rr3LinuxIna219 {
     }
 }
 
-/// 统一错误构造：点名文案直进 `InvalidParam`（ioctl/IO 面共用同一出口）。
-fn rr3_bad_text(msg: &str) -> Rr3HalError {
-    Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(msg))
-}
-
 /// 0x00 读回与契约期望不符：read 已回错 = 总线无应答（没接/坏线）；读回值不符 =
 /// 应答了但不是该器件或已被重配——两类故障文案分开，现场不用猜。
 fn rr3_bad_id(got: u16, bus: &Path) -> Rr3HalError {
@@ -230,46 +206,6 @@ fn rr3_bad_id(got: u16, bus: &Path) -> Rr3HalError {
         "INA219 器件校验失败（{:?}）：0x00 配置寄存器读回 {got:#06x}，契约期望 {RR3_INA219_ID_EXPECT:#06x}——型号不符，或已被其他驱动重配（判据取上电复位值）",
         bus.display()
     ))
-}
-
-/// 16-bit 寄存器值的原生大端帧（寄存器号 + 高字节 + 低字节）。
-fn rr3_reg_frame(reg: u8, val: u16) -> [u8; 3] {
-    [reg, (val >> 8) as u8, val as u8]
-}
-
-/// 写一帧（地址相位）：失败点名寄存器号、帧长与 errno。
-fn rr3_reg_send(fd: std::os::raw::c_int, frame: &[u8]) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，缓冲区与长度配对
-    let wr = unsafe { libc::write(fd, frame.as_ptr() as *const libc::c_void, frame.len()) };
-    if wr != frame.len() as isize {
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-        return Err(rr3_bad_text(&format!(
-            "i2c 写寄存器 {:#04x}（{}B 帧）失败（errno {errno}——地址无应答或 NACK）",
-            frame[0],
-            frame.len()
-        )));
-    }
-    Ok(())
-}
-
-/// 写 16-bit 寄存器值（INA219 校准寄存器用：指针 + 2 字节原生大端）。
-fn rr3_reg_write_u16(fd: std::os::raw::c_int, reg: u8, val: u16) -> Result<(), Rr3HalError> {
-    rr3_reg_send(fd, &rr3_reg_frame(reg, val))
-}
-
-/// 读 2 字节寄存器值：先写 1 字节寄存器号（地址相位）再读（原生大端）。
-fn rr3_reg_read(fd: std::os::raw::c_int, reg: u8) -> Result<[u8; 2], Rr3HalError> {
-    rr3_reg_send(fd, &[reg])?;
-    let mut buf = [0u8; 2];
-    // SAFETY：fd 合法，缓冲区与长度配对
-    let rd = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, 2) };
-    if rd != 2 {
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-        return Err(rr3_bad_text(&format!(
-            "i2c 读寄存器 {reg:#04x} 失败（{rd}/2 字节，errno {errno}——地址无应答或 NACK）"
-        )));
-    }
-    Ok(buf)
 }
 
 impl Drop for Rr3LinuxIna219 {
@@ -308,6 +244,7 @@ impl Rr3Power for Rr3LinuxIna219 {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    use super::i2c::{rr3_reg_frame, I2C_SLAVE_IOCTL};
     use super::*;
 
     /// I2C_SLAVE ioctl 号钉死 i2c-dev.h 定值 `_IO(0x07, 0x03)` = 0x0703
