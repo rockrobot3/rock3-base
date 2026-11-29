@@ -218,7 +218,7 @@ impl Rr3Ssd1306I2cDisplay {
             .open(&path)
             .map_err(|e| {
                 Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                    "oled 打开 {:?} 失败: {e}（总线不在位或权限不足——raspi-config 需开 I2C）",
+                    "oled 打开 {:?} 失败: {e}（无此节点=总线未启用或模块未加载；EACCES=当前用户读写不了该节点，需在 i2c 组或改权限）",
                     path.display()
                 )))
             })?;
