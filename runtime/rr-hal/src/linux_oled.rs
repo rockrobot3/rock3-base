@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Linux（I2C）SSD1306 OLED 显示后端：128x64 单色屏。
 //!
-//! 编译门单重 `target_os = "linux"`：只取 `ioctl`/`write`/`close` extern。验证 = aarch64
-//! musl 交叉 check + 板上 `cargo test -p rr-hal`（纯函数与错误传播，不触真硬件）。
+//! 编译门单重 `target_os = "linux"`：只取 `ioctl`/`write`/`close` extern。验证面 = 宿主
+//! gate（x86_64-linux 同过平台门：check/test/clippy）+ 交叉腿随 rrd 编译 + 板上
+//! `cargo test -p rr-hal`（纯函数与错误传播，不触真硬件）。
 //!
 //! 接口：i2c-dev UAPI（`/dev/i2c-N`），`I2C_SLAVE` 定从地址；0x00 走命令、0x40 走显存。
 //! 水平寻址 + 列/页窗口（0x21/0x22）限定整帧写 0..127 × 0..7，指针跨事务自增。

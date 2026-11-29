@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! linux（sysfs PWM）舵机后端：SG90 硬件 PWM。
 //!
-//! 编译门单重 `target_os = "linux"`——纯 std（sysfs），无外部依赖。验证 = aarch64 musl
-//! 交叉 check + 板上 `cargo test -p rr-hal`（临时目录假 sysfs 树，不触真硬件）。
+//! 编译门单重 `target_os = "linux"`——纯 std（sysfs），无外部依赖。验证面 = 宿主 gate
+//! （x86_64-linux 同过平台门：check/test/clippy）+ 交叉腿随 rrd 编译 + 板上
+//! `cargo test -p rr-hal`（临时目录假 sysfs 树，不触真硬件）。
 //!
 //! 接口：`/sys/class/pwm/pwmchipN/{export,unexport,pwmM/…}`。SG90：50Hz（20ms），脉宽
 //! 0.5–2.5ms 线性映射 0–180°；通道经 `RR3_HAL_PWM_CHIP` / `RR3_HAL_PWM_CHANNEL` 选。

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Linux（spidev UAPI）MAX7219 LED 点阵显示后端：真件档。
 //!
-//! 编译门单重 `target_os = "linux"`：只取 `ioctl` extern（musl 静态）；验证 = aarch64 musl 交叉 check + 板上真件。
+//! 编译门单重 `target_os = "linux"`：只取 `ioctl` extern（musl 静态）；验证面 = 宿主
+//! gate（x86_64-linux 同过平台门：check/test/clippy）+ 交叉腿随 rrd 编译 + 板上真件。
 //!
 //! 接口：spidev（模式 0 / MSB first / 8 bit / 1 MHz），一次 `write()` 内 CS 低→高 = 16-bit 包锁存语义。
 //!
