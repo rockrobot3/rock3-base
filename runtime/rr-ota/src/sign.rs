@@ -21,7 +21,7 @@ mod version;
 pub use crypto::{rr3_key_id, rr3_manifest_expect, rr3_pubkey, rr3_sign, rr3_verify_signed};
 pub use hex::{rr3_hex_encode, rr3_pubkey_parse, rr3_seed_parse, rr3_signature_parse};
 pub use image::{rr3_image_check, rr3_image_digest};
-pub(super) use manifest::rr3_u64_parse;
+pub(crate) use manifest::rr3_u64_parse;
 pub use manifest::{rr3_manifest_parse, rr3_manifest_render};
 pub use version::{rr3_version_cmp, rr3_version_parse, Rr3Version};
 

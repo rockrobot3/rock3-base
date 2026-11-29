@@ -219,7 +219,7 @@ fn rr3_image_name_check(s: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn rr3_u64_parse(s: &str, what: &str) -> Result<u64, String> {
+pub(crate) fn rr3_u64_parse(s: &str, what: &str) -> Result<u64, String> {
     if !s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!("{what} 只收十进制无符号整数（实得 {s:?}）"));
     }
