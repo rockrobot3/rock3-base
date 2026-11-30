@@ -118,6 +118,15 @@ case "$1" in
 			echo "S99rrd: /usr/bin/rrd-supervise 缺席（镜像装配缺件，拒绝裸起 rrd）"
 			exit 1
 		}
+		# 双启防抖（批470）：壳会持续重试，重复 start 会起第二个壳与第二个 rrd
+		# （bind 失败后每 2s 刷一行日志）。已有存活壳即拒绝，运维按 restart 走。
+		if [ -f /var/run/rrd.pid ]; then
+			oldpid=$(cat /var/run/rrd.pid 2>/dev/null)
+			if [ -n "${oldpid}" ] && kill -0 "${oldpid}" 2>/dev/null; then
+				echo "S99rrd: 已有守护壳在跑（pid=${oldpid}），拒绝重复启动"
+				exit 0
+			fi
+		fi
 		# 装载正门（基-23）：与发行版快路轨 rrd.service 的 ExecStart 三参数同形——
 		# 两轨注入约定同源，装配链（装载/查册/缺格判定/manifest 解析）在 bind 前完成，
 		# 缺册/缺格 fail-closed 点名。不再逐个 --manifest（与 --profile 同给 rrd 在
@@ -161,7 +170,15 @@ case "$1" in
 		start-stop-daemon -K -p /var/run/rrd.pid
 		;;
 	restart)
+		# 先等壳退出（最多 3s）再起：stop 只发信号，壳还要转交子进程并收尾；
+		# 不等就会撞上双启防抖而被拒绝（批470）。
 		"$0" stop
+		i=0
+		while [ "$i" -lt 3 ] && [ -f /var/run/rrd.pid ]; do
+			kill -0 "$(cat /var/run/rrd.pid 2>/dev/null)" 2>/dev/null || break
+			sleep 1
+			i=$((i + 1))
+		done
 		"$0" start
 		;;
 	*)

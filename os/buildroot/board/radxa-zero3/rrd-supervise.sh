@@ -17,7 +17,15 @@ log=${RR3_SUPERVISE_LOG:-/var/log/rrd-supervise.log}
 child_pid_file=${RR3_SUPERVISE_CHILD_PID:-/var/run/rrd-child.pid}
 restart_secs=${RR3_SUPERVISE_RESTART_SECS:-2}
 
+# 日志有界（批470）：崩溃环下每 2s 一行，无上界会持续吃 /var/log（tmpfs，吃的是
+# 内存）。单代轮转与 rrd 自身日志同策：超 64KiB 即把当前文件挪成 .1（旧 .1 覆盖），
+# 新文件重新计——上界 = 64KiB × 2，崩溃原因保留最近一代足够定位。
 rr3_sv_log() {
+	sz=$(wc -c <"$log" 2>/dev/null || echo 0)
+	if [ "${sz:-0}" -gt 65536 ]; then
+		rm -f "${log}.1" 2>/dev/null || true
+		mv "$log" "${log}.1" 2>/dev/null || true
+	fi
 	printf 'rrd-supervise: %s\n' "$*" >>"$log" 2>/dev/null || true
 }
 
@@ -80,7 +88,11 @@ EOS
 #!/bin/sh
 exec sleep 30
 EOS
-	chmod 0755 "$dir/fake" "$dir/idle"
+	cat >"$dir/ok" <<'EOS'
+#!/bin/sh
+exit 0
+EOS
+	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok"
 	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
 		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>&1 || fail=1
 	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
@@ -101,6 +113,16 @@ EOS
 		echo "PASS  self-test/TERM 转交子进程并退出"
 	else
 		echo "FAIL  self-test/TERM 转交（rc=${rc}）"
+		fail=1
+	fi
+	printf '%70000s\n' '' >"$dir/log3"
+	RR3_SUPERVISE_LOG="$dir/log3" RR3_SUPERVISE_CHILD_PID="$dir/pid3" \
+		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
+	sz3=$(wc -c <"$dir/log3" 2>/dev/null || echo 0)
+	if [ "${sz3:-0}" -lt 512 ] && [ -f "$dir/log3.1" ]; then
+		echo "PASS  self-test/日志超界轮转（上界 64KiB×2）"
+	else
+		echo "FAIL  self-test/日志轮转（当前 ${sz3} 字节）"
 		fail=1
 	fi
 	return "$fail"
