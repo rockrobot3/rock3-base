@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+//! log 模块单测（自同名内联模块原样抽出，判据不变）：环形裁剪/最后 N 行、
+//! 单行原子写与日志面形状。
+
+use super::*;
+
+/// 环形裁剪语义（批N5 件二）：满则丢最旧、尾部恒是新行；容量调小时环一次性
+/// 收敛到容量以内（批N5 件二笔1 的 while 循环是钉这条的——只丢一个的写法
+/// 会让"cap 从 512 改 8"之后环永远缩不回 8）
+#[test]
+fn ring_last_cap_shrink() {
+    let mut ring = VecDeque::new();
+    for i in 0..4 {
+        rr3_ring_push(&mut ring, format!("l{i}"), 2);
+    }
+    assert_eq!(
+        ring.iter().map(String::as_str).collect::<Vec<_>>(),
+        vec!["l2", "l3"],
+        "满则丢最旧，环里恒是最后 cap 行"
+    );
+    // 容量调小的一次性收敛：环长 2 > 新 cap 1，下一推连丢到容量以内
+    rr3_ring_push(&mut ring, "l4".into(), 1);
+    assert_eq!(
+        ring.iter().map(String::as_str).collect::<Vec<_>>(),
+        vec!["l4"],
+        "容量调小后环必须收敛到新容量以内"
+    );
+}
+
+/// 日志查询核（ctl.logs）：前缀过滤 + 尾行裁剪；0 = 不限，空前缀 = 不过滤。
+#[cfg(unix)]
+#[test]
+fn log_prefix_tail() {
+    let lines: VecDeque<String> = [
+        "rrd: 启动摘要 x",
+        "rrd: 轮次 1: ASR 失败",
+        "rrd: 启动摘要 y",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert_eq!(
+        rr3_log_filter(&lines, "", 0).len(),
+        3,
+        "空前缀不限尾数须全回"
+    );
+    assert_eq!(
+        rr3_log_filter(&lines, "启动摘要", 0),
+        vec!["rrd: 启动摘要 x", "rrd: 启动摘要 y"],
+        "前缀过滤按子串命中"
+    );
+    assert_eq!(
+        rr3_log_filter(&lines, "", 1),
+        vec!["rrd: 启动摘要 y"],
+        "尾行裁剪取最后 N 行"
+    );
+    assert_eq!(
+        rr3_log_filter(&lines, "启动摘要", 1),
+        vec!["rrd: 启动摘要 y"],
+        "过滤后裁剪"
+    );
+    assert!(rr3_log_filter(&lines, "不存在", 0).is_empty());
+}
+
+/// 容量定格一次（首份胜出）：重复 set 不覆盖——容量是 boot 期事实，运行期不改。
+/// 全 crate 单测只有本用例 set（OnceLock 进程级单次，别处再 set 会互相污染）。
+#[test]
+fn log_cap_once_wins() {
+    assert!(!rr3_log_ring_cap_set(0), "0 容量拒定格（入环会持锁死转）");
+    assert!(rr3_log_ring_cap_set(8), "首次 set 必须成功");
+    assert!(!rr3_log_ring_cap_set(999), "重复 set 必须失败（首份胜出）");
+    assert_eq!(rr3_log_ring_cap(), 8);
+}
+
+/// 日志目录落位与收紧（0750）：other 无份，与 socket 0o660 的组模型对齐。
+#[cfg(unix)]
+#[test]
+fn log_dir_locks_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("rr3-rrd-logdir-{}-{nanos}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = rr3_log_dir_ensure(&base.join("rr3.sock")).unwrap();
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o750, "日志目录须 0750（other 无份）");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 回填行集（批N5 件二笔2）：取尾 cap 行、push_front 消费序（最新在前）；
+/// drop_first 只丢块首可能截断的半行；空文本回填空。
+#[test]
+fn backfill_push_order() {
+    let text = "l0\nl1\nl2\nl3";
+    assert_eq!(
+        rr3_backfill_lines(text, false, 2),
+        vec!["l3".to_string(), "l2".to_string()],
+        "尾 cap 行、最新在前：依次 push_front 后 l2 在环头、l3 在环尾（时序与文件一致）"
+    );
+    assert_eq!(
+        rr3_backfill_lines(text, true, 3),
+        vec!["l3".to_string(), "l2".to_string(), "l1".to_string()],
+        "drop_first 只丢 l0，不影响尾部选取"
+    );
+    assert!(rr3_backfill_lines("", false, 4).is_empty(), "空文件回填空");
+    // 尾块切在多字节字符中间：有损解码后块首是残行（替换符），drop_first 丢它
+    assert_eq!(
+        rr3_backfill_lines("\u{FFFD}\u{FFFD}行\nl1\nl2", true, 9),
+        vec!["l2".to_string(), "l1".to_string()],
+        "块首残行丢弃，其后行照常回填"
+    );
+    assert!(
+        rr3_backfill_lines("", true, 4).is_empty(),
+        "空尾块 + drop_first 不得越界"
+    );
+    // 块首是否残行：文件头不丢；前一字节是换行 = 完整行保留；否则丢；
+    // 前一字节读不到按残行保守处理
+    assert!(!rr3_tail_partial(Some(b'\n'), 0), "文件头无残行");
+    assert!(
+        !rr3_tail_partial(Some(b'\n'), 99),
+        "起点前一字节换行 = 块首行完整，不丢"
+    );
+    assert!(rr3_tail_partial(Some(b'x'), 99), "切在行中 = 残行");
+    assert!(rr3_tail_partial(None, 99), "前字节取不到按残行保守");
+}
+
+/// 目录派生单点：`<socket>.log` 后缀直拼，不解析不 canonicalize——supervisor
+/// 的 per-unit 文件与 rrd 自身落盘共用同一条路径规则（一处定形）。
+#[cfg(unix)]
+#[test]
+fn unit_dir_log_suffix() {
+    use std::path::Path;
+    assert_eq!(
+        rr3_unit_log_dir(Path::new("/tmp/rr3-a.sock")),
+        std::path::PathBuf::from("/tmp/rr3-a.sock.log")
+    );
+}
+
+/// stdout 写失败必须降级为 false 而不是 panic：观测通道（管道关闭/EPIPE）
+/// 不得把守护进程带走（与落盘臂的降级纪律同源）。
+#[test]
+fn log_emit_channel() {
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert!(!rr3_log_emit(&mut Broken, "rrd: x"), "写失败须返回 false");
+    let mut ok = Vec::new();
+    assert!(rr3_log_emit(&mut ok, "rrd: x"), "可写通道须成功");
+    assert_eq!(ok, b"rrd: x\n", "逐行写出，带换行分隔");
+}
+
+/// 行必须一次 write 落整（B40 审计）：分行两次 write 在多线程下会交错，
+/// 落盘档出现"两行头 + 两个换行"的坏行；单次 O_APPEND 写才保证行完整。
+#[test]
+fn log_line_write() {
+    struct Counting {
+        bytes: Vec<u8>,
+        calls: usize,
+    }
+    impl Write for Counting {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut c = Counting {
+        bytes: Vec::new(),
+        calls: 0,
+    };
+    assert!(rr3_log_emit(&mut c, "rrd: 一行日志"));
+    assert_eq!(c.calls, 1, "整行须一次 write: {:?}", c.bytes);
+    assert_eq!(c.bytes, "rrd: 一行日志\n".as_bytes());
+}
