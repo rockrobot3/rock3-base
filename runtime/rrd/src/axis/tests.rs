@@ -3,6 +3,8 @@
 //!
 //! 拆分动因：`axis.rs` 591 行、距 600 行门只剩个位数余量，先把测试面搬出。
 
+use rr_hal_api::{Rr3ActHardStop, Rr3ActHold, Rr3ActSource};
+
 use super::*;
 
 fn tmpdir(tag: &str) -> PathBuf {

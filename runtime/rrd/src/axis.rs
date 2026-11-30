@@ -23,6 +23,14 @@ use rr_hal_api::Rr3ActProfile;
 #[cfg(unix)]
 use crate::counters::rr3_atomic_store;
 
+/// 一个轴的档案装载产物：装载域键 `pin`（F-4 外键，件五 boot 链拿它对
+/// `[[pins]]` 的 pin_id）＋档案值面（`schema` 对账后不留存——只认 1）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rr3AxisFile {
+    pub pin: String,
+    pub profile: Rr3ActProfile,
+}
+
 mod parse;
 
 pub use parse::rr3_act_prof_parse;
