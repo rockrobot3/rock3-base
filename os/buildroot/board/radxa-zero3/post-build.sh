@@ -5,7 +5,8 @@
 # ${HOST_DIR}（宿主工具）。档位：脚本就绪；实测=板上（串口出 shell + rrd 自启）。
 #
 # 五件事（对应 base/os/README.md 的交付物清单）：
-#   1. rrd 开机自启（BusyBox init 的 /etc/init.d/S99rrd）；
+#   1. rrd 开机自启（BusyBox init 的 /etc/init.d/S99rrd）+ 守护壳 rrd-supervise
+#      （崩溃后 Restart=always/RestartSec=2 与发行版同源，批469）；
 #   2. /var/run tmpfs（rrd 默认 UDS 路径 /var/run/rock3-ipc.sock 落在易失区，
 #      避免残留旧 socket 文件跨重启干扰 bind）；
 #   3. data / rr_staging 挂载点（分区标签见 genimage.cfg，rr-ota 守护用例钉死）；
@@ -100,13 +101,23 @@ LABEL=rr_staging        /var/lib/rr3/staging ext4 defaults              0      2
 EOF
 
 # ---- 1. rrd 开机自启（BusyBox init）-----------------------------------------
+# 守护壳（批469）：与发行版 rrd.service 的 Restart=always/RestartSec=2 同源——
+# rrd 崩溃后 2s 自动回来。壳源码在板级目录（可读可测），装机为 /usr/bin/rrd-supervise。
+install -m 0755 "$SCRIPT_DIR/rrd-supervise.sh" "$TARGET/usr/bin/rrd-supervise"
+
 cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 #!/bin/sh
 # rockrobot3 守护进程自启（post-build.sh 生成）。最后一位 S99：
 # 等所有内核驱动与基础服务就位后再起 rrd。
+# 批469：起的是 rrd-supervise（Restart=always/RestartSec=2 与发行版同源）——
+# rrd 崩溃/panic 后自动回来；壳不判活，退出码即判据（rrd 自身 watchdog 语义不变）。
 case "$1" in
 	start)
 		[ -x /usr/bin/rrd ] || exit 0
+		[ -x /usr/bin/rrd-supervise ] || {
+			echo "S99rrd: /usr/bin/rrd-supervise 缺席（镜像装配缺件，拒绝裸起 rrd）"
+			exit 1
+		}
 		# 装载正门（基-23）：与发行版快路轨 rrd.service 的 ExecStart 三参数同形——
 		# 两轨注入约定同源，装配链（装载/查册/缺格判定/manifest 解析）在 bind 前完成，
 		# 缺册/缺格 fail-closed 点名。不再逐个 --manifest（与 --profile 同给 rrd 在
@@ -128,20 +139,21 @@ case "$1" in
 		# 是产品动作，缺省恒拒只保留给 e2e/调试路径。
 		export RR3_REBOOT_OK=1
 		start-stop-daemon -S -b -m -p /var/run/rrd.pid \
-			-x /usr/bin/rrd -- --socket /var/run/rock3-ipc.sock \
+			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \
 			--profile /usr/lib/rockrobot3/profiles/distro.toml
-		# 启动自检（批341）：-b 后台化后 rrd 的 stderr 不落串口，装载门拒起时现场
-		# 只剩"静悄悄"（没有模块、没有一行原因）。子壳等 2s 按 pid 存活点名，并给出
-		# 手工复现命令——不阻塞 rcS，也不改变起法。
+		# 启动自检（批341/批469）：-b 后台化后输出不落串口，装载门拒起时现场
+		# 只剩"静悄悄"（没有模块、没有一行原因）。壳会持续重试，所以"壳活着"
+		# 不等于"rrd 活着"——按子进程 pid 判；失败时指向重启记录与手工复现命令。
+		# 不阻塞 rcS，也不改变起法。
 		(
 			sleep 2
-			pid=$(cat /var/run/rrd.pid 2>/dev/null)
-			if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
-				echo "S99rrd: rrd 运行中（pid=${pid}）"
+			cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
+			if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+				echo "S99rrd: rrd 运行中（pid=${cpid}）"
 			else
-				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；手工复现："
-				echo "  /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/distro.toml"
+				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；手工复现："
+				echo "  /usr/bin/rrd-supervise /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/distro.toml"
 			fi
 		) &
 		;;
