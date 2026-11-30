@@ -11,10 +11,13 @@
 #
 # 退出语义：子进程 rc=0（rrd 收到终止信号后的正常收尾）不再拉起；非 0（崩溃）
 # 记一行日志后按间隔重启；本壳收到 TERM/INT 时把信号转交子进程并退出。
+# 控制台：每次拉起前截断并接住 rrd 的 stdout/stderr（/var/log/rrd-console.log）——
+# start-stop-daemon -b 会丢弃它们，早期失败否则只剩"未存活"一句。
 set -u
 
 log=${RR3_SUPERVISE_LOG:-/var/log/rrd-supervise.log}
 child_pid_file=${RR3_SUPERVISE_CHILD_PID:-/var/run/rrd-child.pid}
+console=${RR3_SUPERVISE_CONSOLE:-/var/log/rrd-console.log}
 restart_secs=${RR3_SUPERVISE_RESTART_SECS:-2}
 
 # 日志有界（批470）：崩溃环下每 2s 一行，无上界会持续吃 /var/log（tmpfs，吃的是
@@ -34,6 +37,14 @@ rr3_sv_stop() {
 	return 0
 }
 
+# 控制台捕获（批474）：rrd 的横幅与"日志 sink 装好之前"的早期失败只走 stdout/
+# stderr，而 start-stop-daemon -b 把它们丢进 /dev/null——现场只剩"未存活"一句。
+# 每次拉起前截断并接住本次输出（rrd 启动后留痕改走自己的 sink，文件不会继续长）。
+rr3_sv_console_reset() {
+	: >"$console" 2>/dev/null || return 1
+	return 0
+}
+
 # 主循环：bin + 参数由调用方给（S99rrd 传 /usr/bin/rrd 与三参数）。
 rr3_sv_main() {
 	bin=$1
@@ -49,7 +60,12 @@ rr3_sv_main() {
 	rr3_sv_log "启动（rrd=${bin}，restart=${restart_secs}s）"
 	n=0
 	while [ "$stop" -eq 0 ]; do
-		"$bin" "$@" &
+		if rr3_sv_console_reset; then
+			"$bin" "$@" >"$console" 2>&1 &
+		else
+			rr3_sv_log "控制台捕获不可用（${console} 不可写），本次输出丢弃"
+			"$bin" "$@" &
+		fi
 		child=$!
 		printf '%s\n' "$child" >"$child_pid_file" 2>/dev/null || true
 		wait "$child"
@@ -92,7 +108,12 @@ EOS
 #!/bin/sh
 exit 0
 EOS
-	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok"
+	cat >"$dir/noisy" <<'EOS'
+#!/bin/sh
+echo "console-boom" >&2
+exit 0
+EOS
+	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy"
 	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
 		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>&1 || fail=1
 	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
@@ -123,6 +144,15 @@ EOS
 		echo "PASS  self-test/日志超界轮转（上界 64KiB×2）"
 	else
 		echo "FAIL  self-test/日志轮转（当前 ${sz3} 字节）"
+		fail=1
+	fi
+	RR3_SUPERVISE_LOG="$dir/log4" RR3_SUPERVISE_CHILD_PID="$dir/pid4" \
+		RR3_SUPERVISE_CONSOLE="$dir/console4" RR3_SUPERVISE_RESTART_SECS=0 \
+		sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
+	if grep -q 'console-boom' "$dir/console4" 2>/dev/null; then
+		echo "PASS  self-test/控制台输出被截断捕获（早期失败可见）"
+	else
+		echo "FAIL  self-test/控制台捕获"
 		fail=1
 	fi
 	return "$fail"

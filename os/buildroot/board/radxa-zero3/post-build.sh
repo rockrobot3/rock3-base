@@ -161,7 +161,7 @@ case "$1" in
 			if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
 				echo "S99rrd: rrd 运行中（pid=${cpid}）"
 			else
-				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；手工复现："
+				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；rrd 控制台见 /var/log/rrd-console.log；手工复现："
 				echo "  /usr/bin/rrd-supervise /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/distro.toml"
 			fi
 		) &
