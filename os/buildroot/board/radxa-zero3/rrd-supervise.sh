@@ -85,12 +85,8 @@ rr3_sv_main() {
 	return 0
 }
 
-# 自检（CI 宿主面，不碰真 rrd）：① 失败一次后 rc=0 → 恰好拉起两次且不再拉起；
-# ② TERM → 子进程被转交并退出。路径与间隔全走上面的注入点，夹具在临时目录。
-rr3_sv_selftest() {
-	dir=$(mktemp -d) || return 1
-	trap 'rm -rf "$dir"' EXIT
-	fail=0
+# 自检夹具：四个假目标——失败一次再成功 / 常驻并报就绪 / 正常退出 / 带 stderr 噪声。
+rr3_sv_st_fixtures() {
 	cat >"$dir/fake" <<'EOS'
 #!/bin/sh
 d=$(dirname "$0")
@@ -102,6 +98,7 @@ exit 7
 EOS
 	cat >"$dir/idle" <<'EOS'
 #!/bin/sh
+: >"$(dirname "$0")/ready"
 exec sleep 30
 EOS
 	cat >"$dir/ok" <<'EOS'
@@ -114,6 +111,10 @@ echo "console-boom" >&2
 exit 0
 EOS
 	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy"
+}
+
+# 例一：失败一次（rc=7）后再成功退出（rc=0）——恰好拉起两次且不再拉起。
+rr3_sv_st_restart() {
 	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
 		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>&1 || fail=1
 	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
@@ -123,11 +124,28 @@ EOS
 		echo "FAIL  self-test/失败一次后正常退出"
 		fail=1
 	fi
+}
+
+# 例二：TERM 转交。就绪再发信号（批475）：子进程未起就 TERM 会打在"trap 尚未
+# 安装"的窗口，外壳按默认动作退出（rc=143）——本用例曾在共享 runner 上偶发假红。
+# ready 由 idle 在 exec 前创建，而 trap 安装先于 spawn，见 ready 即证明信号必被接管。
+rr3_sv_st_term() {
 	RR3_SUPERVISE_LOG="$dir/log2" RR3_SUPERVISE_CHILD_PID="$dir/pid2" \
 		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>&1 &
 	sv=$!
-	sleep 1
-	kill -TERM "$sv" 2>/dev/null
+	i=0
+	while [ "$i" -lt 50 ] && [ ! -f "$dir/ready" ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	if [ ! -f "$dir/ready" ]; then
+		echo "FAIL  self-test/TERM 用例准备超时（idle 未起）"
+		fail=1
+		kill -KILL "$sv" 2>/dev/null || true
+		wait "$sv" 2>/dev/null || true
+		return 0
+	fi
+	kill -TERM "$sv" 2>/dev/null || true
 	wait "$sv"
 	rc=$?
 	if [ "$rc" -eq 0 ] && grep -q '收到终止信号' "$dir/log2"; then
@@ -136,6 +154,10 @@ EOS
 		echo "FAIL  self-test/TERM 转交（rc=${rc}）"
 		fail=1
 	fi
+}
+
+# 例三：日志超界单代轮转（预置 70KB，当前文件必须重新计）。
+rr3_sv_st_log() {
 	printf '%70000s\n' '' >"$dir/log3"
 	RR3_SUPERVISE_LOG="$dir/log3" RR3_SUPERVISE_CHILD_PID="$dir/pid3" \
 		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
@@ -146,6 +168,10 @@ EOS
 		echo "FAIL  self-test/日志轮转（当前 ${sz3} 字节）"
 		fail=1
 	fi
+}
+
+# 例四：控制台捕获（早期失败在 stderr 上也要留下）。
+rr3_sv_st_console() {
 	RR3_SUPERVISE_LOG="$dir/log4" RR3_SUPERVISE_CHILD_PID="$dir/pid4" \
 		RR3_SUPERVISE_CONSOLE="$dir/console4" RR3_SUPERVISE_RESTART_SECS=0 \
 		sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
@@ -155,6 +181,18 @@ EOS
 		echo "FAIL  self-test/控制台捕获"
 		fail=1
 	fi
+}
+
+# 自检入口：只做夹具创建与汇总，判据各成一例（单函数 <50 行）。
+rr3_sv_selftest() {
+	dir=$(mktemp -d) || return 1
+	trap 'rm -rf "$dir"' EXIT
+	fail=0
+	rr3_sv_st_fixtures
+	rr3_sv_st_restart
+	rr3_sv_st_term
+	rr3_sv_st_log
+	rr3_sv_st_console
 	return "$fail"
 }
 
