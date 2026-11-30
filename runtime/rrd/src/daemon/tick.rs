@@ -19,8 +19,12 @@ use super::notify::{rr3_notify_watchdog, NOTIFY_MS};
 /// 看门狗拍超时累计（进程级）：health 读回，避免"只有日志、没有数字"。
 static WD_OVERRUNS: AtomicU64 = AtomicU64::new(0);
 
-/// 时钟早于 UNIX_EPOCH 的一次性告警闸（避免每帧刷屏）。
+/// 时钟早于 UNIX_EPOCH 的一次性告警闸（避免每拍刷屏）。
 static PRE_EPOCH_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// 帧路径只置位（`rr3_now_ns` 在 route/publish/reply 的组帧处），点名由看门狗拍做：
+/// 那里确认在锁外，不会把日志环锁带进帧路径（批448 复核 446 的锁纪律）。
+static PRE_EPOCH_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// 看门狗拍超时累计（ctl.health 的顶层列）。
 pub fn rr3_wd_overruns() -> u64 {
@@ -34,20 +38,25 @@ pub fn rr3_now_ms(t0: Instant) -> u64 {
 
 /// 头里的 `timestamp_ns`：契约规定 CLOCK_REALTIME 纳秒（envelope.schema.json offset 16）
 ///
-/// 时钟早于 UNIX_EPOCH（无 RTC 板首次上电、RTC 电池耗尽）时返回 0 并**点名一次**：
+/// 时钟早于 UNIX_EPOCH（无 RTC 板首次上电、RTC 电池耗尽）时返回 0 **并置位**；
 /// 全零时间戳会让 TLS 证书有效期判定、证据时间与跨进程对时同时不可信，静默归零
 /// 会把排障引向错误方向（出厂镜像时间面是 status 敞口，时钟就绪门只管云调用）。
+/// 本函数在组帧热路径上，只置原子位不写日志——点名见 [`rr3_pre_epoch_report`]。
 pub fn rr3_now_ns() -> u64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_nanos() as u64,
-        Err(e) => {
-            if !PRE_EPOCH_WARNED.swap(true, Ordering::Relaxed) {
-                rr3_log(&format!(
-                    "系统时钟早于 UNIX_EPOCH（{e}）：timestamp_ns 记 0，TLS/证据时间不可信——先校时再判"
-                ));
-            }
+        Err(_) => {
+            PRE_EPOCH_SEEN.store(true, Ordering::Relaxed);
             0
         }
+    }
+}
+
+/// 时钟早于 UNIX_EPOCH 的一次性点名（看门狗拍调用）：只在锁外做 I/O，
+/// 同一进程只点一次；时钟修复后不再重复（已点名的事实保留在日志里）。
+pub fn rr3_pre_epoch_report() {
+    if PRE_EPOCH_SEEN.load(Ordering::Relaxed) && !PRE_EPOCH_WARNED.swap(true, Ordering::Relaxed) {
+        rr3_log("系统时钟早于 UNIX_EPOCH：timestamp_ns 记 0，TLS/证据时间不可信——先校时再判");
     }
 }
 
@@ -132,6 +141,7 @@ fn rr3_watchdog_loop(
             rr3_notify_watchdog();
             last_notify = Instant::now();
         }
+        rr3_pre_epoch_report();
         let started = Instant::now();
         let expiries = rr3_lock(shared).rr3_reg_expire(rr3_now_ms(t0));
         for ex in expiries {
