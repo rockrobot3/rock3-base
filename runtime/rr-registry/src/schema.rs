@@ -32,14 +32,25 @@ pub fn rr3_fields_parse(label: &str, text: &str) -> Vec<Rr3FieldSpec> {
         .unwrap_or_else(|| panic!("{label} 缺少 [[field]] 数组"));
     fields
         .iter()
-        .filter_map(Value::as_table)
-        .map(|f| Rr3FieldSpec {
-            path: rr3_str_field(f, "path").expect("field.path 必填"),
-            kind: rr3_str_field(f, "kind").expect("field.kind 必填"),
-            required: f.get("required").and_then(Value::as_bool).unwrap_or(false),
-            rule: rr3_str_field(f, "rule"),
-        })
+        .enumerate()
+        .map(|(i, f)| rr3_field_spec(label, i, f))
         .collect()
+}
+
+/// 单个 `[[field]]` 条目转规格：形制坏/缺必填一律点名（label ＋ 序号），
+/// 不把非表条目静默丢弃——丢一条就等于契约少一个字段，装载面却毫无信号。
+fn rr3_field_spec(label: &str, i: usize, value: &Value) -> Rr3FieldSpec {
+    let f = value
+        .as_table()
+        .unwrap_or_else(|| panic!("{label} 第 {i} 个 [[field]] 不是表（形制坏，不静默降级）"));
+    Rr3FieldSpec {
+        path: rr3_str_field(f, "path")
+            .unwrap_or_else(|| panic!("{label} 第 {i} 个 [[field]] 缺 path（必填）")),
+        kind: rr3_str_field(f, "kind")
+            .unwrap_or_else(|| panic!("{label} 第 {i} 个 [[field]] 缺 kind（必填）")),
+        required: f.get("required").and_then(Value::as_bool).unwrap_or(false),
+        rule: rr3_str_field(f, "rule"),
+    }
 }
 
 /// 解析内嵌 schema，返回字段规格列表（顺序与契约文件一致）
@@ -70,6 +81,25 @@ pub fn rr3_get_by_path<'a>(root: &'a Value, dotted: &str) -> Option<&'a Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 形制坏不静默丢弃（批438）：非表条目/缺必填都在解析处点名，且带条目序号。
+    #[test]
+    #[should_panic(expected = "第 0 个 [[field]] 不是表")]
+    fn schema_field_non_table() {
+        rr3_fields_parse("t", "field = [\"x\"]\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "第 0 个 [[field]] 缺 path")]
+    fn schema_field_missing_path() {
+        rr3_fields_parse("t", "[[field]]\nkind = \"str\"\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "第 0 个 [[field]] 缺 kind")]
+    fn schema_field_missing_kind() {
+        rr3_fields_parse("t", "[[field]]\npath = \"manifest.name\"\n");
+    }
 
     #[test]
     fn schema_get_list() {
