@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 时钟、心跳与看门狗节拍：到期判死、广播与降级传播。
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,6 +19,9 @@ use super::notify::{rr3_notify_watchdog, NOTIFY_MS};
 /// 看门狗拍超时累计（进程级）：health 读回，避免"只有日志、没有数字"。
 static WD_OVERRUNS: AtomicU64 = AtomicU64::new(0);
 
+/// 时钟早于 UNIX_EPOCH 的一次性告警闸（避免每帧刷屏）。
+static PRE_EPOCH_WARNED: AtomicBool = AtomicBool::new(false);
+
 /// 看门狗拍超时累计（ctl.health 的顶层列）。
 pub fn rr3_wd_overruns() -> u64 {
     WD_OVERRUNS.load(Ordering::Relaxed)
@@ -30,11 +33,22 @@ pub fn rr3_now_ms(t0: Instant) -> u64 {
 }
 
 /// 头里的 `timestamp_ns`：契约规定 CLOCK_REALTIME 纳秒（envelope.schema.json offset 16）
+///
+/// 时钟早于 UNIX_EPOCH（无 RTC 板首次上电、RTC 电池耗尽）时返回 0 并**点名一次**：
+/// 全零时间戳会让 TLS 证书有效期判定、证据时间与跨进程对时同时不可信，静默归零
+/// 会把排障引向错误方向（出厂镜像时间面是 status 敞口，时钟就绪门只管云调用）。
 pub fn rr3_now_ns() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as u64,
+        Err(e) => {
+            if !PRE_EPOCH_WARNED.swap(true, Ordering::Relaxed) {
+                rr3_log(&format!(
+                    "系统时钟早于 UNIX_EPOCH（{e}）：timestamp_ns 记 0，TLS/证据时间不可信——先校时再判"
+                ));
+            }
+            0
+        }
+    }
 }
 
 /// 唯一的 watchdog 监视线程（spec §5.0"心跳"段）。
