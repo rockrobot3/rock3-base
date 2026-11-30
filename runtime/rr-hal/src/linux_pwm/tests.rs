@@ -151,8 +151,7 @@ fn ensure_drop_returns() {
     let watch_dir = chip_dir.clone();
     let watcher = std::thread::spawn(move || {
         for _ in 0..1000 {
-            let exported =
-                std::fs::read_to_string(watch_dir.join("export")).unwrap_or_default();
+            let exported = std::fs::read_to_string(watch_dir.join("export")).unwrap_or_default();
             if exported.trim() == "0" {
                 let d = watch_dir.join("pwm0");
                 std::fs::create_dir_all(&d).unwrap();
