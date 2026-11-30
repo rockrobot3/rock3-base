@@ -31,21 +31,21 @@ tick_jitter_ms = 100
 safety_core_interval_ms = 1000
 
 "#,
-    include_str!("../testdata/domain_batt_none.toml"),
-    include_str!("../testdata/domain_rail5v.toml"),
+    include_str!("../../testdata/domain_batt_none.toml"),
+    include_str!("../../testdata/domain_rail5v.toml"),
     r#"
 # [supplies.budget]（schema 4，校验⑩ 分母）：host 档合法不适用必须显式写，不许留空
 [supplies.budget]
 not_applicable = true
 
 "#,
-    include_str!("../testdata/mod3_bindings_enabled.toml"),
+    include_str!("../../testdata/mod3_bindings_enabled.toml"),
     r#"
 [slots]
 present = ["act.servo", "cognition.llm", "power.charger"]
 
 "#,
-    include_str!("../testdata/pin_servo_pan.toml"),
+    include_str!("../../testdata/pin_servo_pan.toml"),
     r#"
 [[pin]]
 role = "power.charger.meter"
@@ -61,7 +61,7 @@ mux_group = []
 /// `testdata/wiring_bottom.toml`。单线组只挂 vcc/gnd 与电力导体（net=rail5v
 /// 在 GOOD 两域在册）——对 [[pin]] 增删免疫，删 pin 的用例不因 ⑦-a 误红。
 /// 校验⑦ 反例用 `write_wiring` 覆写。
-pub(super) const GOOD_WIRING: &str = include_str!("../testdata/wiring_bottom.toml");
+pub(super) const GOOD_WIRING: &str = include_str!("../../testdata/wiring_bottom.toml");
 
 /// 全部规则走真的 contracts/slots.toml 与 contracts/roles.toml（查册真值同源），
 /// 夹具落 pid 唯一临时目录
@@ -87,7 +87,7 @@ impl Root {
         std::fs::create_dir_all(a.parent().expect("必有父目录")).expect("建 atoms 目录");
         // 件装配清单单一真值（testdata/servo_assemble.toml，与 e2e_act /
         // domain_write 测试区同一底稿）
-        std::fs::write(&a, include_str!("../testdata/servo_assemble.toml"))
+        std::fs::write(&a, include_str!("../../testdata/servo_assemble.toml"))
             .expect("stage servo assemble.toml");
     }
 
@@ -221,7 +221,7 @@ pub(super) fn boot_inputs_with_probe(
 /// 平台事实表真值点（校验③④⑤⑧的判据前件，esp32 真形态实例——与
 /// rr-registry 平台单测同一 include 路径，真值同源不复制）。
 pub(super) fn platform_esp32_text() -> &'static str {
-    include_str!("../../../../../contracts/platform/esp32.toml")
+    include_str!("../../../../../../contracts/platform/esp32.toml")
 }
 
 /// 平台文本注入版帮手（施工图 Task 4 Interfaces）：platform 文本落 Root 临时
@@ -283,8 +283,8 @@ tick_jitter_ms = 100
 safety_core_interval_ms = 1000
 
 "#,
-    include_str!("../testdata/domain_batt_meter.toml"),
-    include_str!("../testdata/domain_rail5v.toml"),
+    include_str!("../../testdata/domain_batt_meter.toml"),
+    include_str!("../../testdata/domain_rail5v.toml"),
     r#"
 # [supplies.budget]（schema 4，校验⑩ 分母）：栈预算 = 2× 现役 16KB 任务 + 余量
 # （board.rs THREAD_STACK/MIC_THREAD_STACK 同源）；堆三键 = ESP32-S3 数据表推算
@@ -298,7 +298,7 @@ heap_total_bytes = 327680
 heap_reserved_bytes = 98816
 
 "#,
-    include_str!("../testdata/mod3_bindings_enabled.toml"),
+    include_str!("../../testdata/mod3_bindings_enabled.toml"),
     r#"
 [slots]
 present = ["act.servo", "cognition.llm", "power.charger"]
