@@ -216,25 +216,31 @@ impl RrdRegistry {
         self.boot_names = names;
     }
 
-    /// boot 核对读数（批520）：以 **投递名单**为分母的三分账；名单为空返回 `None`。
+    /// boot 核对读数（批520，批522 增"已退场"）：以 **投递名单**为分母的四分账；
+    /// 名单为空返回 `None`。
     ///
     /// "活着"与 [`Self::rr3_reg_live`] 同一判据（phase ≠ `Failed` 且 `tx` 存在）。
     /// 为什么不再用 `owned` − `modules` 的差集（批508/515 的旧读法）：`owned` 在
     /// 收尸时撤下、`modules` 在显式退场时摘除，**注册成功后失效**的模块会从两边
     /// 同时消失——差集为空、在册数变小，却没有任何一行点名它；分母（我原本起了
     /// 几个）也随之丢失，读者只剩一个无法对账的数字。名单是 boot 那一刻的定格，
-    /// 不随生命周期缩水，故三分账的合计恒等于名单长度。
+    /// 不随生命周期缩水，故四分账的合计恒等于名单长度。
+    /// 不在册时按 `stopped` 集区分"注册后显式退场"与"从未入册"（批522）——两者
+    /// 处置入口不同，报同一句"未完成注册"会把正常退场误报成启动故障。
     pub fn rr3_reg_boot_view(&self) -> Option<Rr3BootReadout> {
         if self.boot_names.is_empty() {
             return None;
         }
         let mut up = 0_usize;
         let mut max = 0_u64;
-        let mut dead = Vec::new();
-        let mut absent = Vec::new();
+        let (mut dead, mut left, mut absent) = (Vec::new(), Vec::new(), Vec::new());
         for name in &self.boot_names {
             let Some(e) = self.modules.get(name) else {
-                absent.push(name.clone());
+                if self.stopped.contains(name) {
+                    left.push(name.clone());
+                } else {
+                    absent.push(name.clone());
+                }
                 continue;
             };
             if e.phase != Rr3Phase::Failed && e.tx.is_some() {
@@ -248,6 +254,7 @@ impl RrdRegistry {
             up,
             max_ms: max,
             dead,
+            left,
             absent,
         })
     }

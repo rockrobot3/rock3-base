@@ -281,8 +281,8 @@ fn caught_fail_reg() {
     );
 }
 
-/// boot 三分账（批520）：以投递名单为分母，在册且活着/注册后失效/从未入册各归其类；
-/// 外部自注册者（观察者/探针）不在名单里，不得混入任何一类。
+/// boot 四分账（批520，批522 增"已退场"）：以投递名单为分母，在册且活着/注册后失效/
+/// 注册后显式退场/从未入册各归其类；外部自注册者不在名单里，不得混入任何一类。
 #[test]
 fn boot_view_readout() {
     let mut r = RrdRegistry::new(100);
@@ -291,6 +291,7 @@ fn boot_view_readout() {
         "rr3-b1".into(),
         "rr3-b2".into(),
         "rr3-b3".into(),
+        "rr3-left".into(),
         "rr3-gone".into(),
     ]);
     r.rr3_reg_add(&facts("rr3-b1", 100, 500, "always"), chan().0, 120)
@@ -301,6 +302,10 @@ fn boot_view_readout() {
     r.rr3_reg_add(&facts("rr3-b3", 100, 500, "never"), chan().0, 80)
         .unwrap();
     r.rr3_reg_death("rr3-b3", true, 90);
+    // left 注册后显式退场（unregister → 条目摘除 + stopped 标记）。
+    r.rr3_reg_add(&facts("rr3-left", 100, 500, "never"), chan().0, 60)
+        .unwrap();
+    r.rr3_reg_remove("rr3-left");
     // 外部自注册者：不在投递名单里。
     r.rr3_reg_add(&facts("rr3-obs", 100, 500, "never"), chan().0, 999)
         .unwrap();
@@ -308,10 +313,11 @@ fn boot_view_readout() {
     assert_eq!(v.up, 2, "在册且活着只算名单内：{v:?}");
     assert_eq!(v.max_ms, 120, "最晚注册时刻取活模块的最大值：{v:?}");
     assert_eq!(v.dead, vec!["rr3-b3".to_string()], "{v:?}");
+    assert_eq!(v.left, vec!["rr3-left".to_string()], "{v:?}");
     assert_eq!(v.absent, vec!["rr3-gone".to_string()], "{v:?}");
     assert_eq!(
-        v.up + v.dead.len() + v.absent.len(),
-        4,
-        "三分账的合计必须等于名单长度（分母不缩水）：{v:?}"
+        v.up + v.dead.len() + v.left.len() + v.absent.len(),
+        5,
+        "四分账的合计必须等于名单长度（分母不缩水）：{v:?}"
     );
 }

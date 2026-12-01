@@ -5,8 +5,9 @@
 //! 是否真注册成另一行（`注册 <名> … boot_ms=…`）。两者之间没有任何判据——某个模块
 //! 在 HAL/设备初始化里卡住（不连 socket）时，rrd 照常进入 accept 等待，日志里只有
 //! 一条孤零零的 spawn 行，运维要逐行比对才发现少了谁。本模块在 boot 后一个宽限点
-//! 做**一次**核对，以投递名单为分母点名两类缺口：从未入册（连不上/握手失败）与
-//! 注册后失效（在册但已无活连接），并给 per-unit 日志目录。
+//! 做**一次**核对，以投递名单为分母点名三类缺口：从未入册（连不上/握手失败）、
+//! 注册后失效（在册但已无活连接）、注册后显式退场（unregister，核对点不在册），
+//! 并给 per-unit 日志目录。
 //!
 //! 为什么以投递名单为分母（批520）：旧读数用 `owned` 与 `modules` 做差，"注册成功
 //! 后又死掉"的模块在收尸时被撤出 `owned`、条目留在 `modules`（Failed），于是差集
@@ -62,7 +63,7 @@ fn rr3_boot_check(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> b
 /// 渲染（纯函数）：缺口各一行，末尾恒有一行带分母的摘要——"没有点名行"由摘要
 /// 闭合，而不是靠读者推断线程跑没跑。`t_ms` 是核对点相对 daemon 起点的毫秒。
 fn rr3_boot_lines(r: &Rr3BootReadout, dir: &str, t_ms: u128) -> Vec<String> {
-    let total = r.up + r.dead.len() + r.absent.len();
+    let total = r.up + r.dead.len() + r.left.len() + r.absent.len();
     let mut out = Vec::new();
     if !r.absent.is_empty() {
         out.push(format!(
@@ -74,6 +75,12 @@ fn rr3_boot_lines(r: &Rr3BootReadout, dir: &str, t_ms: u128) -> Vec<String> {
         out.push(format!(
             "boot 注册后失效: {} 在核对点已无活连接（注册成功后崩溃或退场）——看同期的「判死/重启」行与 {dir}/<模块>.log",
             r.dead.join(", ")
+        ));
+    }
+    if !r.left.is_empty() {
+        out.push(format!(
+            "boot 注册后已退场: {} 完成注册后显式退场（unregister），核对点不在册——若属预期，检查该模块的退出判据；否则看 {dir}/<模块>.log",
+            r.left.join(", ")
         ));
     }
     let slow = if r.up > 0 {
@@ -99,6 +106,7 @@ mod tests {
             up: 1,
             max_ms: 120,
             dead: Vec::new(),
+            left: Vec::new(),
             absent: vec!["rr3-silent".into()],
         };
         let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
@@ -116,6 +124,7 @@ mod tests {
             up: 2,
             max_ms: 120,
             dead: vec!["rr3-gone".into()],
+            left: Vec::new(),
             absent: Vec::new(),
         };
         let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
@@ -126,6 +135,25 @@ mod tests {
         assert!(joined.contains("2/3 个模块在册"), "{joined}");
     }
 
+    /// 注册后显式退场（批522）：单列一行，不得复用"未完成注册"——它完成过注册，
+    /// 那句会把正常退场误报成启动故障。
+    #[test]
+    fn lines_left_named() {
+        let r = Rr3BootReadout {
+            up: 0,
+            max_ms: 0,
+            dead: Vec::new(),
+            left: vec!["rr3-bye".into()],
+            absent: Vec::new(),
+        };
+        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let joined = lines.join("\n");
+        assert!(joined.contains("boot 注册后已退场"), "{joined}");
+        assert!(joined.contains("rr3-bye"), "{joined}");
+        assert!(!joined.contains("未注册点名"), "两类别混行: {joined}");
+        assert!(joined.contains("0/1 个模块在册"), "{joined}");
+    }
+
     /// 全齐：只出摘要一行，含在册数与最晚 boot_ms。
     #[test]
     fn lines_clean_summary() {
@@ -133,6 +161,7 @@ mod tests {
             up: 2,
             max_ms: 120,
             dead: Vec::new(),
+            left: Vec::new(),
             absent: Vec::new(),
         };
         let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);

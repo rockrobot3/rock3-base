@@ -16,6 +16,10 @@
 //! 第三类缺口（批521）：**注册后失效**——模块真连上总线并注册，随后崩溃退出。宽限点
 //! 必须把它单独点名并给出 `0/1` 的分母，而不是从在册数里无声消失（批520 三分账的
 //! 线上证据；合成读数单测在 `daemon::miss`，本文件补真进程形状）。
+//!
+//! 第四类缺口（批522）：**注册后显式退场**——模块注册后按协议 `rr3.unregister` 再退出。
+//! 它与"从未入册"的处置入口不同，必须单列；复用"未完成注册"会把正常退场误报成启动
+//! 故障（`stopped` 集是这两类的分界）。
 
 mod support;
 
@@ -122,6 +126,20 @@ fn boot_dead_named() {
     rrd.rr3_wait_log("注册 rr3-sima task=");
     let line = rrd.rr3_wait_log("boot 注册后失效");
     assert!(line.contains("rr3-sima"), "失效行必须点名: {line}");
+    let sum = rrd.rr3_wait_log("boot 核对");
+    assert!(sum.contains("0/1 个模块在册"), "摘要必须带分母: {sum}");
+}
+
+/// 注册后显式退场（批522）：模块注册后按协议 `rr3.unregister` 再退出——宽限点必须
+/// 报"已退场"而不是"未完成注册"，否则正常退场会被读成启动故障。
+#[test]
+fn boot_left_named() {
+    let m = rr3_fixture_manifest("left-1", "sima");
+    rr3_fixture_watchdog_ms(&m, 60_000);
+    let mut rrd = RrdTest::rr3_start_boot("left-1", &[&m.path], "exit_clean", E2E_TICK_MS);
+    rrd.rr3_wait_log("注册 rr3-sima task=");
+    let line = rrd.rr3_wait_log("boot 注册后已退场");
+    assert!(line.contains("rr3-sima"), "退场行必须点名: {line}");
     let sum = rrd.rr3_wait_log("boot 核对");
     assert!(sum.contains("0/1 个模块在册"), "摘要必须带分母: {sum}");
 }
