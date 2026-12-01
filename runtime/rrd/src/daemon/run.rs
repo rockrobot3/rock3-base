@@ -42,6 +42,11 @@ fn rr3_boot_settle(
         "boot 队列已投递: 已投递={sent} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
         t0.elapsed().as_millis()
     ));
+    // 无模块可等（空装配/全被拒）时不起核对线程：没有"等待注册"可言，
+    // 也不该为此建一次日志目录（批515）。
+    if sent == 0 {
+        return;
+    }
     super::rr3_boot_miss_watch(
         shared.clone(),
         t0,

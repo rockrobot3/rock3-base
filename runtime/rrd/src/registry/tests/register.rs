@@ -281,11 +281,14 @@ fn caught_fail_reg() {
     );
 }
 
-/// boot 核对读数（批513）：空表不算就绪；在册数取全表、最晚取 `registered_at_ms` 最大值。
+/// boot 核对读数（批513/515）：只算 owned 的在册模块；最晚取 `registered_at_ms` 最大值。
+/// 外部自注册者（观察者/探针）不得混进"我起了几个"的读数。
 #[test]
 fn ready_readout() {
     let mut r = RrdRegistry::new(100);
-    assert!(r.rr3_reg_ready().is_none(), "空表不得报就绪");
+    assert!(r.rr3_reg_ready().is_none(), "无 owned 不得报就绪");
+    r.rr3_reg_own("rr3-r2");
+    r.rr3_reg_own("rr3-r1");
     r.rr3_reg_add(&facts("rr3-r1", 100, 500, "always"), chan().0, 120)
         .unwrap();
     r.rr3_reg_add(&facts("rr3-r2", 100, 500, "always"), chan().0, 45)
@@ -293,6 +296,14 @@ fn ready_readout() {
     assert_eq!(
         r.rr3_reg_ready(),
         Some((2, 120)),
-        "在册数与最晚注册时刻必须同表同轴"
+        "owned 在册数与最晚注册时刻必须同表同轴"
+    );
+    // 外来连接自注册（未 own）：不得抬高在册数，也不得把最晚值换成它的时刻。
+    r.rr3_reg_add(&facts("rr3-obs", 100, 500, "never"), chan().0, 999)
+        .unwrap();
+    assert_eq!(
+        r.rr3_reg_ready(),
+        Some((2, 120)),
+        "非 owned 的注册不得混入 boot 核对读数"
     );
 }

@@ -62,10 +62,12 @@ fn rr3_boot_miss_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) 
     true
 }
 
-/// 就绪摘要（批513）：差集为空时打一行"在册数 + 最晚 boot_ms"。
+/// 就绪摘要（批513/515）：差集为空时打一行"在册数 + 最晚 boot_ms"。
 ///
-/// 本行在**宽限点**打，不是就绪时刻——真正的逐模块时刻看各自的
-/// `注册 <名> … boot_ms=` 行；本行只回答"都上来了没有、最慢那个花了多久"。
+/// 在册数只算 **owned**（rrd 起的模块）——外部自注册的观察者/探针不是 boot 的一部分，
+/// 混进来会把数字读大（批515 收窄）。本行在**宽限点**打，不是就绪时刻——真正的
+/// 逐模块时刻看各自的 `注册 <名> … boot_ms=` 行；本行只回答"我起的都上来了没有、
+/// 最慢那个花了多久"。
 fn rr3_boot_ready_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant) -> bool {
     let Some((up, max_ms)) = rr3_lock(shared).rr3_reg_ready() else {
         return false;
