@@ -11,6 +11,9 @@
 //! 为什么一次而不是每拍：常驻重启（崩溃后被 supervisor 拉起）也会短暂出现
 //! "owned 但未注册"，逐拍点名会把正常重启刷成告警；boot 卡住是**一次性**形态，
 //! 宽限后点名一次即可定位。已注册模块后续失联属 watchdog 判死那一路的账。
+//!
+//! 与点名成对的是**就绪摘要**（批513）：差集为空时打一行"在册数 ＋ 最晚 boot_ms"，
+//! 否则"没有点名行"既可能是全齐、也可能是线程没跑——两点成对，读日志才闭合。
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,7 +42,9 @@ pub(crate) fn rr3_boot_miss_watch(
             Ok(d) => d.display().to_string(),
             Err(e) => format!("（日志目录取不到: {e}）"),
         };
-        rr3_boot_miss_note(&shared, t0, &dir);
+        if !rr3_boot_miss_note(&shared, t0, &dir) {
+            rr3_boot_ready_note(&shared, t0);
+        }
     });
 }
 
@@ -52,6 +57,21 @@ fn rr3_boot_miss_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) 
     rr3_log(&format!(
         "boot 未注册点名: {} 已 spawn 但 {}ms 内未完成注册（连不上总线或握手失败）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
         missing.join(", "),
+        t0.elapsed().as_millis()
+    ));
+    true
+}
+
+/// 就绪摘要（批513）：差集为空时打一行"在册数 + 最晚 boot_ms"。
+///
+/// 本行在**宽限点**打，不是就绪时刻——真正的逐模块时刻看各自的
+/// `注册 <名> … boot_ms=` 行；本行只回答"都上来了没有、最慢那个花了多久"。
+fn rr3_boot_ready_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant) -> bool {
+    let Some((up, max_ms)) = rr3_lock(shared).rr3_reg_ready() else {
+        return false;
+    };
+    rr3_log(&format!(
+        "boot 核对: {up} 个模块在册（最晚 boot_ms={max_ms}，核对点 t={}ms）——逐模块时刻看各自的「注册 … boot_ms=」行",
         t0.elapsed().as_millis()
     ));
     true
@@ -80,5 +100,12 @@ mod tests {
         let before = rr3_lock(&shared).rr3_reg_missing();
         rr3_boot_miss_note(&shared, Instant::now(), "/tmp/rr3-test.log");
         assert_eq!(before, rr3_lock(&shared).rr3_reg_missing());
+    }
+
+    /// 就绪摘要：空表不打（否则每次空装配都多一行噪声）。
+    #[test]
+    fn ready_note_empty() {
+        let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
+        assert!(!rr3_boot_ready_note(&shared, Instant::now()));
     }
 }

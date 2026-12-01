@@ -280,3 +280,19 @@ fn caught_fail_reg() {
         "task→name 映射同样不许被摘掉"
     );
 }
+
+/// boot 核对读数（批513）：空表不算就绪；在册数取全表、最晚取 `registered_at_ms` 最大值。
+#[test]
+fn ready_readout() {
+    let mut r = RrdRegistry::new(100);
+    assert!(r.rr3_reg_ready().is_none(), "空表不得报就绪");
+    r.rr3_reg_add(&facts("rr3-r1", 100, 500, "always"), chan().0, 120)
+        .unwrap();
+    r.rr3_reg_add(&facts("rr3-r2", 100, 500, "always"), chan().0, 45)
+        .unwrap();
+    assert_eq!(
+        r.rr3_reg_ready(),
+        Some((2, 120)),
+        "在册数与最晚注册时刻必须同表同轴"
+    );
+}

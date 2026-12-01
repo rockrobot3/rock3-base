@@ -224,4 +224,22 @@ impl RrdRegistry {
             .cloned()
             .collect()
     }
+
+    /// boot 核对读数（批513）：`(在册数, 最晚注册时刻 ms)`；空表返回 `None`。
+    ///
+    /// 与 [`Self::rr3_reg_missing`] 成对：差集为空时用本函数给"都上来了"的一行
+    /// 摘要（含最慢模块的 `boot_ms`），省去逐行数 `注册` 行。`registered_at_ms`
+    /// 与 `boot_ms` 同一时间轴（daemon 起点为 0），故最大值即 boot 最晚完成时刻。
+    pub fn rr3_reg_ready(&self) -> Option<(usize, u64)> {
+        if self.modules.is_empty() {
+            return None;
+        }
+        let max = self
+            .modules
+            .values()
+            .map(|e| e.registered_at_ms)
+            .max()
+            .unwrap_or(0);
+        Some((self.modules.len(), max))
+    }
 }
