@@ -116,12 +116,12 @@ EOS
 # 例一：失败一次（rc=7）后再成功退出（rc=0）——恰好拉起两次且不再拉起。
 rr3_sv_st_restart() {
 	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>"$dir/err1" || fail=1
 	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
 		&& grep -q 'rc=7' "$dir/log1" && grep -q '正常退出' "$dir/log1"; then
 		echo "PASS  self-test/失败一次后正常退出（恰好拉起两次）"
 	else
-		echo "FAIL  self-test/失败一次后正常退出（n=$(cat "$dir/n" 2>/dev/null || echo 无)；log=$(head -3 "$dir/log1" 2>/dev/null | tr '\n' '|')）"
+		echo "FAIL  self-test/失败一次后正常退出（n=$(cat "$dir/n" 2>/dev/null || echo 无)；log=$(head -3 "$dir/log1" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err1" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 	fi
 }
@@ -131,7 +131,7 @@ rr3_sv_st_restart() {
 # ready 由 idle 在 exec 前创建，而 trap 安装先于 spawn，见 ready 即证明信号必被接管。
 rr3_sv_st_term() {
 	RR3_SUPERVISE_LOG="$dir/log2" RR3_SUPERVISE_CHILD_PID="$dir/pid2" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>&1 &
+		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>"$dir/err2" &
 	sv=$!
 	i=0
 	while [ "$i" -lt 50 ] && [ ! -f "$dir/ready" ]; do
@@ -139,7 +139,7 @@ rr3_sv_st_term() {
 		i=$((i + 1))
 	done
 	if [ ! -f "$dir/ready" ]; then
-		echo "FAIL  self-test/TERM 用例准备超时（ls=$(ls "$dir" 2>/dev/null | tr '\n' ',')；log=$(head -3 "$dir/log2" 2>/dev/null | tr '\n' '|')）"
+		echo "FAIL  self-test/TERM 用例准备超时（ls=$(ls "$dir" 2>/dev/null | tr '\n' ',')；log=$(head -3 "$dir/log2" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err2" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 		kill -KILL "$sv" 2>/dev/null || true
 		wait "$sv" 2>/dev/null || true
