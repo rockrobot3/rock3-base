@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::job::Rr3SpawnJob;
-use super::schedule::{rr3_absorb_exit, rr3_low_power_retry, rr3_schedule_due};
+use super::schedule::{rr3_absorb_exit, rr3_low_power_retry, rr3_schedule_due, Rr3ExitCause};
 use super::unit_log::rr3_open_unit_log;
 use super::RR3_LOW_POWER_RETRY_MS;
 use crate::daemon::rr3_now_ms;
@@ -254,7 +254,7 @@ fn rr3_spawn_err(
     // 新一轮尝试已发起（本次失败）：收尸不得被上一世的 Failed 封死——E-3 要求
     // 起进程失败也吃预算、有上限（批527 补：旧实现第二世起就会走 Silent 而不再记）。
     rr3_lock(shared).rr3_reg_reborn(name);
-    let reason = format!("起进程失败: {e}");
+    let detail = e.to_string();
     let verdict = rr3_lock(shared).rr3_reg_child_exit(&job.facts, false, rr3_now_ms(t0));
-    rr3_absorb_exit(shared, name, &reason, verdict, due);
+    rr3_absorb_exit(shared, name, Rr3ExitCause::Spawn(&detail), verdict, due);
 }

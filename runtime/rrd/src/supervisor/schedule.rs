@@ -34,8 +34,47 @@ pub(super) fn rr3_low_power_retry(name: &str, attempt: u32, entry: &str) -> Rr3R
     }
 }
 
+/// 终态原因（批528）：收尸（子进程退出码）与起进程失败共用同一落点，但读者要能
+/// 一眼分清"进程退出了"与"进程根本没起来"——旧实现把后者塞进 `status=`，打出来
+/// 是"未注册即退出 status=起进程失败: …"，语义自相矛盾。类型化后两种形状各有文案。
+pub(super) enum Rr3ExitCause<'a> {
+    /// 子进程退出码（`status.to_string()`，如 `exit status: 1` / `signal: 6 (SIGABRT)`）
+    Exit(&'a str),
+    /// 起进程失败的错误详情（不含"起进程失败"前缀，由文案自加）
+    Spawn(&'a str),
+}
+
+impl Rr3ExitCause<'_> {
+    /// 崩溃行前缀。起进程失败那一拍若条目仍在册（并发重注册），收尸判定仍按崩溃
+    /// 处理——文案同样要说出"没起来"，而不是伪造成退出码。
+    fn crash_note(&self) -> String {
+        match self {
+            Self::Exit(s) => format!("子进程退出 status={s}"),
+            Self::Spawn(e) => format!("起进程失败: {e}"),
+        }
+    }
+
+    /// 未注册分支：前者是"进程起来了但没注册"，后者是"进程没起来"，不可混写。
+    fn early_note(&self, name: &str) -> String {
+        match self {
+            Self::Exit(s) => format!("{name} 未注册即退出 status={s}（无 state 可广播）"),
+            Self::Spawn(e) => {
+                format!("{name} 重启起进程失败: {e}（无 state 可广播，本次已计入崩溃预算）")
+            }
+        }
+    }
+
+    /// 静默分支：本世账已由别人记过，原因照实回显。
+    fn silent_note(&self, name: &str) -> String {
+        match self {
+            Self::Exit(s) => format!("{name} 子进程退出 status={s}，终态已有人记过"),
+            Self::Spawn(e) => format!("{name} 起进程失败: {e}，终态已有人记过"),
+        }
+    }
+}
+
 /// 一个终态的**唯一**落点：广播（若该广播）、点名理由的日志、计划进到期表。
-/// 收尸那一路与"起进程失败"那一路共用它（两条路只是 `status` 的来源不同）。
+/// 收尸那一路与"起进程失败"那一路共用它（两条路只是 [`Rr3ExitCause`] 不同）。
 ///
 /// 锁纪律就在下面第一行：`verdict` 由调用方 `let` 绑好后传进来，本函数体内每次
 /// `rr3_lock` 都单独成句，臂内不再取第二把锁。
@@ -43,7 +82,7 @@ pub(super) fn rr3_low_power_retry(name: &str, attempt: u32, entry: &str) -> Rr3R
 fn rr3_absorb_crash(
     shared: &Arc<Mutex<RrdRegistry>>,
     name: &str,
-    status: &str,
+    note: &str,
     src_task: u64,
     clean_exit: bool,
     plan: Option<Rr3RestartPlan>,
@@ -56,7 +95,7 @@ fn rr3_absorb_crash(
         g.rr3_reg_fanout(rr3_state_frame(name, phase, src_task), src_task)
     });
     rr3_log(&format!(
-        "{name} 子进程退出 status={status} → 广播 {phase} 到 {n} 个连接{}",
+        "{name} {note} → 广播 {phase} 到 {n} 个连接{}",
         rr3_restart_note(&plan)
     ));
     // ADR-0009 裁定 3：本路刚记完收尸账（`rr3_reg_child_exit` 已置 Failed），死者若是
@@ -70,7 +109,7 @@ fn rr3_absorb_crash(
 pub(super) fn rr3_absorb_exit(
     shared: &Arc<Mutex<RrdRegistry>>,
     name: &str,
-    status: &str,
+    cause: Rr3ExitCause<'_>,
     verdict: Rr3ChildExit,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
 ) {
@@ -79,18 +118,20 @@ pub(super) fn rr3_absorb_exit(
             src_task,
             clean_exit,
             plan,
-        } => rr3_absorb_crash(shared, name, status, src_task, clean_exit, plan),
+        } => {
+            let note = cause.crash_note();
+            rr3_absorb_crash(shared, name, &note, src_task, clean_exit, plan)
+        }
         Rr3ChildExit::EarlyExit { plan } => {
             rr3_log(&format!(
-                "{name} 未注册即退出 status={status}（无 state 可广播）{}",
+                "{}{}",
+                cause.early_note(name),
                 rr3_restart_note(&plan)
             ));
             plan
         }
         Rr3ChildExit::Silent => {
-            rr3_log(&format!(
-                "{name} 子进程退出 status={status}，终态已有人记过"
-            ));
+            rr3_log(&cause.silent_note(name));
             None
         }
     };
@@ -150,5 +191,28 @@ mod tests {
         assert!(s.contains("第 2 次"), "{s}");
         assert!(s.contains("延迟 40ms"), "{s}");
         assert_eq!(rr3_restart_note(&None), "；无重启计划");
+    }
+
+    /// 终态原因两种形状（批528）：退出码与"没起来"各说各的话，不得互相冒充。
+    #[test]
+    fn exit_cause_notes() {
+        let exit = Rr3ExitCause::Exit("signal: 6 (SIGABRT)");
+        assert_eq!(exit.crash_note(), "子进程退出 status=signal: 6 (SIGABRT)");
+        assert!(exit
+            .early_note("m")
+            .contains("未注册即退出 status=signal: 6"));
+        let spawn = Rr3ExitCause::Spawn("Permission denied");
+        assert_eq!(spawn.crash_note(), "起进程失败: Permission denied");
+        assert!(spawn
+            .early_note("m")
+            .contains("重启起进程失败: Permission denied"));
+        assert!(spawn.early_note("m").contains("计入崩溃预算"));
+        assert!(spawn
+            .silent_note("m")
+            .contains("起进程失败: Permission denied"));
+        assert!(
+            !spawn.early_note("m").contains("status="),
+            "没起来不许写成退出码"
+        );
     }
 }

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::job::Rr3SpawnJob;
-use super::schedule::rr3_absorb_exit;
+use super::schedule::{rr3_absorb_exit, Rr3ExitCause};
 use super::spawn::rr3_boot_spawn;
 use crate::daemon::rr3_now_ms;
 use crate::registry::{Rr3RestartPlan, RrdRegistry};
@@ -41,8 +41,9 @@ pub(super) fn rr3_reap(
         };
         // 硬规矩：先 `let` 绑结果。记账 + 相位 + 广播**只在这一次**发生——owned 的模块，
         // conn 那一路已把相位/记账/广播三件事全让了出来（`Rr3Death::DeferredToExitStatus`）。
+        let status = status.to_string();
         let verdict = rr3_lock(shared).rr3_reg_child_exit(&job.facts, clean, rr3_now_ms(t0));
-        rr3_absorb_exit(shared, &name, &status.to_string(), verdict, due);
+        rr3_absorb_exit(shared, &name, Rr3ExitCause::Exit(&status), verdict, due);
     }
 }
 
