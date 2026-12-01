@@ -8,7 +8,7 @@
 //! 夹具用自写 shell 脚本当 entry（`sleep 6`，既不连 socket 也不注册）——不用
 //! `sim_peer`：它的 `rr3_peer_setup` 先注册再选行为，造不出"连不上"的形状。
 //! `restart_policy = "never"`：被测的是 boot 那一次 spawn，重启会把差集抹平；
-//! 脚本 6s 后自行退出，用例收尾零泄漏（断言窗口 ≈ 2.3s，远小于脚本寿命）。
+//! 脚本 6s 后自行退出，用例收尾零泄漏（断言窗口 ≈ 5s，见 `BOOT_GRACE_MS`）。
 //!
 //! 判据分两段：① 点名行存在且列出模块名（"谁没上来"可读）；② 点名行含形态词
 //! "未完成注册"——只断言 needle 前半句会把"连不上/握手被拒"两路混成一路读不出来。
@@ -71,8 +71,21 @@ fn boot_manifest(tag: &str, script: &Path, policy: &str) -> PathBuf {
     manifest
 }
 
+/// 本文件统一的注册宽限（毫秒）：核对时刻 ＝ daemon 起点 ＋ 本值 ＋
+/// `RR3_BOOT_MISS_EXTRA_MS`(2s)。夹具默认 300ms 只够空载注册；并行负载下
+/// sim_peer 的 exec→连总线→注册实测越过默认 2.3s 窗口，核对抢在注册之前会把
+/// "还在路上"误报成"未完成注册"（批533 实测）。5s 窗口是实测最坏值的 2 倍以上，
+/// 且仍短于 `boot_miss_named` 脚本的 6s 寿命（脚本须晚于核对点退出）。
+const BOOT_GRACE_MS: u64 = 3_000;
+
+/// 用例起点调用：放宽本线程起的 rrd 的注册宽限（见 `BOOT_GRACE_MS`）。
+fn boot_grace() {
+    rr3_pre_register_ms(BOOT_GRACE_MS);
+}
+
 #[test]
 fn boot_miss_named() {
+    boot_grace();
     let script = boot_script("miss", "#!/bin/sh\nsleep 6\n");
     let manifest = boot_manifest("miss", &script, "never");
     let mut rrd = RrdTest::rr3_start_boot("miss", &[&manifest], "abort", E2E_TICK_MS);
@@ -119,6 +132,7 @@ fn boot_cap_stops() {
 /// 最晚 `boot_ms`——"没有点名行"由这一行闭合，而不是靠读者推断。
 #[test]
 fn boot_ready_named() {
+    boot_grace();
     let m = rr3_fixture_manifest("ready-1", "sima");
     // 夹具默认 wd=500ms 是 e2e_watchdog 的判据，本用例只观察 boot 核对，拉长免得
     // 高负载机上判死先于宽限点。resident 档：注册后常驻喂狗。
@@ -137,6 +151,7 @@ fn boot_ready_named() {
 /// "注册后失效"并点名，摘要给出 `0/1` 的分母，而不是从在册数里无声消失。
 #[test]
 fn boot_dead_named() {
+    boot_grace();
     let m = rr3_fixture_manifest("dead-1", "sima");
     // 判死让给退出码那一路（共用夹具的 500ms watchdog 会抢先把条目记成 failed，
     // 那同样能造出失效态，但时序受高负载影响）；关自动重启，失效态才留到核对点。
@@ -154,6 +169,7 @@ fn boot_dead_named() {
 /// 报"已退场"而不是"未完成注册"，否则正常退场会被读成启动故障。
 #[test]
 fn boot_left_named() {
+    boot_grace();
     let m = rr3_fixture_manifest("left-1", "sima");
     rr3_fixture_watchdog_ms(&m, 60_000);
     let mut rrd = RrdTest::rr3_start_boot("left-1", &[&m.path], "exit_clean", E2E_TICK_MS);

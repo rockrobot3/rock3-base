@@ -1,12 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 真 rrd 子进程夹具：启动、逐行收取、字段等待与 Drop 收尸。
 
+use std::cell::Cell;
+
 use super::*;
 
 pub const RR3_OVERLAY_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../tests/fixtures/sim-topics.toml"
 );
+
+thread_local! {
+    /// `--pre-register-timeout-ms` 的夹具默认值（与各入口原硬编码值同）：它既是连接层
+    /// 读首帧的上界，也决定 boot 核对宽限（本值 ＋ `RR3_BOOT_MISS_EXTRA_MS`）。
+    static RR3_PRE_REGISTER_MS: Cell<u64> = const { Cell::new(300) };
+}
+
+/// 用例级覆盖 `--pre-register-timeout-ms`（毫秒），只影响**本线程**后续起的 rrd。
+/// 线程局部而不是全局：同一测试二进制的用例并行跑，全局值会串进别的用例。
+/// 为什么需要覆盖：boot 核对时刻 ＝ daemon 起点 ＋（本值 ＋ 2s），而模块
+/// exec→连总线→注册的耗时由宿主机负载支配（实测并行负载下曾越过 2.3s 的默认
+/// 窗口），宽限不覆盖注册就会把"还在路上"误报成"未完成注册"。
+pub fn rr3_pre_register_ms(ms: u64) {
+    RR3_PRE_REGISTER_MS.with(|c| c.set(ms));
+}
 
 /// 既有 19+1+5 条线级用例（`register_publish` / `socket_banner` / `e2e_sim_peer`）统一用的
 /// "安静 tick"（1 小时）。**为什么把既有测试钉在"不过期"上**：
@@ -205,8 +222,9 @@ impl RrdTest {
         if let Some(role) = boot_role {
             cmd.arg("--boot-role").arg(role);
         }
+        let pre_ms = RR3_PRE_REGISTER_MS.with(|c| c.get());
         cmd.args(["--restart-base-ms", "20"])
-            .args(["--pre-register-timeout-ms", "300"])
+            .args(["--pre-register-timeout-ms", &pre_ms.to_string()])
             .args(["--watchdog-tick-ms", &watchdog_tick_ms.to_string()])
             .stdout(Stdio::piped())
             // stderr 直接继承：出错就在 cargo 输出里，不必再开一条管道读（也避免缓冲区写满把 rrd 卡死）
