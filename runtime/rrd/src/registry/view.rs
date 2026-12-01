@@ -210,41 +210,45 @@ impl RrdRegistry {
         tx.try_send(Arc::new(frame)).is_ok()
     }
 
-    /// 已 spawn（owned）却不在册的模块名（批508）：boot 卡住面的查询。
-    ///
-    /// "spawn 成功"只证明进程起来了，不证明它连上总线并注册；现有日志里
-    /// `spawn <名> pid=…` 与 `注册 <名> … boot_ms=…` 各自成行，**缺的是两侧配对**
-    /// ——某个模块只出前者时，读者要逐行肉眼比对才能发现。本查询给出差集，
-    /// 由 boot 后的宽限点名一次（[`crate::daemon::rr3_boot_miss_watch`]）。
-    /// 只读 `owned` 与 `modules` 两个集合，不改任何状态。
-    pub fn rr3_reg_missing(&self) -> Vec<String> {
-        self.owned
-            .iter()
-            .filter(|n| !self.modules.contains_key(*n))
-            .cloned()
-            .collect()
+    /// 写入 boot 投递名单（批520）：daemon 在投完 boot 队列后一次性调用。
+    /// 只收**成功投递**的名字——被仲裁拒绝、缺格跳过、预降级不 spawn 的都不在分母里。
+    pub fn rr3_reg_boot_cohort(&mut self, names: Vec<String>) {
+        self.boot_names = names;
     }
 
-    /// boot 核对读数（批513/515）：`(我起的在册数, 最晚注册时刻 ms)`；无 owned 返回 `None`。
+    /// boot 核对读数（批520）：以 **投递名单**为分母的三分账；名单为空返回 `None`。
     ///
-    /// 与 [`Self::rr3_reg_missing`] 成对：差集为空时用本函数给"都上来了"的一行
-    /// 摘要（含最慢模块的 `boot_ms`），省去逐行数 `注册` 行。`registered_at_ms`
-    /// 与 `boot_ms` 同一时间轴（daemon 起点为 0），故最大值即 boot 最晚完成时刻。
-    /// **只统计 owned**（批515）：外部自注册的连接（测试观察者、运维探针）不是
-    /// boot 的一部分，混进来会把"我起的 N 个模块"读成 N+1、把最晚值抬到别人的时刻。
-    pub fn rr3_reg_ready(&self) -> Option<(usize, u64)> {
-        let mut up = 0_usize;
-        let mut max = 0_u64;
-        for name in &self.owned {
-            let Some(e) = self.modules.get(name) else {
-                continue;
-            };
-            up += 1;
-            max = max.max(e.registered_at_ms);
-        }
-        if up == 0 {
+    /// "活着"与 [`Self::rr3_reg_live`] 同一判据（phase ≠ `Failed` 且 `tx` 存在）。
+    /// 为什么不再用 `owned` − `modules` 的差集（批508/515 的旧读法）：`owned` 在
+    /// 收尸时撤下、`modules` 在显式退场时摘除，**注册成功后失效**的模块会从两边
+    /// 同时消失——差集为空、在册数变小，却没有任何一行点名它；分母（我原本起了
+    /// 几个）也随之丢失，读者只剩一个无法对账的数字。名单是 boot 那一刻的定格，
+    /// 不随生命周期缩水，故三分账的合计恒等于名单长度。
+    pub fn rr3_reg_boot_view(&self) -> Option<Rr3BootReadout> {
+        if self.boot_names.is_empty() {
             return None;
         }
-        Some((up, max))
+        let mut up = 0_usize;
+        let mut max = 0_u64;
+        let mut dead = Vec::new();
+        let mut absent = Vec::new();
+        for name in &self.boot_names {
+            let Some(e) = self.modules.get(name) else {
+                absent.push(name.clone());
+                continue;
+            };
+            if e.phase != Rr3Phase::Failed && e.tx.is_some() {
+                up += 1;
+                max = max.max(e.registered_at_ms);
+            } else {
+                dead.push(name.clone());
+            }
+        }
+        Some(Rr3BootReadout {
+            up,
+            max_ms: max,
+            dead,
+            absent,
+        })
     }
 }

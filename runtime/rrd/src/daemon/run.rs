@@ -13,6 +13,7 @@ use crate::{rr3_lock, rr3_log};
 
 use super::boot::{
     rr3_boot_announce, rr3_ctr_wire, rr3_daemon_bind, rr3_daemon_boot, rr3_daemon_logs,
+    Rr3DaemonBoot,
 };
 use super::task::{rr3_daemon_accept, rr3_daemon_queue, Rr3AcceptCtx};
 use super::tick::rr3_spawn_watchdog;
@@ -34,25 +35,53 @@ fn rr3_boot_settle(
     shared: &Arc<Mutex<RrdRegistry>>,
     t0: Instant,
     socket: &std::path::Path,
-    counts: (usize, usize, usize),
+    sent: &[String],
+    skipped: usize,
+    rejected: usize,
     pre_register_timeout_ms: u64,
 ) {
-    let (sent, skipped, rejected) = counts;
     rr3_log(&format!(
-        "boot 队列已投递: 已投递={sent} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
+        "boot 队列已投递: 已投递={} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
+        sent.len(),
         t0.elapsed().as_millis()
     ));
     // 无模块可等（空装配/全被拒）时不起核对线程：没有"等待注册"可言，
     // 也不该为此建一次日志目录（批515）。
-    if sent == 0 {
+    if sent.is_empty() {
         return;
     }
+    // boot 核对的分母（批520）：成功投递名单一次写死在册表；宽限点按"在册且活着/
+    // 注册后失效/从未入册"三分账点名，不随 owned 收尸或显式退场缩水。
+    rr3_lock(shared).rr3_reg_boot_cohort(sent.to_vec());
     super::rr3_boot_miss_watch(
         shared.clone(),
         t0,
         socket.to_path_buf(),
         pre_register_timeout_ms,
     );
+}
+
+/// boot 投递段（批520 抽出）：投队列 → 边界日志与核对线程。fatal 裁定（环/名重复）
+/// 以 `Err` 上抛，此时尚未进入 accept。抽出的理由与 `rr3_daemon_sup` 同款：主骨架
+/// 只保留阶段顺序，一段做一件事。
+fn rr3_boot_start(
+    cfg: &RrdConfig,
+    boot: &Rr3DaemonBoot,
+    shared: &Arc<Mutex<RrdRegistry>>,
+    sup: &Rr3Supervisor,
+    t0: Instant,
+) -> Result<(), String> {
+    let (sent, skipped, rejected) = rr3_daemon_queue(boot, shared, sup)?;
+    rr3_boot_settle(
+        shared,
+        t0,
+        &cfg.socket,
+        &sent,
+        skipped,
+        rejected,
+        cfg.pre_register_timeout_ms,
+    );
+    Ok(())
 }
 
 /// 监督面装配（自 [`rr3_daemon_run`] 抽出）：重启计划队列 + supervisor 线程 +
@@ -116,17 +145,9 @@ pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String
     // 监视线程必须在跑才有东西扫它（详见 [`rr3_daemon_sup`]）。
     let sup = rr3_daemon_sup(cfg, &shared, t0);
 
-    // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递
-    let (sent, skipped, rejected) = rr3_daemon_queue(&boot, &shared, &sup)?;
-    // 启动段与稳态段的边界：卡在装配/投递与卡在等连接，排障看这一行即知走到哪；
-    // 同时起 boot 未注册点名线程（spawn 成功 ≠ 连上总线，批508）。
-    rr3_boot_settle(
-        &shared,
-        t0,
-        &cfg.socket,
-        (sent, skipped, rejected),
-        cfg.pre_register_timeout_ms,
-    );
+    // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递；边界日志与
+    // boot 核对线程同段（`rr3_boot_start`），fatal 裁定直接向上抛。
+    rr3_boot_start(cfg, &boot, &shared, &sup, t0)?;
     rr3_daemon_accept(
         listener,
         Rr3AcceptCtx {

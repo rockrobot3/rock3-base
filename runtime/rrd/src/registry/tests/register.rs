@@ -281,29 +281,37 @@ fn caught_fail_reg() {
     );
 }
 
-/// boot 核对读数（批513/515）：只算 owned 的在册模块；最晚取 `registered_at_ms` 最大值。
-/// 外部自注册者（观察者/探针）不得混进"我起了几个"的读数。
+/// boot 三分账（批520）：以投递名单为分母，在册且活着/注册后失效/从未入册各归其类；
+/// 外部自注册者（观察者/探针）不在名单里，不得混入任何一类。
 #[test]
-fn ready_readout() {
+fn boot_view_readout() {
     let mut r = RrdRegistry::new(100);
-    assert!(r.rr3_reg_ready().is_none(), "无 owned 不得报就绪");
-    r.rr3_reg_own("rr3-r2");
-    r.rr3_reg_own("rr3-r1");
-    r.rr3_reg_add(&facts("rr3-r1", 100, 500, "always"), chan().0, 120)
+    assert!(r.rr3_reg_boot_view().is_none(), "无投递名单不得报读数");
+    r.rr3_reg_boot_cohort(vec![
+        "rr3-b1".into(),
+        "rr3-b2".into(),
+        "rr3-b3".into(),
+        "rr3-gone".into(),
+    ]);
+    r.rr3_reg_add(&facts("rr3-b1", 100, 500, "always"), chan().0, 120)
         .unwrap();
-    r.rr3_reg_add(&facts("rr3-r2", 100, 500, "always"), chan().0, 45)
+    r.rr3_reg_add(&facts("rr3-b2", 100, 500, "always"), chan().0, 45)
         .unwrap();
-    assert_eq!(
-        r.rr3_reg_ready(),
-        Some((2, 120)),
-        "owned 在册数与最晚注册时刻必须同表同轴"
-    );
-    // 外来连接自注册（未 own）：不得抬高在册数，也不得把最晚值换成它的时刻。
+    // b3 注册后失效（非 owned 走 conn EOF 那一路，条目留表、相位 Failed、tx 摘除）。
+    r.rr3_reg_add(&facts("rr3-b3", 100, 500, "never"), chan().0, 80)
+        .unwrap();
+    r.rr3_reg_death("rr3-b3", true, 90);
+    // 外部自注册者：不在投递名单里。
     r.rr3_reg_add(&facts("rr3-obs", 100, 500, "never"), chan().0, 999)
         .unwrap();
+    let v = r.rr3_reg_boot_view().expect("有名单即有读数");
+    assert_eq!(v.up, 2, "在册且活着只算名单内：{v:?}");
+    assert_eq!(v.max_ms, 120, "最晚注册时刻取活模块的最大值：{v:?}");
+    assert_eq!(v.dead, vec!["rr3-b3".to_string()], "{v:?}");
+    assert_eq!(v.absent, vec!["rr3-gone".to_string()], "{v:?}");
     assert_eq!(
-        r.rr3_reg_ready(),
-        Some((2, 120)),
-        "非 owned 的注册不得混入 boot 核对读数"
+        v.up + v.dead.len() + v.absent.len(),
+        4,
+        "三分账的合计必须等于名单长度（分母不缩水）：{v:?}"
     );
 }

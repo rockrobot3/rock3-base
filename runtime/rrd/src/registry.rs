@@ -60,6 +60,10 @@ pub struct RrdRegistry {
     /// 冷启动基准（daemon 起点，同一单调毫秒轴）：`ctl.health` 的 boot_ms 列
     /// 由 `registered_at_ms - boot_ms` 导出。None = 未定格（单元/后门路径）。
     boot_ms: Option<u64>,
+    /// boot 投递批次名单（批520）：daemon 在投完 boot 队列后一次性写入**成功投递**
+    /// 的模块名。它是 boot 核对的**分母**——`owned` 会随收尸移除、`modules` 会随
+    /// 退场摘除，两者都答不了"我原本起了几个、现在少了谁"。运行期只读。
+    boot_names: Vec<String>,
     denied_publish: u32,
     /// 归属拒的留痕闸（2026-11-27 批81）：键 = `模块名` + 主题，值 = 该键的拒次。
     /// 首见必点名、此后每 64 次再点名一次——`denied_publish` 只是个总数，

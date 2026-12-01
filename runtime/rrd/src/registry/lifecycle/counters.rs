@@ -12,6 +12,7 @@ impl RrdRegistry {
             next_task: rr_bus::RR3_TASK_FIRST_MODULE,
             restart_base_ms,
             boot_ms: None,
+            boot_names: Vec::new(),
             denied_publish: 0,
             deny_logged: BTreeMap::new(),
             crash_streak: BTreeMap::new(),

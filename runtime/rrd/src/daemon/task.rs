@@ -34,13 +34,13 @@ fn rr3_queue_arb(jobs: &[Rr3SpawnJob]) -> Rr3BootPlan {
 
 /// boot 队列：装载 → 仲裁 → 提供者表 → 按 order 投递（缺格模块跳过）。
 ///
-/// 返回 `(已投递, 缺格跳过, 拒启)`——调用方据此打一行带用时的投递摘要（批207），
-/// 把"卡在装配/卡在等连接"的分界与规模放在同一条日志里。
+/// 返回 `(已投递名单, 缺格跳过, 拒启)`——名单是 boot 核对的分母（批520）：调用方
+/// 据此打一行带用时的投递摘要（批207），并把它写进在册表供宽限点三分账。
 pub(super) fn rr3_daemon_queue(
     boot: &Rr3DaemonBoot,
     shared: &Arc<Mutex<RrdRegistry>>,
     sup: &Rr3Supervisor,
-) -> Result<(usize, usize, usize), String> {
+) -> Result<(Vec<String>, usize, usize), String> {
     let jobs = rr3_jobs_load(boot);
     // ADR-0009 裁定 1/2：装载全集交 rr-registry 仲裁——rrd 只执行裁定：
     // 环/名重复 → fatal 拒整个 boot；不可满足 → rejected 点名；order = 拓扑序 +
@@ -121,17 +121,18 @@ fn rr3_queue_providers(jobs: &[Rr3SpawnJob], shared: &Arc<Mutex<RrdRegistry>>) {
     rr3_lock(shared).rr3_reg_providers(providers);
 }
 
-/// 按 order 投递：缺格模块跳过（provides 已在表里，下游不连坐）。
+/// 按 order 投递：缺格模块跳过（provides 已在表里，下游不连坐）。返回**成功投递的
+/// 名单**（不是计数）：boot 核对要以它为分母点名"少了谁"，见 `rr3_reg_boot_view`。
 fn rr3_queue_dispatch(
     boot: &Rr3DaemonBoot,
     plan: &rr_registry::Rr3BootPlan,
     mut by_name: BTreeMap<String, Rr3SpawnJob>,
     sup: &Rr3Supervisor,
-) -> usize {
-    let mut sent = 0;
+) -> Vec<String> {
+    let mut sent = Vec::new();
     for name in &plan.order {
         if rr3_dispatch_one(name, boot, &mut by_name, sup) {
-            sent += 1;
+            sent.push(name.clone());
         }
     }
     sent

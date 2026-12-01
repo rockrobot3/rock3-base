@@ -155,6 +155,25 @@ pub struct Rr3RestartPlan {
     pub entry: String,
 }
 
+/// boot 核对读数（批520）：以 **boot 投递名单**为分母的三分账。
+///
+/// 为什么不是两个数（批515 的 owned 在册数）：`owned` 在子进程收尸时就被撤下，
+/// `modules` 在显式退场时被摘除——"注册成功后又死掉"的模块在核对点既不算 owned
+/// 也不在差集里，于是旧读数会把它从两边同时抹掉，日志只剩一个比 `已投递` 小的
+/// 在册数，没有名字。本结构把名单里的每一项归入且仅归入一类：
+/// `up`（在册且活着）＋ `dead`（在册但无活连接）＋ `absent`（从未入册）＝ 名单长度。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rr3BootReadout {
+    /// 在册且活着（phase ≠ Failed 且 tx 存在，与 `rr3_reg_live` 同一判据）的个数
+    pub up: usize,
+    /// 上述模块里最晚的注册时刻（同一单调毫秒轴；`up == 0` 时为 0，不冒充耗时）
+    pub max_ms: u64,
+    /// 在册但已无活连接的模块名（注册后失效：崩溃判死/收尸后的 Failed 条目）
+    pub dead: Vec<String>,
+    /// boot 名单里从未出现在在册表中的模块名（没连上总线或握手失败）
+    pub absent: Vec<String>,
+}
+
 /// `rr3.ctl.health` 的一行（ADR-0010 裁定 4）：快照行 + 心跳/看门狗配置 + 距上次心跳。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3HealthRow {

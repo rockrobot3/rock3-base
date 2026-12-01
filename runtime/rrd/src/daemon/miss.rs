@@ -1,34 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-//! boot 未注册点名（批508）：spawn 成功 ≠ 模块已连上总线。
+//! boot 核对（批508 起点名，批520 改三分账）：spawn 成功 ≠ 模块已连上总线。
 //!
 //! 为什么需要：boot 队列的每一行只说明"进程起来了"（`spawn <名> pid=…`），模块
 //! 是否真注册成另一行（`注册 <名> … boot_ms=…`）。两者之间没有任何判据——某个模块
 //! 在 HAL/设备初始化里卡住（不连 socket）时，rrd 照常进入 accept 等待，日志里只有
 //! 一条孤零零的 spawn 行，运维要逐行比对才发现少了谁。本模块在 boot 后一个宽限点
-//! 做**一次**差集点名：owned（我起的）但不在册（没连上）的模块名一次列全，并给出
-//! per-unit 日志目录——那是卡住模块自己的 stderr 落点。
+//! 做**一次**核对，以投递名单为分母点名两类缺口：从未入册（连不上/握手失败）与
+//! 注册后失效（在册但已无活连接），并给 per-unit 日志目录。
 //!
-//! 为什么一次而不是每拍：常驻重启（崩溃后被 supervisor 拉起）也会短暂出现
-//! "owned 但未注册"，逐拍点名会把正常重启刷成告警；boot 卡住是**一次性**形态，
-//! 宽限后点名一次即可定位。已注册模块后续失联属 watchdog 判死那一路的账。
+//! 为什么以投递名单为分母（批520）：旧读数用 `owned` 与 `modules` 做差，"注册成功
+//! 后又死掉"的模块在收尸时被撤出 `owned`、条目留在 `modules`（Failed），于是差集
+//! 为空、在册数变小，**没有任何一行点名它**，分母也随之丢失。名单是 boot 那一刻的
+//! 定格，三分账的合计恒等于名单长度，读日志的人不必回溯 spawn 行去对账。
 //!
-//! 与点名成对的是**就绪摘要**（批513）：差集为空时打一行"在册数 ＋ 最晚 boot_ms"，
-//! 否则"没有点名行"既可能是全齐、也可能是线程没跑——两点成对，读日志才闭合。
+//! 为什么一次而不是每拍：常驻重启（崩溃后被 supervisor 拉起）也会短暂出现"未注册"
+//! 或"无活连接"，逐拍点名会把正常重启刷成告警；boot 卡住是**一次性**形态，宽限后
+//! 点名一次即可定位。已注册模块后续失联属 watchdog 判死那一路的账。
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::registry::RrdRegistry;
+use crate::registry::{Rr3BootReadout, RrdRegistry};
 use crate::{rr3_lock, rr3_log};
 
 /// 宽限：`--pre-register-timeout-ms` ＋ 本值。连接注册的既有上界是前者（conn 层读超时），
 /// 点名必须晚于它，否则会把"还在合法窗口内"报成卡住；再加 2s 留握手与首帧抖动。
-/// 不另立魔法数：调前者，点名窗口跟着动（同一事实只有一个旋钮）。
+/// 不另立魔法数：调前者，核对窗口跟着动（同一事实只有一个旋钮）。
 pub(super) const RR3_BOOT_MISS_EXTRA_MS: u64 = 2_000;
 
-/// 起一次性点名线程：宽限到点后查差集并点名（不常驻、不参与看门狗节拍）。
+/// 起一次性核对线程：宽限到点后读三分账并落日志（不常驻、不参与看门狗节拍）。
 pub(crate) fn rr3_boot_miss_watch(
     shared: Arc<Mutex<RrdRegistry>>,
     t0: Instant,
@@ -42,72 +44,111 @@ pub(crate) fn rr3_boot_miss_watch(
             Ok(d) => d.display().to_string(),
             Err(e) => format!("（日志目录取不到: {e}）"),
         };
-        if !rr3_boot_miss_note(&shared, t0, &dir) {
-            rr3_boot_ready_note(&shared, t0);
-        }
+        rr3_boot_check(&shared, t0, &dir);
     });
 }
 
-/// 点名体：有差集就列全并给取证入口，返回是否点名（单测直接调这个，不起线程）。
-fn rr3_boot_miss_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> bool {
-    let missing = rr3_lock(shared).rr3_reg_missing();
-    if missing.is_empty() {
+/// 核对体：读三分账 → 渲染 → 逐行落盘。返回是否产出日志（单测直接调这个，不起线程）。
+fn rr3_boot_check(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> bool {
+    let Some(readout) = rr3_lock(shared).rr3_reg_boot_view() else {
         return false;
+    };
+    for line in rr3_boot_lines(&readout, dir, t0.elapsed().as_millis()) {
+        rr3_log(&line);
     }
-    rr3_log(&format!(
-        "boot 未注册点名: {} 已 spawn 但 {}ms 内未完成注册（连不上总线或握手失败）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
-        missing.join(", "),
-        t0.elapsed().as_millis()
-    ));
     true
 }
 
-/// 就绪摘要（批513/515）：差集为空时打一行"在册数 + 最晚 boot_ms"。
-///
-/// 在册数只算 **owned**（rrd 起的模块）——外部自注册的观察者/探针不是 boot 的一部分，
-/// 混进来会把数字读大（批515 收窄）。本行在**宽限点**打，不是就绪时刻——真正的
-/// 逐模块时刻看各自的 `注册 <名> … boot_ms=` 行；本行只回答"我起的都上来了没有、
-/// 最慢那个花了多久"。
-fn rr3_boot_ready_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant) -> bool {
-    let Some((up, max_ms)) = rr3_lock(shared).rr3_reg_ready() else {
-        return false;
+/// 渲染（纯函数）：缺口各一行，末尾恒有一行带分母的摘要——"没有点名行"由摘要
+/// 闭合，而不是靠读者推断线程跑没跑。`t_ms` 是核对点相对 daemon 起点的毫秒。
+fn rr3_boot_lines(r: &Rr3BootReadout, dir: &str, t_ms: u128) -> Vec<String> {
+    let total = r.up + r.dead.len() + r.absent.len();
+    let mut out = Vec::new();
+    if !r.absent.is_empty() {
+        out.push(format!(
+            "boot 未注册点名: {} 已 spawn 但 {t_ms}ms 内未完成注册（连不上总线或握手失败）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
+            r.absent.join(", ")
+        ));
+    }
+    if !r.dead.is_empty() {
+        out.push(format!(
+            "boot 注册后失效: {} 在核对点已无活连接（注册成功后崩溃或退场）——看同期的「判死/重启」行与 {dir}/<模块>.log",
+            r.dead.join(", ")
+        ));
+    }
+    let slow = if r.up > 0 {
+        format!("最晚 boot_ms={}", r.max_ms)
+    } else {
+        "无模块在册".to_string()
     };
-    rr3_log(&format!(
-        "boot 核对: {up} 个模块在册（最晚 boot_ms={max_ms}，核对点 t={}ms）——逐模块时刻看各自的「注册 … boot_ms=」行",
-        t0.elapsed().as_millis()
+    out.push(format!(
+        "boot 核对: {}/{total} 个模块在册（{slow}，核对点 t={t_ms}ms）——逐模块时刻看各自的「注册 … boot_ms=」行",
+        r.up
     ));
-    true
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 差集点名：owned 未注册才点名；注册或撤所有权后不点名。
+    /// 从未入册：点名列出名字，摘要给分母（读日志的人不必回溯 spawn 行）。
     #[test]
-    fn miss_note_once() {
-        let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
-        let t0 = Instant::now();
-        rr3_lock(&shared).rr3_reg_own("rr3-missed");
-        assert!(rr3_boot_miss_note(&shared, t0, "/tmp/rr3-test.log"));
-        rr3_lock(&shared).rr3_reg_unown("rr3-missed");
-        assert!(!rr3_boot_miss_note(&shared, t0, "/tmp/rr3-test.log"));
+    fn lines_absent_named() {
+        let r = Rr3BootReadout {
+            up: 1,
+            max_ms: 120,
+            dead: Vec::new(),
+            absent: vec!["rr3-silent".into()],
+        };
+        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let joined = lines.join("\n");
+        assert!(joined.contains("boot 未注册点名"), "{joined}");
+        assert!(joined.contains("rr3-silent"), "{joined}");
+        assert!(joined.contains("未完成注册"), "{joined}");
+        assert!(joined.contains("1/2 个模块在册"), "{joined}");
     }
 
-    /// 点名不改变状态：调用前后差集一致（只读查询的判据）。
+    /// 注册后失效：与"从未入册"分属两行——形态不同，处置入口也不同。
     #[test]
-    fn miss_note_readonly() {
-        let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
-        rr3_lock(&shared).rr3_reg_own("rr3-a");
-        let before = rr3_lock(&shared).rr3_reg_missing();
-        rr3_boot_miss_note(&shared, Instant::now(), "/tmp/rr3-test.log");
-        assert_eq!(before, rr3_lock(&shared).rr3_reg_missing());
+    fn lines_dead_named() {
+        let r = Rr3BootReadout {
+            up: 2,
+            max_ms: 120,
+            dead: vec!["rr3-gone".into()],
+            absent: Vec::new(),
+        };
+        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let joined = lines.join("\n");
+        assert!(joined.contains("boot 注册后失效"), "{joined}");
+        assert!(joined.contains("rr3-gone"), "{joined}");
+        assert!(!joined.contains("未注册点名"), "两类别混行: {joined}");
+        assert!(joined.contains("2/3 个模块在册"), "{joined}");
     }
 
-    /// 就绪摘要：空表不打（否则每次空装配都多一行噪声）。
+    /// 全齐：只出摘要一行，含在册数与最晚 boot_ms。
     #[test]
-    fn ready_note_empty() {
+    fn lines_clean_summary() {
+        let r = Rr3BootReadout {
+            up: 2,
+            max_ms: 120,
+            dead: Vec::new(),
+            absent: Vec::new(),
+        };
+        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("2/2 个模块在册"), "{}", lines[0]);
+        assert!(lines[0].contains("最晚 boot_ms=120"), "{}", lines[0]);
+    }
+
+    /// 无投递名单（空装配/后门路径）：不产出日志，避免噪声。
+    #[test]
+    fn check_none_without_cohort() {
         let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
-        assert!(!rr3_boot_ready_note(&shared, Instant::now()));
+        assert!(!rr3_boot_check(
+            &shared,
+            Instant::now(),
+            "/tmp/rr3-test.log"
+        ));
     }
 }
