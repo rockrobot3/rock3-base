@@ -20,7 +20,7 @@ use crate::{rr3_lock, rr3_log};
 /// 护栏长在唯一的入口上，比在每个调用点各写一遍强）。
 ///
 /// 次序**固定**（spec §5.4）：`rr3_reg_own(name)`（在锁里）→ `Command::spawn` →
-/// 成功后 `children.insert` + `spawn …` 日志；起进程失败 → `rr3_reg_unown` +
+/// 成功后 `rr3_reg_reborn`（世次标记）＋ `children.insert` + `spawn …` 日志；起进程失败 → `rr3_reg_unown` + `rr3_reg_reborn` +
 /// 立刻 `rr3_reg_child_exit(&facts, false, now)` 走 EarlyExit 记账（E-3 末段：吃预算、有上限）。
 /// **为什么 own 在前**：子进程可能在同一毫秒内注册完并死掉，晚一步 own 会让 conn 那一路
 /// 先看到 EOF 并按"非 owned"处理 → 广播 `unregistered`，把退出码能给出的 `failed` 抢掉。
@@ -66,7 +66,12 @@ fn rr3_boot_launch(
 ) {
     rr3_lock(shared).rr3_reg_own(name);
     match rr3_spawn_build(job, bus_path, boot_role, attempt).spawn() {
-        Ok(child) => rr3_spawn_ok(children, name, child, job, attempt),
+        Ok(child) => {
+            // 世次标记（批527）：新一轮已起、尚未注册；若它在注册前退出，收尸不得把
+            // 上一世留下的 Failed 当成"本世已记过"而不再拉起。
+            rr3_lock(shared).rr3_reg_reborn(name);
+            rr3_spawn_ok(children, name, child, job, attempt);
+        }
         Err(e) => rr3_spawn_err(shared, t0, due, job, name, e),
     }
 }
@@ -246,6 +251,9 @@ fn rr3_spawn_err(
     e: std::io::Error,
 ) {
     rr3_lock(shared).rr3_reg_unown(name);
+    // 新一轮尝试已发起（本次失败）：收尸不得被上一世的 Failed 封死——E-3 要求
+    // 起进程失败也吃预算、有上限（批527 补：旧实现第二世起就会走 Silent 而不再记）。
+    rr3_lock(shared).rr3_reg_reborn(name);
     let reason = format!("起进程失败: {e}");
     let verdict = rr3_lock(shared).rr3_reg_child_exit(&job.facts, false, rr3_now_ms(t0));
     rr3_absorb_exit(shared, name, &reason, verdict, due);

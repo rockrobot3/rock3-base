@@ -22,13 +22,23 @@ impl RrdRegistry {
         let Some(e) = self.modules.get_mut(facts.name.as_str()) else {
             return self.rr3_child_absent(facts, clean_exit);
         };
-        // 已被 watchdog 判死：收尸不得双计（R-A4 的封印）。
+        // 已被 watchdog 判死：收尸不得双计（R-A4 的封印）。但若这一世是**新 spawn**
+        // （世次标记 `reborn`，上一世的 Failed 还没被注册替换），它的死因与上一世
+        // 无关，必须照常记账——否则"第一世注册过、后续各世未注册即崩"的模块会在
+        // 第一次重启后静默消失（批527：实测第二世打"终态已有人记过"后不再拉起）。
         if e.phase == Rr3Phase::Failed {
-            return Rr3ChildExit::Silent;
+            if !e.reborn {
+                return Rr3ChildExit::Silent;
+            }
+            e.reborn = false;
+            return Rr3ChildExit::EarlyExit {
+                plan: self.rr3_charge(facts, clean_exit),
+            };
         }
         let src_task = e.src_task;
         e.tx = None;
         e.phase = Rr3Phase::Failed;
+        e.reborn = false;
         // 在册且活着：相位、句柄、账都在这一次到位。
         Rr3ChildExit::Crashed {
             src_task,

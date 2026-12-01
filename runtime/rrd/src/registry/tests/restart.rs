@@ -228,3 +228,33 @@ fn facts_known_names() {
     );
     assert_eq!(r.rr3_reg_facts("rr3-nobody"), None, "不在册的名字必须 None");
 }
+
+/// 世次标记（批527）：上一世的 Failed 不得封死新一世未注册即退的记账；同一世内
+/// watchdog 已记过的收尸仍走 Silent（R-A4 封印不得被这条放开）。
+#[test]
+fn rebirth_charges_after_failed() {
+    let mut r = RrdRegistry::new(1000);
+    let f = facts("rr3-sima", 100, 500, "always");
+    let t = r.rr3_reg_add(&f, chan().0, 0).unwrap();
+    let _ = r.rr3_reg_beat(t, 10);
+    r.rr3_reg_own("rr3-sima");
+    assert!(matches!(
+        r.rr3_reg_child_exit(&f, false, 20),
+        Rr3ChildExit::Crashed { .. }
+    ));
+    assert_eq!(r.rr3_reg_crash_streak("rr3-sima"), 1);
+    // 同一世：watchdog 先记过后收尸再来 → 封印仍是 Silent。
+    assert!(matches!(
+        r.rr3_reg_child_exit(&f, false, 25),
+        Rr3ChildExit::Silent
+    ));
+    // 新一世已发起、尚未注册即退出 → 必须继续记账（attempt 跨世连续）。
+    r.rr3_reg_reborn("rr3-sima");
+    match r.rr3_reg_child_exit(&f, false, 30) {
+        Rr3ChildExit::EarlyExit { plan } => {
+            assert_eq!(plan.map(|p| p.attempt), Some(2), "连击必须跨世增长");
+        }
+        other => panic!("重生未注册即退必须是 EarlyExit，实得 {other:?}"),
+    }
+    assert_eq!(r.rr3_reg_crash_streak("rr3-sima"), 2);
+}

@@ -48,7 +48,21 @@ impl RrdRegistry {
         let e = self.modules.get_mut(name)?;
         e.tx = None;
         e.phase = Rr3Phase::Failed;
+        e.reborn = false;
         Some(e.facts.clone())
+    }
+
+    /// 标记"新一轮启动已发起、尚未注册"（批527）：只对仍停在上一世 `Failed` 的条目
+    /// 生效。收尸据此把"本世已被 watchdog 记过"（`Silent`）与"上一世的账"分开——
+    /// 没有这一笔，"第一世注册过、后续各世在注册前就失败"的模块会在第一次重启后
+    /// 静默消失。spawn 成功与起进程失败两条路都要打这一笔（后者同样吃预算）。
+    /// 活条目无需标记：它们的收尸本来就走正常记账分支。
+    pub fn rr3_reg_reborn(&mut self, name: &str) {
+        if let Some(e) = self.modules.get_mut(name) {
+            if e.phase == Rr3Phase::Failed {
+                e.reborn = true;
+            }
+        }
     }
 
     pub fn rr3_reg_remove(&mut self, name: &str) -> bool {

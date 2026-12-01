@@ -104,6 +104,7 @@ impl RrdRegistry {
                 tx: Some(tx),
                 fan_dropped: 0,
                 beat_peak_ms: 0,
+                reborn: false,
             },
         );
         self.rr3_add_exposes(facts, task);
