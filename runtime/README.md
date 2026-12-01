@@ -8,12 +8,16 @@
 | `rr-bus` | 总线客户端的落点（主题匹配订阅、QoS、回压）；现为总线常量层（广播/任务号/优先级窗口） |
 | `rr-registry` | manifest 字段字典与校验器、主题注册表 `Rr3TopicSet`、前缀归属规则——rrd 与 rr3-mkmod 共用 |
 | `rr-hal` | 硬件能力 trait + 数据类型 + 占位后端；具名后端有哪几路、各路由什么承载，以 `src/backend.rs` 的后端表为准，本表不复述 |
+| `rr-hal-api` | 能力面契约（`no_std`）：9 trait 同步签名 + 值类型 + 错型（ADR-0018 修订 1 ③）——件 ↔ 硬件的唯一契约面，单元只许直依本 crate（门 ⑨-w） |
 | `rr-ota` | 升级"双轨"的类型形状：整镜像 A/B 与模块级 staging |
 | `rrd` | 主守护进程装配层（supervisor / health / config），事件总线的宿主：CLI 参数、主题装载、manifest 运行期事实、在册表、上行 RPC、UDS 监听与连接处理 |
 | `rr3mod` | 模块公共骨架（0.0.8 W-A 批0）：bootstrap 收敛序列 / serve 主循环骨架 / Dispatcher 注册面——只编排不重写，总线语义真值在 rr-bus-api / rr-core / rr-ipc；六消费方同批改（0.0.8 方案 §5） |
+| `rr-mech` | 机制核切片：控制原语与安全核（`no_std` 纯计算，ADR-0018 裁定 5；自 `rr-core::control` 下沉） |
+| `rr-intent-mech` | 文本规则机制核：意图动作 + 唤醒门控（`no_std`、零依赖，Pi/MCU 共用） |
 | `rr-audio-mech` | 语音机制核：VAD 边沿、双麦 TDOA 判向、多通道下混、WAV 头（`no_std` + alloc，零平台依赖） |
 | `rr-cloud-proto` | 云对话协议机制核：ASR multipart / LLM / TTS 请求体与应答解析、重试判据（`no_std` + alloc，零 IO） |
 | `rr-autonomy` | 自治运行核：六任务表、心跳监督、固定栅格看门狗与健康快照（`no_std`，零 IO） |
+| `rr-periph-proto` | ESP32 外设帧面协议共享层：task 位形/主题/magic/请求应答组帧解析（宿主与固件双向复用，零 esp-idf 依赖） |
 
 每个 crate 内部的文件级事实见各自 `README.md`；**做到哪一步、还缺哪一手不写在 README**，
 唯一落点 [`docs/status.md`](../../docs/status.md)。测试条数只登记在
