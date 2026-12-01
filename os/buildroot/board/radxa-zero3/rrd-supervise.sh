@@ -121,7 +121,7 @@ rr3_sv_st_restart() {
 		&& grep -q 'rc=7' "$dir/log1" && grep -q '正常退出' "$dir/log1"; then
 		echo "PASS  self-test/失败一次后正常退出（恰好拉起两次）"
 	else
-		echo "FAIL  self-test/失败一次后正常退出"
+		echo "FAIL  self-test/失败一次后正常退出（n=$(cat "$dir/n" 2>/dev/null || echo 无)；log=$(head -3 "$dir/log1" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 	fi
 }
@@ -139,7 +139,7 @@ rr3_sv_st_term() {
 		i=$((i + 1))
 	done
 	if [ ! -f "$dir/ready" ]; then
-		echo "FAIL  self-test/TERM 用例准备超时（idle 未起）"
+		echo "FAIL  self-test/TERM 用例准备超时（ls=$(ls "$dir" 2>/dev/null | tr '\n' ',')；log=$(head -3 "$dir/log2" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 		kill -KILL "$sv" 2>/dev/null || true
 		wait "$sv" 2>/dev/null || true
