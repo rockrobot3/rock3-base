@@ -20,15 +20,21 @@ use std::time::{Duration, Instant};
 use crate::registry::RrdRegistry;
 use crate::{rr3_lock, rr3_log};
 
-/// 宽限：spawn 后多久仍未注册就点名。真板冷启动最慢模块的 `boot_ms` 在数百毫秒
-/// 量级（证据 0016 的 30 min soak 与发行版启动日志），5s 只在真卡住时触发，
-/// 不会把"慢"误报成"卡"。
-pub(super) const RR3_BOOT_MISS_GRACE_MS: u64 = 5_000;
+/// 宽限：`--pre-register-timeout-ms` ＋ 本值。连接注册的既有上界是前者（conn 层读超时），
+/// 点名必须晚于它，否则会把"还在合法窗口内"报成卡住；再加 2s 留握手与首帧抖动。
+/// 不另立魔法数：调前者，点名窗口跟着动（同一事实只有一个旋钮）。
+pub(super) const RR3_BOOT_MISS_EXTRA_MS: u64 = 2_000;
 
 /// 起一次性点名线程：宽限到点后查差集并点名（不常驻、不参与看门狗节拍）。
-pub(crate) fn rr3_boot_miss_watch(shared: Arc<Mutex<RrdRegistry>>, t0: Instant, bus_path: PathBuf) {
+pub(crate) fn rr3_boot_miss_watch(
+    shared: Arc<Mutex<RrdRegistry>>,
+    t0: Instant,
+    bus_path: PathBuf,
+    pre_register_timeout_ms: u64,
+) {
+    let grace = pre_register_timeout_ms.saturating_add(RR3_BOOT_MISS_EXTRA_MS);
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(RR3_BOOT_MISS_GRACE_MS));
+        thread::sleep(Duration::from_millis(grace));
         let dir = match crate::rr3_log_dir_ensure(&bus_path) {
             Ok(d) => d.display().to_string(),
             Err(e) => format!("（日志目录取不到: {e}）"),
@@ -44,7 +50,7 @@ fn rr3_boot_miss_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) 
         return false;
     }
     rr3_log(&format!(
-        "boot 未注册点名: {} 已 spawn 但 {}ms 内未连总线注册（rrd 在 accept 等连接）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
+        "boot 未注册点名: {} 已 spawn 但 {}ms 内未完成注册（连不上总线或握手失败）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
         missing.join(", "),
         t0.elapsed().as_millis()
     ));

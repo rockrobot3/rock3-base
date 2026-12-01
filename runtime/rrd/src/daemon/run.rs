@@ -35,13 +35,19 @@ fn rr3_boot_settle(
     t0: Instant,
     socket: &std::path::Path,
     counts: (usize, usize, usize),
+    pre_register_timeout_ms: u64,
 ) {
     let (sent, skipped, rejected) = counts;
     rr3_log(&format!(
         "boot 队列已投递: 已投递={sent} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
         t0.elapsed().as_millis()
     ));
-    super::rr3_boot_miss_watch(shared.clone(), t0, socket.to_path_buf());
+    super::rr3_boot_miss_watch(
+        shared.clone(),
+        t0,
+        socket.to_path_buf(),
+        pre_register_timeout_ms,
+    );
 }
 
 /// 监督面装配（自 [`rr3_daemon_run`] 抽出）：重启计划队列 + supervisor 线程 +
@@ -109,7 +115,13 @@ pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String
     let (sent, skipped, rejected) = rr3_daemon_queue(&boot, &shared, &sup)?;
     // 启动段与稳态段的边界：卡在装配/投递与卡在等连接，排障看这一行即知走到哪；
     // 同时起 boot 未注册点名线程（spawn 成功 ≠ 连上总线，批508）。
-    rr3_boot_settle(&shared, t0, &cfg.socket, (sent, skipped, rejected));
+    rr3_boot_settle(
+        &shared,
+        t0,
+        &cfg.socket,
+        (sent, skipped, rejected),
+        cfg.pre_register_timeout_ms,
+    );
     rr3_daemon_accept(
         listener,
         Rr3AcceptCtx {
