@@ -209,4 +209,19 @@ impl RrdRegistry {
         };
         tx.try_send(Arc::new(frame)).is_ok()
     }
+
+    /// 已 spawn（owned）却不在册的模块名（批508）：boot 卡住面的查询。
+    ///
+    /// "spawn 成功"只证明进程起来了，不证明它连上总线并注册；现有日志里
+    /// `spawn <名> pid=…` 与 `注册 <名> … boot_ms=…` 各自成行，**缺的是两侧配对**
+    /// ——某个模块只出前者时，读者要逐行肉眼比对才能发现。本查询给出差集，
+    /// 由 boot 后的宽限点名一次（[`crate::daemon::rr3_boot_miss_watch`]）。
+    /// 只读 `owned` 与 `modules` 两个集合，不改任何状态。
+    pub fn rr3_reg_missing(&self) -> Vec<String> {
+        self.owned
+            .iter()
+            .filter(|n| !self.modules.contains_key(*n))
+            .cloned()
+            .collect()
+    }
 }

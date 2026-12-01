@@ -28,6 +28,22 @@ fn rr3_panic_log() {
     }));
 }
 
+/// boot 投递后的落点：一行边界日志 ＋ 未注册点名线程（批508）。
+/// 三计数与用时同刻定格（批207）：只有"已投递"没有数字时，慢在哪一段仍要靠猜。
+fn rr3_boot_settle(
+    shared: &Arc<Mutex<RrdRegistry>>,
+    t0: Instant,
+    socket: &std::path::Path,
+    counts: (usize, usize, usize),
+) {
+    let (sent, skipped, rejected) = counts;
+    rr3_log(&format!(
+        "boot 队列已投递: 已投递={sent} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
+        t0.elapsed().as_millis()
+    ));
+    super::rr3_boot_miss_watch(shared.clone(), t0, socket.to_path_buf());
+}
+
 /// 监督面装配（自 [`rr3_daemon_run`] 抽出）：重启计划队列 + supervisor 线程 +
 /// 扫尸线程。次序有意义：supervisor 先起，watchdog 次之（注册完成前不收心跳、
 /// 但监视线程必须已在跑）；句柄不 join——daemon 永不 shutdown，join 等于卡死主循环。
@@ -91,13 +107,9 @@ pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String
 
     // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递
     let (sent, skipped, rejected) = rr3_daemon_queue(&boot, &shared, &sup)?;
-
-    // 启动段与稳态段的边界：卡在装配/投递与卡在等连接，排障看这一行即知走到哪。
-    // 规模与用时同刻定格（批207）：只有"已投递"没有数字时，慢在哪一段仍要靠猜。
-    rr3_log(&format!(
-        "boot 队列已投递: 已投递={sent} 缺格跳过={skipped} 拒启={rejected} 用时={}ms，进入 accept（等模块连接注册）",
-        t0.elapsed().as_millis()
-    ));
+    // 启动段与稳态段的边界：卡在装配/投递与卡在等连接，排障看这一行即知走到哪；
+    // 同时起 boot 未注册点名线程（spawn 成功 ≠ 连上总线，批508）。
+    rr3_boot_settle(&shared, t0, &cfg.socket, (sent, skipped, rejected));
     rr3_daemon_accept(
         listener,
         Rr3AcceptCtx {

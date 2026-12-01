@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+//! boot 未注册点名（批508）：spawn 成功 ≠ 模块已连上总线。
+//!
+//! 为什么需要：boot 队列的每一行只说明"进程起来了"（`spawn <名> pid=…`），模块
+//! 是否真注册成另一行（`注册 <名> … boot_ms=…`）。两者之间没有任何判据——某个模块
+//! 在 HAL/设备初始化里卡住（不连 socket）时，rrd 照常进入 accept 等待，日志里只有
+//! 一条孤零零的 spawn 行，运维要逐行比对才发现少了谁。本模块在 boot 后一个宽限点
+//! 做**一次**差集点名：owned（我起的）但不在册（没连上）的模块名一次列全，并给出
+//! per-unit 日志目录——那是卡住模块自己的 stderr 落点。
+//!
+//! 为什么一次而不是每拍：常驻重启（崩溃后被 supervisor 拉起）也会短暂出现
+//! "owned 但未注册"，逐拍点名会把正常重启刷成告警；boot 卡住是**一次性**形态，
+//! 宽限后点名一次即可定位。已注册模块后续失联属 watchdog 判死那一路的账。
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::registry::RrdRegistry;
+use crate::{rr3_lock, rr3_log};
+
+/// 宽限：spawn 后多久仍未注册就点名。真板冷启动最慢模块的 `boot_ms` 在数百毫秒
+/// 量级（证据 0016 的 30 min soak 与发行版启动日志），5s 只在真卡住时触发，
+/// 不会把"慢"误报成"卡"。
+pub(super) const RR3_BOOT_MISS_GRACE_MS: u64 = 5_000;
+
+/// 起一次性点名线程：宽限到点后查差集并点名（不常驻、不参与看门狗节拍）。
+pub(crate) fn rr3_boot_miss_watch(shared: Arc<Mutex<RrdRegistry>>, t0: Instant, bus_path: PathBuf) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(RR3_BOOT_MISS_GRACE_MS));
+        let dir = match crate::rr3_log_dir_ensure(&bus_path) {
+            Ok(d) => d.display().to_string(),
+            Err(e) => format!("（日志目录取不到: {e}）"),
+        };
+        rr3_boot_miss_note(&shared, t0, &dir);
+    });
+}
+
+/// 点名体：有差集就列全并给取证入口，返回是否点名（单测直接调这个，不起线程）。
+fn rr3_boot_miss_note(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> bool {
+    let missing = rr3_lock(shared).rr3_reg_missing();
+    if missing.is_empty() {
+        return false;
+    }
+    rr3_log(&format!(
+        "boot 未注册点名: {} 已 spawn 但 {}ms 内未连总线注册（rrd 在 accept 等连接）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
+        missing.join(", "),
+        t0.elapsed().as_millis()
+    ));
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 差集点名：owned 未注册才点名；注册或撤所有权后不点名。
+    #[test]
+    fn miss_note_once() {
+        let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
+        let t0 = Instant::now();
+        rr3_lock(&shared).rr3_reg_own("rr3-missed");
+        assert!(rr3_boot_miss_note(&shared, t0, "/tmp/rr3-test.log"));
+        rr3_lock(&shared).rr3_reg_unown("rr3-missed");
+        assert!(!rr3_boot_miss_note(&shared, t0, "/tmp/rr3-test.log"));
+    }
+
+    /// 点名不改变状态：调用前后差集一致（只读查询的判据）。
+    #[test]
+    fn miss_note_readonly() {
+        let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
+        rr3_lock(&shared).rr3_reg_own("rr3-a");
+        let before = rr3_lock(&shared).rr3_reg_missing();
+        rr3_boot_miss_note(&shared, Instant::now(), "/tmp/rr3-test.log");
+        assert_eq!(before, rr3_lock(&shared).rr3_reg_missing());
+    }
+}

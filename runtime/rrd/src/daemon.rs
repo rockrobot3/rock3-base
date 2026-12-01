@@ -15,6 +15,7 @@
 
 mod boot;
 mod ctl;
+mod miss;
 mod notify;
 mod run;
 mod task;
@@ -23,5 +24,6 @@ mod tick;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use miss::rr3_boot_miss_watch;
 pub use run::rr3_daemon_run;
 pub use tick::{rr3_now_ms, rr3_now_ns, rr3_power_frame, rr3_state_frame, rr3_wd_overruns};
