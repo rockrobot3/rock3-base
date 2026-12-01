@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 
 use super::RR3_LOW_POWER_RETRY_MS;
 use crate::daemon::rr3_state_frame;
-use crate::registry::{rr3_phase_for_exit, Rr3ChildExit, Rr3Phase, Rr3RestartPlan, RrdRegistry};
+use crate::registry::{
+    rr3_phase_for_exit, Rr3ChildExit, Rr3Phase, Rr3RestartPlan, RrdRegistry,
+    RR3_RESTART_FAILURE_CAP,
+};
 use crate::{rr3_lock, rr3_log};
 
 /// 到期表（E-4）：`(起它的时刻, 计划)`。`Instant::now() + Duration::from_millis(delay_ms)` 在
@@ -53,7 +56,8 @@ fn rr3_absorb_crash(
         g.rr3_reg_fanout(rr3_state_frame(name, phase, src_task), src_task)
     });
     rr3_log(&format!(
-        "{name} 子进程退出 status={status} → 广播 {phase} 到 {n} 个连接"
+        "{name} 子进程退出 status={status} → 广播 {phase} 到 {n} 个连接{}",
+        rr3_restart_note(&plan)
     ));
     // ADR-0009 裁定 3：本路刚记完收尸账（`rr3_reg_child_exit` 已置 Failed），死者若是
     // 某能力的提供者且再无人在位 → 下游逐个置 Degraded 并广播。EarlyExit / Silent
@@ -78,7 +82,8 @@ pub(super) fn rr3_absorb_exit(
         } => rr3_absorb_crash(shared, name, status, src_task, clean_exit, plan),
         Rr3ChildExit::EarlyExit { plan } => {
             rr3_log(&format!(
-                "{name} 未注册即退出 status={status}（无 state 可广播）"
+                "{name} 未注册即退出 status={status}（无 state 可广播）{}",
+                rr3_restart_note(&plan)
             ));
             plan
         }
@@ -96,10 +101,20 @@ pub(super) fn rr3_absorb_exit(
         // 会延寿到整个 match 语句结束，而调用方随后还要再取同一把锁）。
         let capped = rr3_lock(shared).rr3_reg_hit_cap(name);
         if capped {
+            let streak = rr3_lock(shared).rr3_reg_crash_streak(name);
             rr3_log(&format!(
-                "停止重启 {name}：连续崩溃达上限，运行时降级（spec §5.3）"
+                "停止重启 {name}：连续崩溃 {streak} 次达上限（{RR3_RESTART_FAILURE_CAP}），运行时不再自动拉起——修复根因后重启 rrd 才会重新装载（spec §5.3）"
             ));
         }
+    }
+}
+
+/// 崩溃行的"去向"短语（纯函数）：会不会回来、第几次、延迟多少——同一行答完，
+/// 读者不必回去查 manifest 的策略，也不必等到没有 spawn 行才发现"没有下一次了"。
+fn rr3_restart_note(plan: &Option<Rr3RestartPlan>) -> String {
+    match plan {
+        Some(p) => format!("；计划第 {} 次重启（延迟 {}ms）", p.attempt, p.delay_ms),
+        None => "；无重启计划".to_string(),
     }
 }
 
@@ -115,5 +130,25 @@ fn rr3_degrade_fanout(shared: &Arc<Mutex<RrdRegistry>>, name: &str, degraded: Ve
         rr3_log(&format!(
             "{dep} 依赖断供 → degraded（提供者 {name} 离开 Running）广播到 {n} 个连接"
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 去向短语：有计划给次数与延迟，无计划明说不再拉起（两种形状各一条断言）。
+    #[test]
+    fn restart_note_shapes() {
+        let p = Rr3RestartPlan {
+            name: "rr3-x".into(),
+            attempt: 2,
+            delay_ms: 40,
+            entry: "/bin/true".into(),
+        };
+        let s = rr3_restart_note(&Some(p));
+        assert!(s.contains("第 2 次"), "{s}");
+        assert!(s.contains("延迟 40ms"), "{s}");
+        assert_eq!(rr3_restart_note(&None), "；无重启计划");
     }
 }

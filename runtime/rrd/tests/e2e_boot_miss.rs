@@ -20,6 +20,9 @@
 //! 第四类缺口（批522）：**注册后显式退场**——模块注册后按协议 `rr3.unregister` 再退出。
 //! 它与"从未入册"的处置入口不同，必须单列；复用"未完成注册"会把正常退场误报成启动
 //! 故障（`stopped` 集是这两类的分界）。
+//!
+//! 连击上限（批523）：脚本拉起即退出的形状也住本文件——它给"停止重启"行做真实证据
+//! （次数/上限/恢复路径），且每世都走 EarlyExit 记账、不经过注册往返，不受并行负载影响。
 
 mod support;
 
@@ -28,25 +31,18 @@ use std::path::{Path, PathBuf};
 
 use support::*;
 
-/// 夹具脚本：连不上总线、活够断言的进程（不注册）。
-fn boot_miss_script() -> PathBuf {
-    let script = std::env::temp_dir().join(format!(
-        "rr3-boot-miss-{}-{}.sh",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("时钟在 UNIX_EPOCH 之前")
-            .as_nanos()
-    ));
-    std::fs::write(&script, "#!/bin/sh\nsleep 6\n").expect("写夹具脚本");
+/// 夹具脚本：`tag` 区分同文件内的不同用例（并行跑，路径不得共用）。
+fn boot_script(tag: &str, body: &str) -> PathBuf {
+    let script = std::env::temp_dir().join(format!("rr3-boot-{}-{tag}.sh", std::process::id()));
+    std::fs::write(&script, body).expect("写夹具脚本");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
         .expect("脚本可执行位");
     script
 }
 
-/// 夹具 manifest：entry 指脚本，策略 `never`（不重启，差集不被抹平）。
-fn boot_miss_manifest(script: &Path) -> PathBuf {
-    let manifest = std::env::temp_dir().join(format!("rr3-boot-miss-{}.toml", std::process::id()));
+/// 夹具 manifest：entry 指脚本，策略由用例给（`never` 保持差集，`always` 走连击账）。
+fn boot_manifest(tag: &str, script: &Path, policy: &str) -> PathBuf {
+    let manifest = std::env::temp_dir().join(format!("rr3-boot-{}-{tag}.toml", std::process::id()));
     std::fs::write(
         &manifest,
         format!(
@@ -63,7 +59,7 @@ fn boot_miss_manifest(script: &Path) -> PathBuf {
              subscribes = []\n\
              \n\
              [resources]\n\
-             restart_policy = \"never\"\n\
+             restart_policy = \"{policy}\"\n\
              \n\
              [health]\n\
              heartbeat_ms = 100\n\
@@ -77,8 +73,8 @@ fn boot_miss_manifest(script: &Path) -> PathBuf {
 
 #[test]
 fn boot_miss_named() {
-    let script = boot_miss_script();
-    let manifest = boot_miss_manifest(&script);
+    let script = boot_script("miss", "#!/bin/sh\nsleep 6\n");
+    let manifest = boot_manifest("miss", &script, "never");
     let mut rrd = RrdTest::rr3_start_boot("miss", &[&manifest], "abort", E2E_TICK_MS);
     // spawn 先行：确认走到了"进程起来了但没注册"的分支，而不是根本没收 boot 队列。
     rrd.rr3_wait_log("spawn rr3-silent pid=");
@@ -90,6 +86,30 @@ fn boot_miss_named() {
     assert!(
         line.contains("未完成注册"),
         "点名行必须说明形态（连不上总线或握手失败）: {line}"
+    );
+    let _ = std::fs::remove_file(&script);
+    let _ = std::fs::remove_file(&manifest);
+}
+
+/// 连击上限（批523）：脚本拉起即退出（不连总线）——每世都走 EarlyExit 记账，不必经过
+/// 注册往返，因此并行负载下也不会像 sim_peer 的 abort 那样"来不及注册就收尸"而断账。
+/// 断言两件事：① 崩溃行自带去向（第几次重启）；② 达上限行给次数、上限与恢复路径。
+#[test]
+fn boot_cap_stops() {
+    let script = boot_script("cap", "#!/bin/sh\nexit 1\n");
+    let manifest = boot_manifest("cap", &script, "always");
+    let mut rrd = RrdTest::rr3_start_boot("cap", &[&manifest], "resident", E2E_TICK_MS);
+    // ① 每次早退的崩溃行都自带去向；第一世是 `计划第 1 次重启`。
+    rrd.rr3_wait_log("未注册即退出 status=exit status: 1（无 state 可广播）；计划第 1 次重启");
+    // ② 达上限行：次数、上限、恢复路径三者齐全（运行时不自动拉起，只有重启 rrd 才重装）。
+    let line = rrd.rr3_wait_log("停止重启 rr3-silent");
+    assert!(
+        line.contains("连续崩溃 5 次达上限"),
+        "上限行必须给次数与上限: {line}"
+    );
+    assert!(
+        line.contains("重启 rrd"),
+        "上限行必须给恢复路径（运行时不再自动拉起）: {line}"
     );
     let _ = std::fs::remove_file(&script);
     let _ = std::fs::remove_file(&manifest);
