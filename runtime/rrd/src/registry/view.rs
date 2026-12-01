@@ -13,7 +13,9 @@ impl RrdRegistry {
             .unwrap_or(false)
     }
 
-    /// 按 task 查名字（conn 层用它校验 `src_task` 是否属于该连接）
+    /// 按 task 反查名字。生产路径**不用它**：发布归属取连接的登记期身份 `me.name`
+    /// （`conn/publish.rs` 的 `rr3_publish`），`src_task` 由分发段强制等于 `me.task`；
+    /// 本函数是测试读面，用来断言 `by_task` 在收尸/重注册后不残留旧映射。
     pub fn rr3_reg_name_of(&self, src_task: u64) -> Option<String> {
         self.by_task.get(&src_task).cloned()
     }

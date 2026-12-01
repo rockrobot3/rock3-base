@@ -41,9 +41,10 @@ impl RrdRegistry {
     /// **`sender_name` 的来源是调用方必须保证的前提，本函数无法替你保证**：签名收
     /// `&str`、不碰 `self`，所以它既不知道这个名字是否在册（从未注册、或已 `Failed`
     /// 的名字照样能拿到 `Ok`），也不知道它是不是报文里编出来的。唯一的防线建在调用侧：
-    /// `sender_name` 一律由 `rr3_reg_name_of(src_task)` 从连接持有的 task 号**反查**得到，
-    /// **绝不得取自帧体或注册报文里自称的 name 字段**。Task 7 已落地的上行处理（`conn.rs`）与
-    /// 此后 Task 8 的发布分支都必须照此接线。
+    /// `sender_name` 必须是**这条连接的登记期身份**——`rr3_publish` 取 `me.name`
+    /// （与 `me.task` 出自同一次 `rr3_reg_add`），分发段已强制帧上的 `src_task` 等于
+    /// `me.task`；**绝不得取自帧体或注册报文里自称的 name 字段**。`rr3_reg_name_of`
+    /// 是同一事实的反查读面，目前只用于测试断言 `by_task` 不残留旧映射，不在发布路径上。
     ///
     /// 末段的 owner 比对不是重复劳动：首段 == `sender_name` 只是主题串的**语法**事实，
     /// `rr3_topic_owner(topic) == sender_name` 才是**在册表登记的事实**。二者今天恒等，
