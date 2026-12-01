@@ -273,6 +273,22 @@ pub fn rr3_fixture_watchdog_ms(m: &SimManifest, ms: u64) {
     std::fs::write(&m.path, replaced).unwrap_or_else(|e| panic!("写夹具副本失败: {e}"));
 }
 
+/// 把夹具副本的 `restart_policy` 改写为 `never`（只动本用例 pid 唯一的 /tmp 副本）。
+///
+/// 用途（批521）：钉"注册后失效"的 boot 三分账时，`always` 会让 supervisor 在核对点
+/// 之前把模块拉起来重新注册——那是对的行为（重启账本就该工作），只是会把失效态抹成
+/// 在册态。本助手不改共用夹具，只关掉该用例的自动重启。
+pub fn rr3_fixture_restart_never(m: &SimManifest) {
+    let text = std::fs::read_to_string(&m.path).unwrap_or_else(|e| panic!("读夹具副本失败: {e}"));
+    let needle = "restart_policy = \"always\"";
+    let replaced = text.replace(needle, "restart_policy = \"never\"");
+    assert!(
+        replaced != text && replaced.contains("restart_policy = \"never\""),
+        "夹具副本里没有 {needle:?} 可改——fixture 形状变了，本助手的隔离前提失效"
+    );
+    std::fs::write(&m.path, replaced).unwrap_or_else(|e| panic!("写夹具副本失败: {e}"));
+}
+
 /// pid 还活着吗。Linux 走 `/proc/{pid}`；macOS 没有 /proc（S5 在 mac 上恒红的根因），
 /// 用 `kill -0` 探测——0 号信号不投递，只查权限，"能发"即"活着"。
 /// 同用户进程不会 EPERM；僵尸进程返回"活着"，但 S5 的判据是"rrd 死后夹具自己退场"，

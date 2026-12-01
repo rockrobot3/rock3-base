@@ -12,6 +12,10 @@
 //!
 //! 判据分两段：① 点名行存在且列出模块名（"谁没上来"可读）；② 点名行含形态词
 //! "未完成注册"——只断言 needle 前半句会把"连不上/握手被拒"两路混成一路读不出来。
+//!
+//! 第三类缺口（批521）：**注册后失效**——模块真连上总线并注册，随后崩溃退出。宽限点
+//! 必须把它单独点名并给出 `0/1` 的分母，而不是从在册数里无声消失（批520 三分账的
+//! 线上证据；合成读数单测在 `daemon::miss`，本文件补真进程形状）。
 
 mod support;
 
@@ -103,4 +107,21 @@ fn boot_ready_named() {
         line.contains("最晚 boot_ms="),
         "就绪行必须给最晚 boot_ms（流畅度单点）: {line}"
     );
+}
+
+/// 注册后失效（批521）：模块真连上总线并注册，随后崩溃退出——宽限点必须把它归入
+/// "注册后失效"并点名，摘要给出 `0/1` 的分母，而不是从在册数里无声消失。
+#[test]
+fn boot_dead_named() {
+    let m = rr3_fixture_manifest("dead-1", "sima");
+    // 判死让给退出码那一路（共用夹具的 500ms watchdog 会抢先把条目记成 failed，
+    // 那同样能造出失效态，但时序受高负载影响）；关自动重启，失效态才留到核对点。
+    rr3_fixture_watchdog_ms(&m, 60_000);
+    rr3_fixture_restart_never(&m);
+    let mut rrd = RrdTest::rr3_start_boot("dead-1", &[&m.path], "abort", E2E_TICK_MS);
+    rrd.rr3_wait_log("注册 rr3-sima task=");
+    let line = rrd.rr3_wait_log("boot 注册后失效");
+    assert!(line.contains("rr3-sima"), "失效行必须点名: {line}");
+    let sum = rrd.rr3_wait_log("boot 核对");
+    assert!(sum.contains("0/1 个模块在册"), "摘要必须带分母: {sum}");
 }
