@@ -24,7 +24,13 @@ restart_secs=${RR3_SUPERVISE_RESTART_SECS:-2}
 # 内存）。单代轮转与 rrd 自身日志同策：超 64KiB 即把当前文件挪成 .1（旧 .1 覆盖），
 # 新文件重新计——上界 = 64KiB × 2，崩溃原因保留最近一代足够定位。
 rr3_sv_log() {
-	sz=$(wc -c <"$log" 2>/dev/null || echo 0)
+	# 先判存在再读：`wc < 不存在` 在 dash 下是重定向失败（非致命但每次刷一行
+	# stderr 噪音），首写日志时现场多一条"cannot open"。
+	if [ -f "$log" ]; then
+		sz=$(wc -c <"$log" 2>/dev/null || echo 0)
+	else
+		sz=0
+	fi
 	if [ "${sz:-0}" -gt 65536 ]; then
 		rm -f "${log}.1" 2>/dev/null || true
 		mv "$log" "${log}.1" 2>/dev/null || true
@@ -40,8 +46,14 @@ rr3_sv_stop() {
 # 控制台捕获（批474）：rrd 的横幅与"日志 sink 装好之前"的早期失败只走 stdout/
 # stderr，而 start-stop-daemon -b 把它们丢进 /dev/null——现场只剩"未存活"一句。
 # 每次拉起前截断并接住本次输出（rrd 启动后留痕改走自己的 sink，文件不会继续长）。
+#
+# 为什么用 printf 而不是 `:`（批475 CI 实测根因）：`:` 是 POSIX **特殊内建**，
+# 重定向失败会让整个非交互 shell 退出（dash 实测 rc=2；BusyBox ash 同族语义）。
+# 控制台不可写（/var/log 未挂/只读）时，守护壳会当场消失、rrd 也不会再被拉起——
+# 正是"守护壳反而成了单点"。printf 是普通内建，失败只返回非零，交调用方走降级。
+# 2>/dev/null 写在重定向链**前面**：重定向从左到右处理，写后面拦不住本次报错。
 rr3_sv_console_reset() {
-	: >"$console" 2>/dev/null || return 1
+	printf '' 2>/dev/null >"$console" || return 1
 	return 0
 }
 
