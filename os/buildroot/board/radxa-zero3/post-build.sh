@@ -127,6 +127,14 @@ case "$1" in
 				exit 0
 			fi
 		fi
+		# 孤儿兜底（批476）：壳被 OOM/kill -9 带走时，rrd 子进程可能仍占着 socket；
+		# 直接再起会 bind 失败并每 2s 刷日志。此时拒绝启动并给出清理动作（stop 会
+		# 按子 pid 兜底收尾），不静默带病起。
+		cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
+		if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+			echo "S99rrd: 发现孤儿 rrd（pid=${cpid}，守护壳已不在却仍占 /var/run/rock3-ipc.sock）——先执行 $0 stop 清理，再 start"
+			exit 1
+		fi
 		# 装载正门（基-23）：与发行版快路轨 rrd.service 的 ExecStart 三参数同形——
 		# 两轨注入约定同源，装配链（装载/查册/缺格判定/manifest 解析）在 bind 前完成，
 		# 缺册/缺格 fail-closed 点名。不再逐个 --manifest（与 --profile 同给 rrd 在
@@ -147,10 +155,12 @@ case "$1" in
 		# rrd 的 ctl.reboot 走 /sbin/reboot 回退（systemctl 不在）；面板/运维 reboot
 		# 是产品动作，缺省恒拒只保留给 e2e/调试路径。
 		export RR3_REBOOT_OK=1
-		start-stop-daemon -S -b -m -p /var/run/rrd.pid \
+		if ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \
 			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \
-			--profile /usr/lib/rockrobot3/profiles/distro.toml
+			--profile /usr/lib/rockrobot3/profiles/distro.toml; then
+			echo "S99rrd: 守护壳启动失败（start-stop-daemon 非 0）；手工复现与日志路径见下"
+		fi
 		# 启动自检（批341/批469）：-b 后台化后输出不落串口，装载门拒起时现场
 		# 只剩"静悄悄"（没有模块、没有一行原因）。壳会持续重试，所以"壳活着"
 		# 不等于"rrd 活着"——按子进程 pid 判；失败时指向重启记录与手工复现命令。
@@ -167,14 +177,28 @@ case "$1" in
 		) &
 		;;
 	stop)
-		start-stop-daemon -K -p /var/run/rrd.pid
+		# 壳在 → 由壳转交 TERM 并收尾（计数 flush 在 rrd 内完成）；壳已不在
+		# （OOM / kill -9）→ 按子 pid 兜底，否则孤儿 rrd 继续占 socket、下次
+		# start 会被拒（批476）。两条路都点名，现场能分辨是"正常停"还是"兜底停"。
+		spid=$(cat /var/run/rrd.pid 2>/dev/null)
+		if [ -n "${spid}" ] && kill -0 "${spid}" 2>/dev/null; then
+			start-stop-daemon -K -p /var/run/rrd.pid
+		else
+			cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
+			if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+				kill -TERM "${cpid}" 2>/dev/null
+				echo "S99rrd: 守护壳已不在，已向孤儿 rrd（pid=${cpid}）发 TERM"
+			else
+				echo "S99rrd: 未在运行（无存活壳与子进程）"
+			fi
+		fi
 		;;
 	restart)
-		# 先等壳退出（最多 3s）再起：stop 只发信号，壳还要转交子进程并收尾；
-		# 不等就会撞上双启防抖而被拒绝（批470）。
+		# 先等壳退出（最多 10s）再起：stop 只发信号，壳还要转交子进程、rrd 还要
+		# 做计数落盘；不等就会撞上双启防抖而被拒绝（批470/批476 放宽到 10s）。
 		"$0" stop
 		i=0
-		while [ "$i" -lt 3 ] && [ -f /var/run/rrd.pid ]; do
+		while [ "$i" -lt 10 ] && [ -f /var/run/rrd.pid ]; do
 			kill -0 "$(cat /var/run/rrd.pid 2>/dev/null)" 2>/dev/null || break
 			sleep 1
 			i=$((i + 1))
