@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(unix)]
-//! boot 未注册点名的线上级证据（批510）：模块进程活着却不连总线时，rrd 必须在
-//! 「`--pre-register-timeout-ms` ＋ 2s」后把它**点名**，而不是只留一条 spawn 行。
+//! boot 未注册点名与就绪摘要的线上级证据（批510/514）：模块进程活着却不连总线时，
+//! rrd 必须在「`--pre-register-timeout-ms` ＋ 2s」后把它**点名**，而不是只留一条
+//! spawn 行；差集为空时同一宽限点必须打出**就绪摘要**（在册数 ＋ 最晚 boot_ms）——
+//! 否则"没有点名行"仍可能是线程没跑，读日志不闭合。
 //!
 //! 夹具用自写 shell 脚本当 entry（`sleep 6`，既不连 socket 也不注册）——不用
 //! `sim_peer`：它的 `rr3_peer_setup` 先注册再选行为，造不出"连不上"的形状。
@@ -83,4 +85,22 @@ fn boot_miss_named() {
     );
     let _ = std::fs::remove_file(&script);
     let _ = std::fs::remove_file(&manifest);
+}
+
+/// 就绪摘要（批514）：真模块注册后，宽限点必须打出 `boot 核对` 一行，含在册数与
+/// 最晚 `boot_ms`——"没有点名行"由这一行闭合，而不是靠读者推断。
+#[test]
+fn boot_ready_named() {
+    let m = rr3_fixture_manifest("ready-1", "sima");
+    // 夹具默认 wd=500ms 是 e2e_watchdog 的判据，本用例只观察 boot 核对，拉长免得
+    // 高负载机上判死先于宽限点。resident 档：注册后常驻喂狗。
+    rr3_fixture_watchdog_ms(&m, 60_000);
+    let mut rrd = RrdTest::rr3_start_boot("ready-1", &[&m.path], "resident", E2E_TICK_MS);
+    rrd.rr3_wait_log("注册 rr3-sima task=");
+    let line = rrd.rr3_wait_log("boot 核对");
+    assert!(line.contains("个模块在册"), "就绪行必须报在册数: {line}");
+    assert!(
+        line.contains("最晚 boot_ms="),
+        "就绪行必须给最晚 boot_ms（流畅度单点）: {line}"
+    );
 }
