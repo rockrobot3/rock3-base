@@ -26,7 +26,10 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   ALSA/UART 可用性），一板一文件（如 [boards/raspberry-pi-64.md](boards/raspberry-pi-64.md)——树莓派 64-bit，
   0.0.6 真板验证批；[boards/rk3566-zero3.md](boards/rk3566-zero3.md)——RK3566 参考机，
   **到货即用清单，真板未取证**；[boards/spacemit-k1-k3.md](boards/spacemit-k1-k3.md)——进迭时空
-  RISC-V，**只有代码面（交叉腿/镜像门/发布腿），平台表与装配单全缺**，缺口逐条在册）
+  RISC-V，**只有代码面（交叉腿/镜像门/发布腿），平台表与装配单全缺**，缺口逐条在册）。
+  微型形态（ESP32 classic / ESP32-S3，rtos 档、无发行版）不属本目录：实操笔记住
+  [docs/reference/esp32板卡笔记.md](../../../docs/reference/esp32板卡笔记.md)（**只覆盖
+  classic**；S3 数据面齐、实操笔记待真板后按同形状新建，见该笔记"平台册范围"段）。
 
 模块层与 OS 层的边界语义见 [ADR-0013](../../../docs/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)；
 机型选择（哪些格位、哪个 profile）不落在本层——那是 `profiles/`（ADR-0012 装配单）的活。
