@@ -13,10 +13,12 @@
 //! trace_id = 调用方 task，body 原样、dst 定向回投。
 //! 写面：reader 写应答、writer 写广播，同一 socket 的 `try_clone` + 一把
 //! `Mutex<UnixStream>`；一帧一次 `write_all` → 整帧原子，但应答与广播顺序不保证。
+//! 任一侧写失败（含 5s 写超时）置连接级写死标志：一次失败可能已写出半个帧，reader
+//! 在下一帧前见标志即收尾（`conn/read.rs` 的 `RR3_WRITE_DEAD`），不在残帧流上继续写。
 
 use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -63,6 +65,23 @@ const RR3_FAN_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 struct Rr3Peer {
     task: u64,
     name: String,
+    /// 写向坏死标志（批615）：任何一次写失败（含写超时与部分写）都可能把字节流
+    /// 截在帧中间——此后这条 socket 上的任何写入都不可信，对端会按错位的长度前缀
+    /// 解析后面的字节。writer 线程与应答路径都在失败时置位，读者线程在每帧处理前
+    /// 检查并按"连接断开"收尾（走标准死亡记账），不在残帧流上继续补应答。
+    write_dead: Arc<AtomicBool>,
+}
+
+impl Rr3Peer {
+    /// 标记写向已坏（幂等）：writer 与应答路径共用这一个位。
+    fn rr3_mark_write_dead(&self) {
+        self.write_dead.store(true, Ordering::Relaxed);
+    }
+
+    /// 写向是否已坏：读者线程的收尾判据。
+    pub(super) fn rr3_write_dead(&self) -> bool {
+        self.write_dead.load(Ordering::Relaxed)
+    }
 }
 
 /// daemon 每接受一个连接构造一份
@@ -337,15 +356,18 @@ fn rr3_finish_broadcast(
     }
 }
 
-/// 广播写线程：从有界队列取帧，写失败即退出（连接回收随通道 drop 走 Disconnected）。
+/// 广播写线程：从有界队列取帧，写失败即置写死标志并退出（连接回收随通道 drop 走
+/// Disconnected）；读者线程看到标志后按断开收尾，两条路径不会各写一半帧。
 fn rr3_conn_writer(
     out: &Arc<Mutex<UnixStream>>,
     fan_rx: mpsc::Receiver<Rr3FanFrame>,
+    write_dead: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     let out = out.clone();
     thread::spawn(move || {
         for frame in fan_rx.iter() {
             if !rr3_write(&out, &frame) {
+                write_dead.store(true, Ordering::Relaxed);
                 break;
             }
         }
@@ -382,7 +404,10 @@ pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String>
     // 有界收件队列（RR3_FAN_CAP）：满侧策略见 registry.rs fanout doc——僵尸订阅者
     // 的积压被封顶在"上界 × 帧大小"，不再无界吃到 rrd 被 OOM 杀。
     let (fan_tx, fan_rx) = mpsc::sync_channel::<Rr3FanFrame>(RR3_FAN_CAP);
-    let writer: JoinHandle<()> = rr3_conn_writer(&out, fan_rx);
+    // 写死标志（批615）：writer 与 reader 共用——写失败可能留下半个帧，两条写路径
+    // 都不许在残帧流上继续。
+    let write_dead = Arc::new(AtomicBool::new(false));
+    let writer: JoinHandle<()> = rr3_conn_writer(&out, fan_rx, Arc::clone(&write_dead));
 
     // 注册前设读超时：连上却不注册的客户端不能永久占着线程（spec §5.0）
     stream
@@ -391,7 +416,7 @@ pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String>
         )))
         .map_err(|e| format!("set_read_timeout 失败: {e}"))?;
     let mut reader = stream;
-    let me = handshake::rr3_handshake(&mut reader, &out, &ctx, fan_tx)?;
+    let me = handshake::rr3_handshake(&mut reader, &out, &ctx, fan_tx, write_dead)?;
     let outcome = rr3_conn_after(&out, &ctx, &mut reader, &me);
 
     let clean_exit = outcome.is_ok();

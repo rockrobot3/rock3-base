@@ -8,6 +8,7 @@
 //! 单点映射回状态码。
 
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +24,7 @@ pub(super) fn rr3_handshake(
     out: &Arc<Mutex<UnixStream>>,
     ctx: &Rr3ConnCtx,
     fan_tx: SyncSender<Rr3FanFrame>,
+    write_dead: Arc<AtomicBool>,
 ) -> Result<Rr3Peer, String> {
     let (reported_task, req) = rr3_hs_first(reader, out)?;
     // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断
@@ -30,7 +32,7 @@ pub(super) fn rr3_handshake(
         return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req));
     }
     let facts = rr3_hs_facts(&req, out, reported_task, ctx)?;
-    rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id)
+    rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead)
 }
 
 /// 首帧读取 + 解析；畸形按对端自报 task 回错误帧并交回原因。
@@ -217,6 +219,7 @@ fn rr3_hs_admit(
     out: &Arc<Mutex<UnixStream>>,
     reported_task: u64,
     req_id: u64,
+    write_dead: Arc<AtomicBool>,
 ) -> Result<Rr3Peer, String> {
     // 一份 Sender 进在册表（此后它是这条连接唯一的广播入口），一份给补快照用
     let replay_tx = fan_tx.clone();
@@ -234,19 +237,24 @@ fn rr3_hs_admit(
         facts.restart_policy,
         ctx.t0.elapsed().as_millis()
     ));
-    // 应答与广播的先后不确定（两条线程两个写点），测试按类型挑帧，不按序号
-    rr3_write(
+    // 应答与广播的先后不确定（两条线程两个写点），测试按类型挑帧，不按序号。
+    // 应答写失败（超时/EPIPE）同样置写死标志：随后读者线程按断开收尾，
+    // 不在可能已停在帧中间的字节流上继续服务。
+    let peer = Rr3Peer {
+        task,
+        name: facts.name.clone(),
+        write_dead,
+    };
+    if !rr3_write(
         out,
         &rr3_out_frame(
             Rr3PayloadType::Response,
             task,
             &rr3_rpc_build_result(req_id, &json!({"src_task": task})),
         ),
-    );
-    let peer = Rr3Peer {
-        task,
-        name: facts.name.clone(),
-    };
+    ) {
+        peer.rr3_mark_write_dead();
+    }
     let n = crate::registry::rr3_reg_with(&ctx.shared, |g| {
         g.rr3_reg_fanout(
             rr3_state_frame(&peer.name, "registered", peer.task),

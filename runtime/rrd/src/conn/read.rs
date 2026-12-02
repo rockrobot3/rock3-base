@@ -18,6 +18,10 @@ use super::{rr3_serve_frame, Rr3ConnCtx, Rr3Flow, Rr3Peer};
 use crate::registry::RrdRegistry;
 use crate::{rr3_lock, rr3_log};
 
+/// 写向坏死的收尾原因（单点文案，两处判定共用）
+const RR3_WRITE_DEAD: &str =
+    "写向已坏（写超时或通道错误，字节流可能停在帧中间）：本连接回收，不在残帧流上继续服务";
+
 /// 注册后读侧静默上界就位（ADR-0025 裁定 1/4），返回上界毫秒；0 = 不设上界。
 ///
 /// 在册事实缺失或看门狗窗口为 0 时不设上界并留痕——宁可退化为无上界，也不拿
@@ -64,6 +68,10 @@ fn rr3_idle_unbounded(stream: &UnixStream, name: &str) -> Result<(), String> {
 /// `idle_ms` 是注册后静默上界（ADR-0025：2 × 该模块看门狗窗口，0 = 不设上界）。
 /// 触发时文案点名空闲时长与归属——判死、广播、重启预算仍归看门狗那一拍，本循环
 /// 只回收连接本身。
+///
+/// 每帧前先看写死标志（批615）：writer 或应答路径只要有一帧写失败，字节流就可能
+/// 停在帧中间——继续读下去等于拿对端的下一个请求去配错位的长度前缀。此处按
+/// 连接断开收尾，走标准死亡记账，不让连接"看起来还活着"。
 pub(super) fn rr3_read_loop(
     out: &Arc<Mutex<UnixStream>>,
     ctx: &Rr3ConnCtx,
@@ -73,6 +81,9 @@ pub(super) fn rr3_read_loop(
 ) -> Result<Rr3Flow, String> {
     let mut last_frame = Instant::now();
     loop {
+        if me.rr3_write_dead() {
+            return Err(RR3_WRITE_DEAD.to_string());
+        }
         // 逐帧读：`Some` = 该收尾了（干净或带原因），`None` = 继续下一帧。
         if let Some(done) = rr3_read_step(out, ctx, me, reader, &mut last_frame, idle_ms) {
             break done;
@@ -92,6 +103,11 @@ fn rr3_read_step(
     match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
         Ok(frame) => {
             *last_frame = Instant::now();
+            // writer 可能在本次阻塞读期间写坏（并发置位）：这一帧不再服务——
+            // 应答写进残帧流只会把对端的解析错位坐实。
+            if me.rr3_write_dead() {
+                return Some(Err(RR3_WRITE_DEAD.to_string()));
+            }
             match rr3_serve_frame(out, ctx, me, &frame) {
                 Ok(Rr3Flow::Keep) => None,
                 Ok(Rr3Flow::QuitClean) => Some(Ok(Rr3Flow::QuitClean)),

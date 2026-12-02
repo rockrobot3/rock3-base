@@ -7,8 +7,10 @@ use super::*;
 
 /// 唯一的写出口：锁覆盖整帧 → 与并发 writer 的字节永不交错。
 /// 写一帧到 `out`（持锁写，帧级原子）。返回 false = 写失败（含写超时）：
-/// writer 线程据此收摊退出（对端不收 = 这条连接写向已死），应答路径忽略返回值
-/// ——失败已点名进日志，连接生死由 reader 侧的 EOF/心跳回收裁定。
+/// writer 线程据此收摊退出（对端不收 = 这条连接写向已死）并置写死标志；
+/// 应答路径同样把失败升级成写死标志（`rr3_reply_*`），读者线程在下一帧前收尾
+/// ——一次失败可能已写出半个帧，继续写只会让对端按错位长度前缀解析后面的字节。
+/// 失败已点名进日志，连接生死仍由 reader 的收尾（标准死亡记账）裁定。
 pub(super) fn rr3_write(out: &Arc<Mutex<UnixStream>>, frame: &Rr3Frame) -> bool {
     // 结果先落到局部变量：`if let Err(..) = rr3_frame_write(&mut *rr3_lock(..))`
     // 的临时 guard 会活到整个 if-let 结束，点名日志就成了**持出向锁写磁盘**
@@ -29,7 +31,7 @@ pub(super) fn rr3_write(out: &Arc<Mutex<UnixStream>>, frame: &Rr3Frame) -> bool 
     if timed_out {
         RR3_WRITE_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
         rr3_log(&format!(
-            "写帧超时 dst={}：对端 {}s 不收（写面逐帧判定；连接生死由 reader 的 EOF/心跳回收，不由此行断言）（{e}）",
+            "写帧超时 dst={}：对端 {}s 不收（写面逐帧判定；读者线程见写死标志即收尾，不由此行断言生死）（{e}）",
             frame.header.dst_task,
             RR3_FAN_WRITE_TIMEOUT.as_secs()
         ));
@@ -95,16 +97,19 @@ pub(super) fn rr3_out_frame(ty: Rr3PayloadType, dst_task: u64, body: &[u8]) -> R
     }
 }
 
-/// 成功/失败应答的两个写法（合起来只有一处构造帧）
+/// 成功/失败应答的两个写法（合起来只有一处构造帧）。
+/// 写失败一律置写死标志（见 [`rr3_write`]）：读者线程据此收尾，不在残帧流上补应答。
 pub(super) fn rr3_reply_ok(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, id: u64, result: &Value) {
-    rr3_write(
+    if !rr3_write(
         out,
         &rr3_out_frame(
             Rr3PayloadType::Response,
             me.task,
             &rr3_rpc_build_result(id, result),
         ),
-    );
+    ) {
+        me.rr3_mark_write_dead();
+    }
 }
 
 pub(super) fn rr3_reply_err(
@@ -115,14 +120,16 @@ pub(super) fn rr3_reply_err(
     msg: &str,
 ) {
     rr3_log(&format!("{} 应答错误 {}: {msg}", me.name, code as i32));
-    rr3_write(
+    if !rr3_write(
         out,
         &rr3_out_frame(
             Rr3PayloadType::Response,
             me.task,
             &rr3_rpc_build_error(id, code, msg),
         ),
-    );
+    ) {
+        me.rr3_mark_write_dead();
+    }
 }
 
 /// 解析失败时尽力取 JSON-RPC 的 id；取不到用 0（客户端只按 code 判定）

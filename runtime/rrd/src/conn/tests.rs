@@ -35,3 +35,22 @@ fn write_counted() {
     );
     drop(peer);
 }
+
+/// 应答写失败必须置写死标志（批615）：对端已关时写返回 EPIPE，而一次失败可能
+/// 已写出半个帧——读者线程只在标志置位后收尾，绝不在残帧流上继续补应答。
+#[test]
+fn reply_marks_dead() {
+    let (peer_end, writer) = UnixStream::pair().expect("pair");
+    writer
+        .set_write_timeout(Some(Duration::from_millis(50)))
+        .expect("set_write_timeout");
+    let out = Arc::new(Mutex::new(writer));
+    drop(peer_end);
+    let me = Rr3Peer {
+        task: 2,
+        name: "rr3-sima".into(),
+        write_dead: Arc::new(AtomicBool::new(false)),
+    };
+    rr3_reply_ok(&out, &me, 1, &serde_json::json!({"src_task": 2}));
+    assert!(me.rr3_write_dead(), "应答写失败必须置位写死标志");
+}
