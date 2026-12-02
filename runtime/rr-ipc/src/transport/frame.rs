@@ -48,6 +48,12 @@ pub fn rr3_frame_read(r: impl Read) -> Result<Rr3Frame, Rr3FrameError> {
 /// 动机：坏 plen（撕裂帧/模块内存 bug 写错长度）会让读侧按声明值直接
 /// `vec![0u8; want]`，协议规格 64MB 上界对守护进程仍是单连接可打穿的
 /// 分配面；消费方按自身最大合法帧给策略帽（总线/面板 = 1MB 档）。
+///
+/// 读满后校验载荷 CRC32（ADR-0006 2026-10-30 扩展，批619）：`payload_crc32`
+/// 是载荷完整性的唯一判据，此前只在流式拆帧（`rr3_framebuf_read` /
+/// `FrameAssembler::pull`）接线，本入口（UDS 总线主路径）漏了——损坏载荷会穿过
+/// JSON/结构门被消费。长度门已把帧边界固定（`want` 字节恰好吃掉），CRC 不符只拒
+/// 这一帧，调用方按协议违规收尾（与 `Header(..)` 同路）。
 pub fn rr3_frame_read_cap(mut r: impl Read, cap: usize) -> Result<Rr3Frame, Rr3FrameError> {
     let header = rr3_head_read(&mut r)?;
     let want = header.payload_len as usize;
@@ -57,6 +63,7 @@ pub fn rr3_frame_read_cap(mut r: impl Read, cap: usize) -> Result<Rr3Frame, Rr3F
         }));
     }
     let payload = rr3_payload_read(&mut r, want)?;
+    crate::transport::buf::rr3_verify_crc(&header, &payload)?;
     Ok(Rr3Frame { header, payload })
 }
 

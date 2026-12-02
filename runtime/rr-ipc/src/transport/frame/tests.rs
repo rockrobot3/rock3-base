@@ -42,6 +42,35 @@ fn hdr(payload_len: u32) -> Rr3Header {
     h
 }
 
+/// 读侧 CRC（批619）：载荷被改一个字节、头与长度原样 → `CrcMismatch`，整帧拒收。
+/// 此前 CRC 只在流式拆帧接线，`rr3_frame_read*` 这条 UDS 主路径不验——损坏载荷
+/// 会穿过 JSON/结构门被消费（ADR-0006 的动因正是"改坏后仍能过门"）。
+#[test]
+fn read_rej_crc() {
+    let f = Rr3Frame {
+        header: hdr(4),
+        payload: b"abcd"[..].to_vec(),
+    };
+    let mut buf = rr3_frame_to_bytes(&f).expect("字节化应成功");
+    let last = buf.len() - 1;
+    buf[last] ^= 0xFF;
+    assert!(
+        matches!(
+            rr3_frame_read(Cursor::new(&buf)),
+            Err(Rr3FrameError::CrcMismatch { .. })
+        ),
+        "载荷改动必须被 CRC 门拒收"
+    );
+    // 同一帧不动载荷照常读回（否定面不误伤正例）
+    let ok = rr3_frame_to_bytes(&f).expect("字节化应成功");
+    assert_eq!(
+        rr3_frame_read(Cursor::new(&ok))
+            .expect("好帧必须通过")
+            .payload,
+        f.payload
+    );
+}
+
 fn golden() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

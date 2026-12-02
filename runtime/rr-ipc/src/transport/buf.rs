@@ -121,7 +121,7 @@ fn rr3_buf_open(buf: &mut Rr3FrameBuf) -> Result<Rr3Header, Rr3FrameError> {
 /// [`Rr3ByteStream`](crate::transport::bytestream::Rr3ByteStream)（std 类型经
 /// 单向 adapter 进缝，Cursor 等测试载体照旧）。错误语义与
 /// [`rr3_frame_read`](crate::transport::frame::rr3_frame_read) 完全一致：
-/// `Closed` / `TornHeader` / `TornPayload` / `Header(..)`。
+/// `Closed` / `TornHeader` / `TornPayload` / `Header(..)` / `CrcMismatch`。
 pub fn rr3_framebuf_read<S: Rr3ByteStream>(s: &mut S) -> Result<Rr3FrameBuf, Rr3FrameError> {
     let (hdr, mut bytes) = rr3_buf_head(s)?;
     rr3_buf_payload(s, &mut bytes, hdr.payload_len as usize)?;
