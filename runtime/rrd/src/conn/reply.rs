@@ -29,7 +29,7 @@ pub(super) fn rr3_write(out: &Arc<Mutex<UnixStream>>, frame: &Rr3Frame) -> bool 
     if timed_out {
         RR3_WRITE_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
         rr3_log(&format!(
-            "写帧超时 dst={}：对端 {}s 不收，writer 收摊；连接交 reader 回收（{e}）",
+            "写帧超时 dst={}：对端 {}s 不收（写面逐帧判定；连接生死由 reader 的 EOF/心跳回收，不由此行断言）（{e}）",
             frame.header.dst_task,
             RR3_FAN_WRITE_TIMEOUT.as_secs()
         ));

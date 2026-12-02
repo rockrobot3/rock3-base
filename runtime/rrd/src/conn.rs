@@ -352,6 +352,20 @@ fn rr3_conn_writer(
     })
 }
 
+/// 注册后主体：静默上界就位 → 读循环。**注册成功的连接只有这一条退出路**——
+/// 任何失败都交回 [`rr3_conn_serve`] 统一收尾（批612）。此前 idle_set 的 `?`
+/// 直接返回，跳过 `rr3_conn_finish`：在册表留下僵尸条目、注册表里的 Sender
+/// 把 writer 线程与 socket 副本钉住，且这次断连没有任何死亡记账。
+fn rr3_conn_after(
+    out: &Arc<Mutex<UnixStream>>,
+    ctx: &Rr3ConnCtx,
+    reader: &mut UnixStream,
+    me: &Rr3Peer,
+) -> Result<Rr3Flow, String> {
+    let idle_ms = read::rr3_conn_idle_set(reader, &ctx.shared, &me.name)?;
+    read::rr3_read_loop(out, ctx, me, reader, idle_ms)
+}
+
 /// 服务一条连接。返回 `Err` 只描述**这一条**连接的断开原因；守护进程与别的连接不受影响。
 pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String> {
     let out: Arc<Mutex<UnixStream>> = Arc::new(Mutex::new(
@@ -378,9 +392,7 @@ pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String>
         .map_err(|e| format!("set_read_timeout 失败: {e}"))?;
     let mut reader = stream;
     let me = handshake::rr3_handshake(&mut reader, &out, &ctx, fan_tx)?;
-    let idle_ms = read::rr3_conn_idle_set(&reader, &ctx.shared, &me.name)?;
-
-    let outcome = read::rr3_read_loop(&out, &ctx, &me, &mut reader, idle_ms);
+    let outcome = rr3_conn_after(&out, &ctx, &mut reader, &me);
 
     let clean_exit = outcome.is_ok();
     let reason = match &outcome {

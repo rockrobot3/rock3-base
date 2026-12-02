@@ -188,14 +188,17 @@ fn rr3_hs_facts_read(
 }
 
 /// 后到者补发在册状态（跳过自己）：只保证入队次序，不构成上线次序。
+/// 返回（入队数, 应发数）——队列满时的丢弃由两数之差可见（补发是尽力而为，
+/// 但"丢了几条"必须能读到，批612）。
 fn rr3_hs_replay(
     shared: &Arc<Mutex<RrdRegistry>>,
     tx: &SyncSender<Rr3FanFrame>,
     skip: &str,
-) -> usize {
+) -> (usize, usize) {
     let snapshot = rr3_lock(shared).rr3_reg_snapshot();
-    let mut replayed = 0usize;
+    let (mut replayed, mut total) = (0usize, 0usize);
     for (name, t, phase) in snapshot.iter().filter(|(name, _, _)| *name != skip) {
+        total += 1;
         if tx
             .try_send(Arc::new(rr3_state_frame(name, phase.as_str(), *t)))
             .is_ok()
@@ -203,7 +206,7 @@ fn rr3_hs_replay(
             replayed += 1;
         }
     }
-    replayed
+    (replayed, total)
 }
 
 /// 入册与应答：注册成功 → 回 src_task → 广播 registered → 给后到者补发在册快照
@@ -253,8 +256,11 @@ fn rr3_hs_admit(
     rr3_log(&format!("广播 registered 到 {n} 个连接"));
     // 后到者补发在册状态：只发转移不发快照的话，后起模块看不到先起模块上线过。
     // 这里只保证入队次序，不构成上线次序——读侧一律按类型/字段挑帧。
-    let replayed = rr3_hs_replay(&ctx.shared, &replay_tx, &peer.name);
-    rr3_log(&format!("向 {} 补发在册状态 {replayed} 条", peer.name));
+    let (replayed, total) = rr3_hs_replay(&ctx.shared, &replay_tx, &peer.name);
+    rr3_log(&format!(
+        "向 {} 补发在册状态 {replayed}/{total} 条",
+        peer.name
+    ));
     Ok(peer)
 }
 
