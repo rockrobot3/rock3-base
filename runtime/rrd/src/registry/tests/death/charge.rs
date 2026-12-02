@@ -3,8 +3,9 @@
 
 use super::super::*;
 
-/// 真实崩溃循环：每次死亡之间隔着一次重注册（新 task）。今天必然红——
-/// `rr3_reg_add` 把 `restarts` 归零，第 6 次仍给得出计划，5 次上限永远撞不到。
+/// 真实崩溃循环：每次死亡之间隔着一次重注册（新 task）。钉住两件事：`crash_streak`
+/// 是**表级**账（不随重注册归零，D-1），所以 attempt 跨换代连续增长；第 5 次之后
+/// `rr3_charge` 不再给计划（先判后加，streak 也不增长）。
 #[test]
 fn crash_caps_five_inc() {
     let mut r = RrdRegistry::new(1000);
@@ -34,7 +35,6 @@ fn crash_caps_five_inc() {
         None,
         "达上限必须停止重启"
     );
-    assert!(r.rr3_reg_hit_cap("rr3-sima"));
     assert_eq!(
         r.rr3_reg_cap_streak("rr3-sima"),
         Some(RR3_RESTART_FAILURE_CAP),
@@ -43,10 +43,6 @@ fn crash_caps_five_inc() {
     assert_eq!(
         r.rr3_reg_cap_streak("rr3-nobody"),
         None,
-        "没配过的名字不得误报达上限"
-    );
-    assert!(
-        !r.rr3_reg_hit_cap("rr3-nobody"),
         "没配过的名字不得误报达上限"
     );
     let _ = t;

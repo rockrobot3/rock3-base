@@ -54,11 +54,13 @@ impl Rr3ExitCause<'_> {
     }
 
     /// 未注册分支：前者是"进程起来了但没注册"，后者是"进程没起来"，不可混写。
+    /// 后者不写"重启"二字：同一文案也用于 **boot 首拍**的起进程失败，那时根本没发生过
+    /// 重启，写"重启起进程失败"会把排障引向不存在的前一次（批617）。
     fn early_note(&self, name: &str) -> String {
         match self {
             Self::Exit(s) => format!("{name} 未注册即退出 status={s}（无 state 可广播）"),
             Self::Spawn(e) => {
-                format!("{name} 重启起进程失败: {e}（无 state 可广播，本次已计入崩溃预算）")
+                format!("{name} 起进程失败: {e}（无 state 可广播，本次已计入崩溃预算）")
             }
         }
     }
@@ -194,6 +196,39 @@ mod tests {
         assert_eq!(rr3_restart_note(&None), "；无重启计划");
     }
 
+    /// 饱和延迟（`rr3_charge` 的 `u64::MAX`，语义"永不重启"）不得回绕成近未来：
+    /// 平台能表示就排到极远，不能表示就丢弃留痕——两条都不 panic。
+    #[test]
+    fn schedule_saturates() {
+        let mut due = Vec::new();
+        rr3_schedule_due(
+            &mut due,
+            Rr3RestartPlan {
+                name: "rr3-x".into(),
+                attempt: 5,
+                delay_ms: u64::MAX,
+                entry: "/bin/true".into(),
+            },
+        );
+        if let Some((at, _)) = due.first() {
+            assert!(
+                *at > Instant::now() + Duration::from_secs(86_400),
+                "饱和延迟必须排到极远，绝不回绕成近期重启"
+            );
+        }
+        let kept = usize::from(!due.is_empty());
+        rr3_schedule_due(
+            &mut due,
+            Rr3RestartPlan {
+                name: "rr3-y".into(),
+                attempt: 1,
+                delay_ms: 1,
+                entry: "/bin/true".into(),
+            },
+        );
+        assert_eq!(due.len(), kept + 1, "小延迟必须正常入表");
+    }
+
     /// 终态原因两种形状（批528）：退出码与"没起来"各说各的话，不得互相冒充。
     #[test]
     fn exit_cause_notes() {
@@ -204,9 +239,18 @@ mod tests {
             .contains("未注册即退出 status=signal: 6"));
         let spawn = Rr3ExitCause::Spawn("Permission denied");
         assert_eq!(spawn.crash_note(), "起进程失败: Permission denied");
-        assert!(spawn
-            .early_note("m")
-            .contains("重启起进程失败: Permission denied"));
+        assert!(
+            spawn
+                .early_note("m")
+                .contains("起进程失败: Permission denied"),
+            "{}",
+            spawn.early_note("m")
+        );
+        assert!(
+            !spawn.early_note("m").contains("重启"),
+            "boot 首拍也走这条文案，不得伪造成重启: {}",
+            spawn.early_note("m")
+        );
         assert!(spawn.early_note("m").contains("计入崩溃预算"));
         assert!(spawn
             .silent_note("m")

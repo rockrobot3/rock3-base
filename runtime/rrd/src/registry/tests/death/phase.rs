@@ -123,7 +123,11 @@ fn child_reg_name_cap() {
         r.rr3_reg_child_exit(&f, false, 999),
         Rr3ChildExit::EarlyExit { plan: None }
     ));
-    assert!(r.rr3_reg_hit_cap("rr3-sima"));
+    assert_eq!(
+        r.rr3_reg_cap_streak("rr3-sima"),
+        Some(RR3_RESTART_FAILURE_CAP),
+        "连跑满 5 次后必须可读为达上限"
+    );
 }
 
 /// 死因→phase 的映射只有这一处（conn 与 supervisor 共用）

@@ -52,19 +52,16 @@ impl RrdRegistry {
         }
     }
 
-    /// 达上限查询（D-5）：`crash_streak[name] >= RR3_RESTART_FAILURE_CAP`。
-    /// 为什么单开一个查询而不是让 `rr3_charge` 返回三态：策略说"不重启"（never / on-failure
-    /// 且干净）与预算说"到顶了"是两件不同的话，调用方要打的日志文案也不同，把判断塞进
+    /// 达上限的唯一查询（D-5，批617 收成一处）：`crash_streak[name] >= RR3_RESTART_FAILURE_CAP`
+    /// 时回连击数，否则 `None`。布尔面就是 `is_some()`——不再单开 `rr3_reg_hit_cap`，
+    /// 否则同一条判据会有两处实现（一处改、一处漏）。日志面（到期判死/收尸）也共用
+    /// 这一次查询，避免"先判命中再取连击"两次进锁。
+    /// 为什么不让 `rr3_charge` 返回三态：策略说"不重启"（never / on-failure 且干净）
+    /// 与预算说"到顶了"是两件不同的话，调用方要打的日志文案也不同，把判断塞进
     /// `Option<Rr3RestartPlan>` 会逼调用方自己再算一遍 streak（第二处真值）。
     /// **本轮"整体标 degraded"只有日志面**：`contracts/topics.toml` 没有承载运行时整体状态的
     /// topic（只有 `rr3-runtime/system/heartbeat` 与 `rr3-runtime/module/state`），新增 topic 属
     /// 改契约；11b 的日志文案里落地"运行时降级"。
-    pub fn rr3_reg_hit_cap(&self, name: &str) -> bool {
-        self.crash_streak.get(name).copied().unwrap_or(0) >= RR3_RESTART_FAILURE_CAP
-    }
-
-    /// 达上限时回连击数，未达上限回 None：日志面（到期判死/收尸）共用一次查询，
-    /// 避免"先判命中再取连击"两次进锁、也避免把判断散成第二处真值。
     pub fn rr3_reg_cap_streak(&self, name: &str) -> Option<u32> {
         let streak = self.crash_streak.get(name).copied().unwrap_or(0);
         (streak >= RR3_RESTART_FAILURE_CAP).then_some(streak)
