@@ -6,28 +6,58 @@ use super::super::*;
 impl RrdRegistry {
     /// 死亡处理（conn EOF 那一路）：判定序见下，每一步都可被一条表级用例指认。
     ///
+    /// **身份面（批616）**：记账跟实例走，不跟名字走。`src_task` 是这条连接注册时
+    /// 拿到的 task；同身份重注册会把旧条目整体替换（`rr3_reg_add`），旧连接晚到的
+    /// EOF 若只按名字记账，就会拿新一代的相位/句柄/崩溃预算开刀（把新实例判死并
+    /// 广播）。故 task 与当前条目不符时回 `Silent`——旧实例的终态在它被 watchdog
+    /// 判死或换代替换的那一刻已经记过，这里不得二次记账。心跳早已按 task 判活
+    /// （`rr3_reg_beat`），发布面也已按 task 验身份（`rr3_reg_pub_owns`），本函数
+    /// 是同一口径的第三条面。
+    ///
     /// `now_ms` 在本函数里**没有读者**，签名却是冻结的（Task 7 的 conn 层照样传
     /// `rr3_ctx_now_ms()`）：把它写进
     /// `last_beat_ms` 是一处死写——`rr3_reg_expire` 跳过 failed、`rr3_reg_beat` 拒 failed、
     /// 同身份重注册时整条 `Entry` 被替换，没有任何路径会再读那颗基准，故收下但不写。
     /// 死亡时刻若将来要进日志，那是新增字段的事，不是复用到期基准。
-    pub fn rr3_reg_death(&mut self, name: &str, clean_exit: bool, now_ms: u64) -> Rr3Death {
+    pub fn rr3_reg_death(
+        &mut self,
+        name: &str,
+        src_task: u64,
+        clean_exit: bool,
+        now_ms: u64,
+    ) -> Rr3Death {
         let _ = now_ms; // 现值：死亡时刻不进基准（原注释保留）
-                        // 序不是风格问题，三行各有归属：
-                        //   1) 已 failed → 谁都不许再广播、再记账（R-A4 在这一条上结清）
-                        //   2) **不在册必须先于 owned 判定**：unregister 已把条目摘掉，此时"等退出码"会让
-                        //      `unregistered` 永远没人广播（收尸那一路对不在册的条目走 stopped/Silent，也不会补）
-                        //   3) 在册且 owned → 让位给退出码那一路（conn 不改相位、不记账、不广播）
+                        // 序不是风格问题，四行各有归属：
+                        //   1) 不在册 → 照今天广播 unregistered（unregister 已摘条目）
+                        //   2) 已 failed → 谁都不许再广播、再记账（R-A4 在这一条上结清）
+                        //   3) **换代**（task 不符）→ 旧连接的终态已记过，不得动新实例（批616）
+                        //   4) 在册且 owned → 让位给退出码那一路（conn 不改相位、不记账、不广播）
         let Some(entry) = self.modules.get(name) else {
             return Rr3Death::Broadcast { plan: None }; // unregister 之后的收尾：照今天广播 unregistered
         };
         if entry.phase == Rr3Phase::Failed {
             return Rr3Death::Silent;
         }
+        if entry.src_task != src_task {
+            return Rr3Death::Silent;
+        }
         if self.owned.contains(name) {
             return Rr3Death::DeferredToExitStatus;
         }
         self.rr3_death_fail(name, clean_exit)
+    }
+
+    /// 测试便利入口：按**当前在册实例**记账（等价于"这条连接就是当前实例"）。
+    ///
+    /// 生产路径不得使用它：conn 收尾必须传自己握着的 `me.task`——旧连接晚到的 EOF
+    /// 按名字记账会拿新一代开刀（见 [`Self::rr3_reg_death`] 的身份面）。本函数只为
+    /// 不追踪 task 的表级用例保留"当前实例死亡"的写法。
+    #[cfg(test)]
+    pub fn rr3_reg_death_cur(&mut self, name: &str, clean_exit: bool, now_ms: u64) -> Rr3Death {
+        match self.modules.get(name).map(|e| e.src_task) {
+            Some(task) => self.rr3_reg_death(name, task, clean_exit, now_ms),
+            None => self.rr3_reg_death(name, 0, clean_exit, now_ms),
+        }
     }
 
     /// 判死后落账：摘发送端 → 标 failed → 按策略记重启账。

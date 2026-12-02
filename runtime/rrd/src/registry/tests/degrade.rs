@@ -24,7 +24,7 @@ fn provider_dependent() {
     );
 
     assert!(matches!(
-        r.rr3_reg_death("rr3-prov", false, 30),
+        r.rr3_reg_death_cur("rr3-prov", false, 30),
         Rr3Death::Broadcast { .. }
     ));
     assert_eq!(
@@ -109,12 +109,12 @@ fn any_keeps_running() {
         assert_eq!(r.rr3_reg_beat(t, 10), Rr3Beat::Promoted);
     }
     assert!(matches!(
-        r.rr3_reg_death("rr3-p1", false, 20),
+        r.rr3_reg_death_cur("rr3-p1", false, 20),
         Rr3Death::Broadcast { .. }
     ));
     assert!(r.rr3_reg_degrade("rr3-p1").is_empty(), "p2 还活着，不降级");
     assert!(matches!(
-        r.rr3_reg_death("rr3-p2", false, 30),
+        r.rr3_reg_death_cur("rr3-p2", false, 30),
         Rr3Death::Broadcast { .. }
     ));
     assert_eq!(
@@ -146,7 +146,7 @@ fn promote_module(r: &mut RrdRegistry, name: &str) -> u64 {
 
 fn kill_provider(r: &mut RrdRegistry, name: &str, at: u64) {
     assert!(matches!(
-        r.rr3_reg_death(name, false, at),
+        r.rr3_reg_death_cur(name, false, at),
         Rr3Death::Broadcast { .. }
     ));
 }

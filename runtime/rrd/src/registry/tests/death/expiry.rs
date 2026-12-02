@@ -50,7 +50,7 @@ fn expiry_conn_silent() {
         "到期必须给出第 1 次重启计划"
     );
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", true, 800),
+        r.rr3_reg_death_cur("rr3-sima", true, 800),
         Rr3Death::Silent,
         "已判死的条目不得再广播一次终态"
     );

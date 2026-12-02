@@ -123,7 +123,7 @@ fn callee_index_rereg() {
     let t1 = r
         .rr3_reg_add(&facts_exposes("rr3-idx", &["rr3-x/t/a"]), chan().0, 0)
         .unwrap();
-    r.rr3_reg_death("rr3-idx", false, 0);
+    r.rr3_reg_death_cur("rr3-idx", false, 0);
     assert_eq!(r.rr3_reg_callee_for("rr3-x/t/a"), None, "failed 不进路由");
     let t2 = r
         .rr3_reg_add(&facts_exposes("rr3-idx", &["rr3-x/t/a"]), chan().0, 700)

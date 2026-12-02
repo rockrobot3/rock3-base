@@ -108,7 +108,7 @@ fn check_duplicate_gate(r: &mut RrdRegistry) {
 
 fn fail_rr3_m0(r: &mut RrdRegistry) {
     assert!(
-        r.rr3_reg_death("rr3-m0", true, 10).rr3_plan().is_none(),
+        r.rr3_reg_death_cur("rr3-m0", true, 10).rr3_plan().is_none(),
         "never 不给重启计划"
     );
     assert_eq!(
@@ -256,7 +256,9 @@ fn caught_fail_reg() {
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "never"), chan().0, 0)
         .unwrap();
     assert!(
-        r.rr3_reg_death("rr3-sima", true, 600).rr3_plan().is_none(),
+        r.rr3_reg_death_cur("rr3-sima", true, 600)
+            .rr3_plan()
+            .is_none(),
         "never 不给重启计划"
     );
     assert_eq!(
@@ -301,7 +303,7 @@ fn boot_view_readout() {
     // b3 注册后失效（非 owned 走 conn EOF 那一路，条目留表、相位 Failed、tx 摘除）。
     r.rr3_reg_add(&facts("rr3-b3", 100, 500, "never"), chan().0, 80)
         .unwrap();
-    r.rr3_reg_death("rr3-b3", true, 90);
+    r.rr3_reg_death_cur("rr3-b3", true, 90);
     // left 注册后显式退场（unregister → 条目摘除 + stopped 标记）。
     r.rr3_reg_add(&facts("rr3-left", 100, 500, "never"), chan().0, 60)
         .unwrap();

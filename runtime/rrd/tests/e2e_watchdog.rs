@@ -9,7 +9,7 @@
 //! 所有等待都是内容判据（`rr3_wait_log` 3s / `SimPeer::rr3_wait` 5s），唯一的时长断言
 //! 在 W1 且是粗上限（抓"线程根本没跑"，不抓"机器恰好慢"）。
 //!
-//! 四条用例把接线钉在 20 上，既有线级用例把它钉在 3600000 上：两个互不相同的值都只能由
+//! 五条用例把接线钉在 20 上，既有线级用例把它钉在 3600000 上：两个互不相同的值都只能由
 //! CLI 传进来才对得上（线程里硬编码 200，或把 `pre_register_timeout_ms` 当 tick 传，都会
 //! 让两批用例同时超时红）。只断言套接字存在不新增判据（已被"等到监听那一行"蕴含）。
 #![cfg(unix)]
@@ -17,7 +17,7 @@
 mod support;
 
 use rr_ipc::{rr3_body_split, Rr3PayloadType};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 use support::*;
 
@@ -179,4 +179,49 @@ fn beats_rej_not_revive() {
     rrd.rr3_wait_log("跳过重启 rr3-sima");
     rrd.rr3_assert_no_log("spawn rr3-sima", Duration::from_millis(300));
     assert!(!line.contains("attempt="), "判死行只描述判死本身: {line}");
+}
+
+/// W5 — 换代后的旧连接 EOF 不得记到新实例头上（批616 身份面）
+///
+/// 现场：旧实例被 watchdog 判死后，连接还开着；同身份新实例在 Failed 条目上重注册
+/// （协议允许）。旧连接随后 EOF——若死亡记账只按名字判，就会把新实例置 Failed、
+/// 记账并广播，新实例下一次心跳直接吃 `TimedOut`。判据用"新实例心跳仍被接受"钉
+/// 这一格：它同时要求相位未被改写、句柄未被摘、账未被二次计。
+#[test]
+fn stale_eof_not_new() {
+    let mut rrd = RrdTest::rr3_start_with_tick("wd-stale-eof", E2E_TICK_MS);
+    // 旧连接：注册后不喂狗 → 到期判死；窗口 1000ms 让静默上界（2s）留出换代时间。
+    let mut old = rrd.rr3_connect();
+    rr3_send(
+        &mut old,
+        &rr3_register_frame(&rr3_manifest("rr3-sima", 100, 1000, "always"), "rr3-sima"),
+    );
+    let t1 = rr3_read_rpc(&mut old)["result"]["src_task"]
+        .as_u64()
+        .expect("旧实例注册应答必须带 src_task");
+    rrd.rr3_wait_log(&format!("watchdog 判死 rr3-sima task={t1}"));
+
+    // 新实例接替（Failed 条目允许同身份重注册）
+    let mut new = rrd.rr3_connect();
+    rr3_send(
+        &mut new,
+        &rr3_register_frame(&rr3_manifest("rr3-sima", 100, 60_000, "always"), "rr3-sima"),
+    );
+    let t2 = rr3_read_rpc(&mut new)["result"]["src_task"]
+        .as_u64()
+        .expect("新实例注册应答必须带 src_task");
+    assert_ne!(t1, t2, "换代必须分配新 task");
+
+    // 旧连接 EOF 晚到：Silent 一路（不重复广播），不得动新实例
+    drop(old);
+    let line = rrd.rr3_wait_log("不重复广播：本实例");
+    assert!(line.contains("rr3-sima"), "收尾行必须点名模块: {line}");
+
+    // 新实例心跳仍被接受：旧行为会把条目判死 → Rejected/TimedOut
+    rr3_send(&mut new, &rr3_rpc_frame("rr3.heartbeat", 21, json!({}), t2));
+    let v = rr3_read_rpc(&mut new);
+    assert_eq!(
+        v["result"]["beat"], "accepted",
+        "旧连接的 EOF 不得把新实例判死: {v}"
+    );
 }

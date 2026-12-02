@@ -265,7 +265,8 @@ fn rr3_serve_request(
 /// 11b 之后"三条公开路"的分工是：本函数（conn 见 EOF/unregister）、watchdog 到期
 /// （`daemon.rs`）、子进程退出码（`supervisor.rs` 的 `rr3_reap`）。三条各自只发**自己那一条**
 /// state，护栏都在 registry：`rr3_reg_death` 对已 failed 的条目回 `Silent`、对 owned 的回
-/// `DeferredToExitStatus`，`rr3_reg_child_exit` 对已 failed 的同样回 `Silent`——
+/// `DeferredToExitStatus`、**对换代后的旧连接（task 不符）同样回 `Silent`**（批616：
+/// 记账跟实例走，旧 EOF 不得改写新实例），`rr3_reg_child_exit` 对已 failed 的同样回 `Silent`——
 /// 所以"一次死亡被记两次 / 广播两次"在表上不可能（ledger R-A4 结清点，线上由
 /// `watchdog_fail_state` 与 `e2e_spawn_restart` 的 S2 各自钉住一半）。
 ///
@@ -276,7 +277,8 @@ fn rr3_conn_finish(ctx: &Rr3ConnCtx, me: &Rr3Peer, clean_exit: bool, reason: &st
     // 规则： scrutinee 位置的临时量延寿到所属语句收尾），于是 `Broadcast` 分支里再 `rr3_lock`
     // 同一把在册表锁就成了同线程重入自死锁（std Mutex 不可重入）——收尾永远走不到 fanout 与
     // 日志，e2e 的三条 EOF/退场用例集体 3s 超时。绑到 `let` 后守卫在 `;` 处即释放。
-    let death = rr3_lock(&ctx.shared).rr3_reg_death(&me.name, clean_exit, ctx.rr3_ctx_now_ms());
+    let death =
+        rr3_lock(&ctx.shared).rr3_reg_death(&me.name, me.task, clean_exit, ctx.rr3_ctx_now_ms());
     match death {
         // owned（本守护起的进程）：EOF 不改相位/不广播/不记账，三件事一起让给退出码那一路
         //（`supervisor.rs::rr3_reap`）。这里必须留一行痕迹：否则运维只看日志会以为这条连接
@@ -293,7 +295,7 @@ fn rr3_conn_finish(ctx: &Rr3ConnCtx, me: &Rr3Peer, clean_exit: bool, reason: &st
         // 同样不打计划、不投 supervisor——那份计划到期时已经投过一次。
         Rr3Death::Silent => {
             rr3_log(&format!(
-                "{} 连接断开（{reason}），不重复广播：终态已由到期扫描记过",
+                "{} 连接断开（{reason}），不重复广播：本实例的终态已有人记过（到期扫描或换代注册）",
                 me.name
             ));
         }

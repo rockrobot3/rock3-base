@@ -66,7 +66,7 @@ fn zero_ms_zero_delay() {
     r.rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
     let p = r
-        .rr3_reg_death("rr3-sima", false, 600)
+        .rr3_reg_death_cur("rr3-sima", false, 600)
         .rr3_plan()
         .expect("base=0 不改变是否给计划");
     assert_eq!((p.attempt, p.delay_ms), (1, 0), "现值：第 1 档 1×0 = 0");
@@ -76,7 +76,7 @@ fn zero_ms_zero_delay() {
     r.rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 650)
         .unwrap();
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 700)
+        r.rr3_reg_death_cur("rr3-sima", false, 700)
             .rr3_plan()
             .expect("第 2 次仍有计划")
             .delay_ms,
@@ -94,7 +94,7 @@ fn backoff_wrapping() {
     r.rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 600)
+        r.rr3_reg_death_cur("rr3-sima", false, 600)
             .rr3_plan()
             .expect("第 1 次有计划")
             .delay_ms,
@@ -107,7 +107,7 @@ fn backoff_wrapping() {
         .unwrap();
     // 2×base 仍可表示，必须给出精确值（封顶实现若写成"一律 u64::MAX"在这里就红）
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 620)
+        r.rr3_reg_death_cur("rr3-sima", false, 620)
             .rr3_plan()
             .expect("第 2 次有计划")
             .delay_ms,
@@ -118,7 +118,7 @@ fn backoff_wrapping() {
         .unwrap();
     // 第 3 次是 4×base，溢出 → 封顶（回绕的话会拿到一个很小的数）
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 640)
+        r.rr3_reg_death_cur("rr3-sima", false, 640)
             .rr3_plan()
             .expect("第 3 次有计划")
             .delay_ms,
@@ -133,7 +133,9 @@ fn fail_unclean_exit() {
     r.rr3_reg_add(&facts("rr3-sense", 100, 500, "on-failure"), chan().0, 0)
         .unwrap();
     assert!(
-        r.rr3_reg_death("rr3-sense", true, 600).rr3_plan().is_none(),
+        r.rr3_reg_death_cur("rr3-sense", true, 600)
+            .rr3_plan()
+            .is_none(),
         "干净退出不得重启"
     );
     assert_eq!(r.rr3_reg_snapshot()[0].2, Rr3Phase::Failed);
@@ -141,7 +143,7 @@ fn fail_unclean_exit() {
     r.rr3_reg_add(&facts("rr3-sense", 100, 500, "on-failure"), chan().0, 0)
         .unwrap();
     assert_eq!(
-        r.rr3_reg_death("rr3-sense", false, 600)
+        r.rr3_reg_death_cur("rr3-sense", false, 600)
             .rr3_plan()
             .expect("非零退出必须给计划")
             .delay_ms,
@@ -157,7 +159,7 @@ fn unexpected_as_never() {
     f.restart_policy = "ALWAYS".into(); // 大小写错 = 非预期值
     r.rr3_reg_add(&f, chan().0, 0).unwrap();
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 600).rr3_plan(),
+        r.rr3_reg_death_cur("rr3-sima", false, 600).rr3_plan(),
         None,
         "非预期值必须按 never 处理"
     );
@@ -170,7 +172,10 @@ fn death_name_none() {
     let mut r = RrdRegistry::new(1000);
     r.rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
-    assert_eq!(r.rr3_reg_death("rr3-nobody", false, 600).rr3_plan(), None);
+    assert_eq!(
+        r.rr3_reg_death_cur("rr3-nobody", false, 600).rr3_plan(),
+        None
+    );
     assert_eq!(r.rr3_reg_snapshot().len(), 1);
     assert_eq!(
         r.rr3_reg_snapshot()[0].2,
@@ -195,7 +200,7 @@ fn fail_be_re_new_task() {
     let t = r
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
-    let _ = r.rr3_reg_death("rr3-sima", false, 600);
+    let _ = r.rr3_reg_death_cur("rr3-sima", false, 600);
     assert!(!r.rr3_reg_live("rr3-sima"), "failed 即无活连接");
     let t2 = r
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 700)

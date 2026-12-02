@@ -230,7 +230,8 @@ pub enum Rr3Beat {
 pub enum Rr3Death {
     /// 本守护起的模块：conn 一句都不广播，退出码那一路负责整条终态
     DeferredToExitStatus,
-    /// 已被 watchdog 判死：不重复广播、不重复记账（ledger R-A4 在这一条上结清）
+    /// 已被 watchdog 判死，或这条连接已被同身份新实例接替（换代）：不重复广播、
+    /// 不重复记账（ledger R-A4 在这一条上结清；换代的判据是 task 不符，批616）
     Silent,
     /// 刚由 live 转终态（或本就不在册 = unregister 后的收尾）：调用方须广播一条 state
     Broadcast { plan: Option<Rr3RestartPlan> },

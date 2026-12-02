@@ -207,7 +207,7 @@ fn pub_owns_instance() {
         "名字不在册：不是发布者"
     );
     // 判死：条目还在、`src_task` 还是它，但发布权随相位一起停
-    let _ = r.rr3_reg_death("rr3-sima", false, 600);
+    let _ = r.rr3_reg_death_cur("rr3-sima", false, 600);
     assert!(
         !r.rr3_reg_pub_owns("rr3-sima", t1),
         "判死后旧连接不得继续发布"
@@ -230,6 +230,6 @@ fn never_never_restart() {
     let mut r = RrdRegistry::new(1000);
     r.rr3_reg_add(&facts("rr3-simb", 100, 500, "never"), chan().0, 0)
         .unwrap();
-    assert_eq!(r.rr3_reg_death("rr3-simb", false, 600).rr3_plan(), None);
+    assert_eq!(r.rr3_reg_death_cur("rr3-simb", false, 600).rr3_plan(), None);
     assert_eq!(r.rr3_reg_snapshot()[0].2, Rr3Phase::Failed);
 }

@@ -13,7 +13,7 @@ fn crash_caps_five_inc() {
     for i in 0..RR3_RESTART_FAILURE_CAP {
         let t = r.rr3_reg_add(&f(), chan().0, i as u64 * 10).unwrap();
         let p = r
-            .rr3_reg_death("rr3-sima", false, i as u64 * 10 + 5)
+            .rr3_reg_death_cur("rr3-sima", false, i as u64 * 10 + 5)
             .rr3_plan()
             .unwrap_or_else(|| panic!("第 {} 次崩溃应有计划", i + 1));
         assert_eq!(p.attempt, i + 1, "attempt 必须跨重注册连续增长");
@@ -30,7 +30,7 @@ fn crash_caps_five_inc() {
     );
     let t = r.rr3_reg_add(&f(), chan().0, 99);
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 100).rr3_plan(),
+        r.rr3_reg_death_cur("rr3-sima", false, 100).rr3_plan(),
         None,
         "达上限必须停止重启"
     );
@@ -69,7 +69,7 @@ fn health_restart_cap() {
     let f = || facts("rr3-sima", 100, 500, "always");
     for i in 0..RR3_RESTART_FAILURE_CAP {
         let _t = r.rr3_reg_add(&f(), chan().0, i as u64 * 10).unwrap();
-        let _ = r.rr3_reg_death("rr3-sima", false, i as u64 * 10 + 5);
+        let _ = r.rr3_reg_death_cur("rr3-sima", false, i as u64 * 10 + 5);
     }
     let rows = r.rr3_reg_health(100);
     let row = rows.iter().find(|x| x.name == "rr3-sima").expect("在册行");
@@ -79,7 +79,7 @@ fn health_restart_cap() {
 
 fn charge_first_crash(r: &mut RrdRegistry) {
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 10)
+        r.rr3_reg_death_cur("rr3-sima", false, 10)
             .rr3_plan()
             .map(|p| p.attempt),
         Some(1)
@@ -138,7 +138,7 @@ fn surviving_crash_budg() {
     let _ = r.rr3_reg_remove("rr3-sima");
     let t3 = r.rr3_reg_add(&f(), chan().0, 700).unwrap();
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", false, 701)
+        r.rr3_reg_death_cur("rr3-sima", false, 701)
             .rr3_plan()
             .map(|p| p.attempt),
         Some(1),
@@ -169,7 +169,7 @@ fn unregister_charge() {
     let t2 = r.rr3_reg_add(&f, chan().0, 30).unwrap();
     let _ = r.rr3_reg_beat(t2, 40);
     assert!(matches!(
-        r.rr3_reg_death("rr3-sima", false, 50),
+        r.rr3_reg_death_cur("rr3-sima", false, 50),
         Rr3Death::Broadcast { plan: Some(_) }
     ));
 }

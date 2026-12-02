@@ -34,7 +34,7 @@ fn owned_exit_status() {
     let _ = r.rr3_reg_beat(t, 10);
     r.rr3_reg_own("rr3-sima");
     assert_eq!(
-        r.rr3_reg_death("rr3-sima", true, 20),
+        r.rr3_reg_death_cur("rr3-sima", true, 20),
         Rr3Death::DeferredToExitStatus
     );
     assert_eq!(
@@ -61,7 +61,7 @@ fn owned_exit_status() {
     // 撤标之后，同名新实例的 EOF 回到 conn 那一路（否则第二次崩溃会永远等一个不再来的退出码）
     let _t2 = r.rr3_reg_add(&f, chan().0, 30).unwrap();
     assert!(matches!(
-        r.rr3_reg_death("rr3-sima", false, 40),
+        r.rr3_reg_death_cur("rr3-sima", false, 40),
         Rr3Death::Broadcast { .. }
     ));
 }
@@ -90,7 +90,7 @@ fn death_order_once() {
     let _ = b.rr3_reg_beat(tb, 10);
     b.rr3_reg_own("rr3-sima");
     assert_eq!(
-        b.rr3_reg_death("rr3-sima", true, 20),
+        b.rr3_reg_death_cur("rr3-sima", true, 20),
         Rr3Death::DeferredToExitStatus
     );
     assert_eq!(
@@ -131,4 +131,43 @@ fn child_reg_name_cap() {
 fn phase_exit_two_words() {
     assert_eq!(rr3_phase_for_exit(true), "unregistered");
     assert_eq!(rr3_phase_for_exit(false), "failed");
+}
+
+/// 身份面（批616）：死亡记账跟实例走，不跟名字走。旧连接的 EOF 晚于换代注册到达时，
+/// 只按名字记账会把新实例判死并广播——这里钉住 task 不符一律 `Silent`。
+#[test]
+fn death_stale_task_silent() {
+    let mut r = RrdRegistry::new(1000);
+    let f = facts("rr3-sima", 100, 500, "always");
+    let t1 = r.rr3_reg_add(&f, chan().0, 0).unwrap();
+    // watchdog 先判死：旧实例的终态与预算在这一拍结清
+    let exp = r.rr3_reg_expire(600);
+    assert_eq!(exp.len(), 1, "旧实例必须恰判死一次");
+    assert_eq!(exp[0].restart.as_ref().map(|p| p.attempt), Some(1));
+    // 同身份新实例接替（Failed 条目允许重注册）
+    let t2 = r.rr3_reg_add(&f, chan().0, 700).unwrap();
+    assert_ne!(t1, t2, "换代必须分配新 task");
+    let streak = r.rr3_reg_crash_streak("rr3-sima");
+    // 旧连接的 EOF 晚到：不得动新实例的相位/句柄/预算
+    assert_eq!(
+        r.rr3_reg_death("rr3-sima", t1, false, 800),
+        Rr3Death::Silent,
+        "换代后的旧连接不得再记账"
+    );
+    assert_eq!(
+        r.rr3_reg_snapshot()[0].2,
+        Rr3Phase::Registered,
+        "新实例相位不得被旧连接的 EOF 改写"
+    );
+    assert_eq!(
+        r.rr3_reg_crash_streak("rr3-sima"),
+        streak,
+        "旧连接的 EOF 不得二次记账"
+    );
+    // 新实例自己的 EOF 照常记账
+    assert!(matches!(
+        r.rr3_reg_death("rr3-sima", t2, false, 810),
+        Rr3Death::Broadcast { .. }
+    ));
+    assert_eq!(r.rr3_reg_snapshot()[0].2, Rr3Phase::Failed);
 }
