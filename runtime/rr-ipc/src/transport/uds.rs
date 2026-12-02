@@ -13,6 +13,8 @@ use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
+use alloc::format;
+
 use crate::transport::{Rr3TransportEndpoint, Rr3TransportListener};
 
 /// uds 监听端点。
@@ -52,18 +54,53 @@ impl Rr3UdsListener {
     /// 独占 bind（0.0.8d 审计 B-9）：先探测路径是否被**存活**实例占用——connect
     /// 成功 = 有活的守护在听，返回 AddrInUse 拒绝启动（双实例夺活实例端点的裂脑
     /// 就此禁绝：旧实例的 supervisor/在册表照跑，新实例却抢走模块连接面，两套
-    /// 状态各说各话）；connect 失败 = 残留死文件，清掉再 bind（原无条件 cleanup
-    /// 语义并入）。两个实例恰在"探测-清-bind"窗口内同时启动的理论竞态仍有残余
-    /// （UDS 无抽象命名空间），由部署面单实例约束（systemd/装机脚本）兜底。
+    /// 状态各说各话）；内核明确"无监听者"（ConnectionRefused/NotFound）= 残留死
+    /// 文件，清掉再 bind（原无条件 cleanup 语义并入）。**其余探测失败不证明无主**
+    /// （EACCES 是端点属主权限、EMFILE 是本进程 fd 耗尽）——这类失败下删文件会
+    /// 夺走活实例的端点，fail-closed 原样交回原因。两个实例恰在"探测-清-bind"
+    /// 窗口内同时启动的理论竞态仍有残余（UDS 无抽象命名空间），由部署面单实例
+    /// 约束（systemd/装机脚本）兜底。
     pub fn rr3_bind_exclusive(path: &Path) -> io::Result<Self> {
-        if UnixStream::connect(path).is_ok() {
-            return Err(io::Error::new(
+        match UnixStream::connect(path) {
+            Ok(_) => Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
                 "探测到存活实例占用该路径——禁止双实例启动",
-            ));
+            )),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                ) =>
+            {
+                Self::rr3_sock_guard(path)?;
+                Self::rr3_cleanup(path)?;
+                Self::rr3_bind(path)
+            }
+            Err(e) => Err(io::Error::new(
+                e.kind(),
+                format!(
+                    "探测 {} 失败（{e}），无法证明无主，拒绝清理接管",
+                    path.display()
+                ),
+            )),
         }
-        Self::rr3_cleanup(path)?;
-        Self::rr3_bind(path)
+    }
+
+    /// 死文件清理前的形状守卫：端点路径上允许的是套接字文件或空位。普通文件/目录/
+    /// 符号链接出现在这里 = 部署事故（`--socket` 指错），删掉可能毁用户数据——
+    /// fail-closed 点名，交人工处置（批609）。
+    fn rr3_sock_guard(path: &Path) -> io::Result<()> {
+        use std::os::unix::fs::FileTypeExt;
+        match std::fs::symlink_metadata(path) {
+            Ok(md) if !md.file_type().is_socket() => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} 存在但不是套接字（部署事故），拒绝删除接管",
+                    path.display()
+                ),
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// 客户端连接入口（M3 起的模块、`tools/sim` 的假设备都走这里）。
@@ -228,6 +265,26 @@ mod tests {
         assert!(p.exists(), "drop 后 socket 文件残留（模拟崩溃现场）");
         let live = Rr3UdsListener::rr3_bind_exclusive(&p).expect("残留须被清掉并成功 bind");
         drop(live);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// 批609：端点路径被普通文件占用（`--socket` 指错）= 部署事故——拒启且**不得
+    /// 删除**（旧实现把 connect 的一切失败读成"死文件"，会顺手删掉用户数据）。
+    #[test]
+    fn bind_non_socket_kept() {
+        let p = tmp_sock("excl-file");
+        std::fs::write(&p, b"ops data").expect("造普通文件");
+        let err = match Rr3UdsListener::rr3_bind_exclusive(&p) {
+            Err(e) => e,
+            Ok(_) => panic!("普通文件占位时必须拒启"),
+        };
+        let msg = std::format!("{err}");
+        assert!(msg.contains("拒绝"), "错误文案必须点名拒绝接管: {msg}");
+        assert_eq!(
+            std::fs::read(&p).expect("普通文件须原样留存"),
+            b"ops data",
+            "拒启不得删除非套接字文件"
+        );
         let _ = std::fs::remove_file(&p);
     }
 }
