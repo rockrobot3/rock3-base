@@ -35,11 +35,30 @@ fn crash_caps_five_inc() {
         "达上限必须停止重启"
     );
     assert!(r.rr3_reg_hit_cap("rr3-sima"));
+    assert_eq!(
+        r.rr3_reg_cap_streak("rr3-sima"),
+        Some(RR3_RESTART_FAILURE_CAP),
+        "达上限时一次查询同时回连击数（收尸/到期两路共用）"
+    );
+    assert_eq!(
+        r.rr3_reg_cap_streak("rr3-nobody"),
+        None,
+        "没配过的名字不得误报达上限"
+    );
     assert!(
         !r.rr3_reg_hit_cap("rr3-nobody"),
         "没配过的名字不得误报达上限"
     );
     let _ = t;
+}
+
+/// 停止重启文案单点：名字与连击数都在，到期判死与收尸两条路共用同一句。
+#[test]
+fn cap_note_shape() {
+    let s = rr3_cap_note("rr3-sima", RR3_RESTART_FAILURE_CAP);
+    assert!(s.starts_with("停止重启 rr3-sima："), "{s}");
+    assert!(s.contains("连续崩溃 5 次"), "{s}");
+    assert!(s.contains("不再自动拉起"), "{s}");
 }
 
 /// 达上限不是"只打一行日志"：health 行必须把崩溃连击与终态一起回显，

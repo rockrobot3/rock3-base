@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 use super::RR3_LOW_POWER_RETRY_MS;
 use crate::daemon::rr3_state_frame;
 use crate::registry::{
-    rr3_phase_for_exit, Rr3ChildExit, Rr3Phase, Rr3RestartPlan, RrdRegistry,
-    RR3_RESTART_FAILURE_CAP,
+    rr3_cap_note, rr3_phase_for_exit, Rr3ChildExit, Rr3Phase, Rr3RestartPlan, RrdRegistry,
 };
 use crate::{rr3_lock, rr3_log};
 
@@ -113,14 +112,17 @@ pub(super) fn rr3_absorb_exit(
     verdict: Rr3ChildExit,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
 ) {
-    let plan = match verdict {
+    let (plan, silent) = match verdict {
         Rr3ChildExit::Crashed {
             src_task,
             clean_exit,
             plan,
         } => {
             let note = cause.crash_note();
-            rr3_absorb_crash(shared, name, &note, src_task, clean_exit, plan)
+            (
+                rr3_absorb_crash(shared, name, &note, src_task, clean_exit, plan),
+                false,
+            )
         }
         Rr3ChildExit::EarlyExit { plan } => {
             rr3_log(&format!(
@@ -128,24 +130,23 @@ pub(super) fn rr3_absorb_exit(
                 cause.early_note(name),
                 rr3_restart_note(&plan)
             ));
-            plan
+            (plan, false)
         }
         Rr3ChildExit::Silent => {
             rr3_log(&cause.silent_note(name));
-            None
+            (None, true)
         }
     };
     if let Some(p) = plan {
         rr3_schedule_due(due, p);
-    } else {
-        // 硬规矩：`rr3_reg_hit_cap` 先 `let` 绑，**绝不写进 match 守卫**（守卫里的 `MutexGuard`
-        // 会延寿到整个 match 语句结束，而调用方随后还要再取同一把锁）。
-        let capped = rr3_lock(shared).rr3_reg_hit_cap(name);
-        if capped {
-            let streak = rr3_lock(shared).rr3_reg_crash_streak(name);
-            rr3_log(&format!(
-                "停止重启 {name}：连续崩溃 {streak} 次达上限（{RR3_RESTART_FAILURE_CAP}），运行时不再自动拉起——修复根因后重启 rrd 才会重新装载（spec §5.3）"
-            ));
+    } else if !silent {
+        // 硬规矩：`rr3_reg_cap_streak` 先 `let` 绑，**绝不写进 match 守卫/if let**
+        // （临时 guard 会延寿到整个语句结束，日志是锁内 I/O 门禁止的形状）。
+        // Silent = 终态已有人记过（watchdog/conn），"停止重启"由记过的那一路点名，
+        // 此处不得重复打印。
+        let capped = rr3_lock(shared).rr3_reg_cap_streak(name);
+        if let Some(streak) = capped {
+            rr3_log(&rr3_cap_note(name, streak));
         }
     }
 }

@@ -10,7 +10,7 @@ use rr_bus::{RR3_BROADCAST_DST_TASK, RR3_TASK_RRD};
 use rr_ipc::{opcode, rr3_body_encode, Rr3Frame, Rr3Header};
 use serde_json::json;
 
-use crate::registry::{Rr3Expiry, Rr3Phase, RrdRegistry};
+use crate::registry::{rr3_cap_note, Rr3Expiry, Rr3Phase, RrdRegistry};
 use crate::supervisor::Rr3Supervisor;
 use crate::{rr3_lock, rr3_log};
 
@@ -197,6 +197,14 @@ fn rr3_expiry_fan(shared: &Arc<Mutex<RrdRegistry>>, sup: &Rr3Supervisor, ex: Rr3
     // `rr3_restart` 只做一次 send，绝不在这条线程里 spawn/睡眠。
     if let Some(p) = ex.restart {
         sup.rr3_restart(p);
+    } else {
+        // 挂死进程被判死时预算可能恰好到顶：收尸路径只在进程退出后才打印
+        // "停止重启"，进程不退出就永远没有这一行——到期路径在此补同源点名。
+        // 先 `let` 绑再打日志（锁内 I/O 门：guard 不得跨进日志调用）。
+        let capped = rr3_lock(shared).rr3_reg_cap_streak(&ex.name);
+        if let Some(streak) = capped {
+            rr3_log(&rr3_cap_note(&ex.name, streak));
+        }
     }
     // ADR-0009 裁定 3：提供者离开 Running（到期判死这一路，死亡已在
     // `rr3_reg_expire` 里落账）→ 降级传播。只置位与广播，不产计划、

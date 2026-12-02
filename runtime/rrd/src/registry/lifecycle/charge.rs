@@ -63,6 +63,13 @@ impl RrdRegistry {
         self.crash_streak.get(name).copied().unwrap_or(0) >= RR3_RESTART_FAILURE_CAP
     }
 
+    /// 达上限时回连击数，未达上限回 None：日志面（到期判死/收尸）共用一次查询，
+    /// 避免"先判命中再取连击"两次进锁、也避免把判断散成第二处真值。
+    pub fn rr3_reg_cap_streak(&self, name: &str) -> Option<u32> {
+        let streak = self.crash_streak.get(name).copied().unwrap_or(0);
+        (streak >= RR3_RESTART_FAILURE_CAP).then_some(streak)
+    }
+
     /// 某 name 当前的崩溃连击数（表级、跨重注册成立）：观测面，不写字。
     pub fn rr3_reg_crash_streak(&self, name: &str) -> u32 {
         self.crash_streak.get(name).copied().unwrap_or(0)

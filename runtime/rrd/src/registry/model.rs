@@ -31,6 +31,14 @@ pub const RR3_RESTART_BACKOFF: [u64; 7] = [1, 2, 4, 8, 16, 32, 60];
 /// 连续失败上限：到顶即 failed 并永久停止重启（spec §5.3）
 pub const RR3_RESTART_FAILURE_CAP: u32 = 5;
 
+/// 达上限停止重启的统一文案：到期判死（挂死进程）与收尸（已退出）两条路共用，
+/// 保证"停止重启"只有一种说法、两路都点名。
+pub fn rr3_cap_note(name: &str, streak: u32) -> String {
+    format!(
+        "停止重启 {name}：连续崩溃 {streak} 次达上限（{RR3_RESTART_FAILURE_CAP}），运行时不再自动拉起——修复根因后重启 rrd 才会重新装载（spec §5.3）"
+    )
+}
+
 /// 到期原因。`Rr3Expiry::reason` 是 `&'static str`，让日志与集成测试可以逐字比对；
 /// 注册完成前超时（`pre_register_timeout_ms`）的判定在 conn 层，届时新增取值即可。
 pub const RR3_EXPIRE_HEARTBEAT_TIMEOUT: &str = "heartbeat_timeout";
