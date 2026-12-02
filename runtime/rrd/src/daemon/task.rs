@@ -193,6 +193,7 @@ pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> 
     const RR3_MAX_CONNS: usize = 64;
     let live = Arc::new(AtomicUsize::new(0));
     let mut gate = Rr3RefuseGate::default();
+    let mut err_gate = Rr3AcceptErrGate::default();
     loop {
         match rr3_accept_pair(&listener, &live, RR3_MAX_CONNS) {
             Rr3AcceptGain::Conn(stream, slot) => rr3_spawn_conn(stream, ctx.rr3_conn_ctx(), slot),
@@ -210,8 +211,14 @@ pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> 
                 }
                 thread::sleep(RR3_FULL_BACKOFF);
             }
-            // accept 失败已在 rr3_accept_pair 内退避，这里直接进入下一拍。
-            Rr3AcceptGain::Retry => {}
+            // accept 失败：日志按窗口节流，退避固定 200ms——持续 EMFILE/ENFILE 时
+            // 逐次打印会以 5 行/秒写穿同步日志（拒连路径同样理由已有节流）。
+            Rr3AcceptGain::Retry(err) => {
+                if let Some(line) = err_gate.rr3_accept_err_note(Instant::now(), &err) {
+                    rr3_log(&line);
+                }
+                thread::sleep(RR3_ACCEPT_ERR_BACKOFF);
+            }
         }
     }
 }
@@ -219,8 +226,39 @@ pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> 
 /// 满员拒连退避（见 `rr3_daemon_accept` 的注释）。
 const RR3_FULL_BACKOFF: Duration = Duration::from_millis(50);
 
-/// 满员拒连日志的汇总窗口：首条即时打，窗口内的后续拒连只计数。
-const RR3_REFUSE_LOG_EVERY: Duration = Duration::from_secs(5);
+/// accept 失败退避：持续性错误不得紧循环。
+const RR3_ACCEPT_ERR_BACKOFF: Duration = Duration::from_millis(200);
+
+/// 同步日志的汇总窗口：首条即时打，窗口内的后续同类只计数（拒连/accept 错误共用）。
+const RR3_LOG_WINDOW: Duration = Duration::from_secs(5);
+
+/// 同步日志节流器：首条即时、窗口内只计数、窗口到点汇总。
+/// 返回 `Some(n)` = 应打印（n = 上次打印以来被压的次数，首条为 0）；`None` = 本窗口内不打印。
+#[derive(Default)]
+struct Rr3LogGate {
+    last: Option<Instant>,
+    suppressed: u64,
+}
+
+impl Rr3LogGate {
+    fn rr3_note(&mut self, now: Instant, window: Duration) -> Option<u64> {
+        match self.last {
+            None => {
+                self.last = Some(now);
+                Some(0)
+            }
+            Some(t) if now.saturating_duration_since(t) >= window => {
+                let n = std::mem::take(&mut self.suppressed);
+                self.last = Some(now);
+                Some(n)
+            }
+            Some(_) => {
+                self.suppressed = self.suppressed.saturating_add(1);
+                None
+            }
+        }
+    }
+}
 
 /// 满员拒连的日志节流器。
 ///
@@ -230,8 +268,7 @@ const RR3_REFUSE_LOG_EVERY: Duration = Duration::from_secs(5);
 /// 这样既不会被刷屏，也不会把真实规模报小。
 #[derive(Default)]
 pub(super) struct Rr3RefuseGate {
-    last: Option<Instant>,
-    suppressed: u64,
+    gate: Rr3LogGate,
 }
 
 impl Rr3RefuseGate {
@@ -242,32 +279,44 @@ impl Rr3RefuseGate {
         live: usize,
         max: usize,
     ) -> Option<String> {
-        match self.last {
-            None => {
-                self.last = Some(now);
-                Some(format!("连接数超上限 {max}，拒绝新连接（在服 {live} 条）"))
-            }
-            Some(t) if now.saturating_duration_since(t) >= RR3_REFUSE_LOG_EVERY => {
-                let n = std::mem::take(&mut self.suppressed);
-                self.last = Some(now);
-                Some(format!(
-                    "连接数超上限 {max}，拒绝新连接（在服 {live} 条；过去 {}s 另有 {n} 次拒连未逐条打印）",
-                    RR3_REFUSE_LOG_EVERY.as_secs()
-                ))
-            }
-            Some(_) => {
-                self.suppressed = self.suppressed.saturating_add(1);
-                None
-            }
-        }
+        let n = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        Some(if n == 0 {
+            format!("连接数超上限 {max}，拒绝新连接（在服 {live} 条）")
+        } else {
+            format!(
+                "连接数超上限 {max}，拒绝新连接（在服 {live} 条；过去 {}s 另有 {n} 次拒连未逐条打印）",
+                RR3_LOG_WINDOW.as_secs()
+            )
+        })
     }
 }
 
-/// accept 一拍的结果：成功连接 / 满员拒连 / 可重试（accept 失败已退避）。
+/// accept 失败的日志节流器（与拒连同窗口）：持续 fd 耗尽等错误只留首条与 5s 汇总。
+#[derive(Default)]
+pub(super) struct Rr3AcceptErrGate {
+    gate: Rr3LogGate,
+}
+
+impl Rr3AcceptErrGate {
+    /// 记一次 accept 失败：应打印时返回文案，否则计入被压次数并返回 `None`。
+    pub(super) fn rr3_accept_err_note(&mut self, now: Instant, err: &str) -> Option<String> {
+        let n = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        Some(if n == 0 {
+            format!("accept 失败（继续服务）: {err}")
+        } else {
+            format!(
+                "accept 失败（继续服务）: {err}（过去 {}s 另有 {n} 次未逐条打印）",
+                RR3_LOG_WINDOW.as_secs()
+            )
+        })
+    }
+}
+
+/// accept 一拍的结果：成功连接 / 满员拒连 / 可重试（附失败原因，供窗口节流打印）。
 enum Rr3AcceptGain {
     Conn(UnixStream, Rr3ConnSlot),
     Full,
-    Retry,
+    Retry(String),
 }
 
 impl Rr3AcceptCtx {
@@ -291,14 +340,9 @@ fn rr3_accept_pair(
     live: &Arc<AtomicUsize>,
     max: usize,
 ) -> Rr3AcceptGain {
-    const RR3_ACCEPT_ERR_BACKOFF: Duration = Duration::from_millis(200);
     let stream = match listener.rr3_accept() {
         Ok(stream) => stream,
-        Err(e) => {
-            rr3_log(&format!("accept 失败（继续服务）: {e}"));
-            thread::sleep(RR3_ACCEPT_ERR_BACKOFF);
-            return Rr3AcceptGain::Retry;
-        }
+        Err(e) => return Rr3AcceptGain::Retry(e.to_string()),
     };
     match rr3_conn_acquire(live, max) {
         Some(slot) => Rr3AcceptGain::Conn(stream, slot),

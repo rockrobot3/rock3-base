@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::boot::{rr3_backend_summary, rr3_boot_summary, rr3_degrade_json};
 use super::ctl::rr3_socket_acl_grant;
-use super::task::{rr3_conn_acquire, Rr3RefuseGate};
+use super::task::{rr3_conn_acquire, Rr3AcceptErrGate, Rr3RefuseGate};
 use super::tick::rr3_power_frame;
 
 /// 并发连接槽（本轮审计）：到上限拒新、释放后可再申请、Drop 归还计数。
@@ -61,6 +61,35 @@ fn refuse_summarizes() {
         .expect("下一窗口到点必须再汇总");
     assert!(sum.contains("在服 63 条"), "汇总须带当前在服数: {sum}");
     assert!(sum.contains("另有 1 次"), "新窗口只数本窗口内: {sum}");
+}
+
+/// accept 失败日志同窗口节流：首条带原因、窗口内只计数、到点汇总被压次数
+/// （持续 EMFILE 时逐次打印会以 5 行/秒写穿同步日志）。
+#[test]
+fn accept_err_summarizes() {
+    let mut g = Rr3AcceptErrGate::default();
+    let t0 = Instant::now();
+    let first = g
+        .rr3_accept_err_note(t0, "Too many open files")
+        .expect("首条必须即时打印");
+    assert!(
+        first.contains("Too many open files"),
+        "首条须带失败原因: {first}"
+    );
+    assert!(
+        g.rr3_accept_err_note(t0 + Duration::from_secs(1), "Too many open files")
+            .is_none(),
+        "窗口内不得逐条打印"
+    );
+    assert!(
+        g.rr3_accept_err_note(t0 + Duration::from_secs(4), "Too many open files")
+            .is_none(),
+        "窗口未到不打印"
+    );
+    let sum = g
+        .rr3_accept_err_note(t0 + Duration::from_secs(5), "Too many open files")
+        .expect("窗口到点必须汇总");
+    assert!(sum.contains("另有 2 次"), "汇总须带被压次数: {sum}");
 }
 
 /// 低电兜底点名帧的形状钉死（0.0.2 Q4）：Notification、src=rrd、dst=广播、
