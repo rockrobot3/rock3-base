@@ -10,6 +10,9 @@
 //! 快照与 fsync 全在 `rrd-ctr-store` 单线程；`Rr3CountersGate` 的 `in_flight` 防重复排程。
 //!
 //! 存亡可读：`ctl.status.ctr_store` 三态 `off`/`on`/`dead`——线程 panic 或起不来都记 `dead`。
+//! 失败可读（批610）：`ctl.status.ctr_store_fails` / `ctr_store_err` 给连续失败次数与
+//! 最近错误——三态只说线程在不在位，写盘长期失败时它照报 `on`，失败本身只有一行
+//! 日志（还会被单代轮转掉）；成功一轮即清零（读面是"此刻"的健康面，历史在日志）。
 //! 旋钮（env，parse-or-default）：`RR3_COUNTERS_FLUSH_MS` 合并窗口（缺省 10_000）、
 //! `RR3_COUNTERS_FLUSH_MAX` 拍数兜底（缺省 64）。路径 [`rr3_path_with`]（纯函数）：
 //! `RR3_DATA_DIR` 有值 → `$RR3_DATA_DIR/counters.json`；linux 无 env → `/data/rr3/counters.json`。
@@ -18,7 +21,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 use serde_json::{json, Value};
 
@@ -49,6 +52,53 @@ pub fn rr3_ctr_store_state() -> &'static str {
         RR3_CTR_DEAD => "dead",
         _ => "off",
     }
+}
+
+// ── 异步落盘故障面（批610）──────────────────────────────────────────────────
+
+/// 连续失败次数与最近错误（`ctl.status.ctr_store_fails` / `ctr_store_err`）。
+/// 三态状态位只说线程在不在位：写盘长期失败时它照报 `on`，失败本身只有一行
+/// 日志（还会被单代轮转掉）。这两个字段补"在位但写不进去"的盲区；成功一轮即
+/// 清零（读面是"此刻"的健康面，历史在日志里）。
+#[cfg(unix)]
+static RR3_CTR_STORE_FAILS: AtomicU64 = AtomicU64::new(0);
+#[cfg(unix)]
+static RR3_CTR_STORE_ERR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// 连续失败的点名节流：首败点一行，此后每 60 次再点一行（≥10s 窗口下约 10 分钟
+/// 一条），既不静默也不刷屏；恢复时由 [`rr3_ctr_fault_clear`] 点"恢复"行。
+#[cfg(unix)]
+const RR3_CTR_FAIL_LOG_EVERY: u64 = 60;
+
+/// 故障快照：（连续失败次数, 最近错误）。无失败 = `(0, None)`。
+#[cfg(unix)]
+pub fn rr3_ctr_fault() -> (u64, Option<String>) {
+    let fails = RR3_CTR_STORE_FAILS.load(Ordering::Relaxed);
+    let err = crate::rr3_lock(&RR3_CTR_STORE_ERR).clone();
+    (fails, err)
+}
+
+/// 记一轮失败：连续计数 +1、记下原因，返回累计连续次数（调用方按它节流点名）。
+#[cfg(unix)]
+fn rr3_ctr_fault_set(err: &str) -> u64 {
+    let n = RR3_CTR_STORE_FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+    *crate::rr3_lock(&RR3_CTR_STORE_ERR) = Some(err.to_string());
+    n
+}
+
+/// 记一轮成功：故障面清零，返回此前连续失败次数（>0 = 调用方点一行"恢复"）。
+#[cfg(unix)]
+fn rr3_ctr_fault_clear() -> u64 {
+    let was = RR3_CTR_STORE_FAILS.swap(0, Ordering::Relaxed);
+    if was > 0 {
+        *crate::rr3_lock(&RR3_CTR_STORE_ERR) = None;
+    }
+    was
+}
+
+/// 本轮是否该点名（首败 + 每 [`RR3_CTR_FAIL_LOG_EVERY`] 次）。
+#[cfg(unix)]
+fn rr3_ctr_fail_log(fails: u64) -> bool {
+    fails == 1 || fails % RR3_CTR_FAIL_LOG_EVERY == 0
 }
 
 /// `boots` 是 rrd 自有的计数键（启动自增，不走心跳），聚合表里的保留字面量
@@ -316,17 +366,25 @@ fn rr3_ctr_store_loop(
 
 /// 单轮隔离（续轮二十二）：一轮 panic 不许带走整个执行面。panic 文案由 daemon 的
 /// panic hook 落日志；这里只做恢复——释放在飞位（不释放的话 reader 侧永远不再排
-/// 新一轮，账本静默停写）并让线程续跑下一轮。
+/// 新一轮，账本静默停写）并让线程续跑下一轮。panic 轮同样计入故障面（批610）：
+/// 它没落盘，`ctr_store_fails` 必须把它算进去，否则状态位照报 on、读面照报零失败。
 #[cfg(unix)]
 fn rr3_ctr_round_guard<F: FnOnce()>(gate: &std::sync::Mutex<Rr3CountersGate>, round: F) {
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(round)).is_err() {
         crate::rr3_lock(gate).rr3_on_failed();
-        crate::rr3_log("counters 落盘一轮 panic（已隔离，线程续跑；原因见 panic hook 行）");
+        let fails = rr3_ctr_fault_set("一轮落盘 panic（原因见 panic hook 行）");
+        if rr3_ctr_fail_log(fails) {
+            crate::rr3_log(&format!(
+                "counters 落盘一轮 panic（连续 {fails} 次；已隔离，线程续跑，原因见 panic hook 行）"
+            ));
+        }
     }
 }
 
 /// 单轮落盘：取**当下**快照 → 原子写 → 回执 gate。快照克隆是短内存操作
 /// （≤16 模块 × 键数），fsync 在锁外——这正是把执行面搬出 reader 线程的意义。
+/// 成败同刻进故障面（批610）：成功清零并在恢复时点一行，失败按首败/每 60 次
+/// 节流点名——旧实现每窗口一行，长期写不进去会刷穿日志又说不清持续多久。
 #[cfg(unix)]
 fn rr3_ctr_store_round(
     shared: &std::sync::Mutex<crate::registry::RrdRegistry>,
@@ -339,10 +397,19 @@ fn rr3_ctr_store_round(
         Ok(()) => {
             let now = t0.elapsed().as_millis() as u64;
             crate::rr3_lock(gate).rr3_on_flushed(now);
+            let was = rr3_ctr_fault_clear();
+            if was > 0 {
+                crate::rr3_log(&format!("counters 异步落盘恢复（此前连续失败 {was} 次）"));
+            }
         }
         Err(e) => {
             crate::rr3_lock(gate).rr3_on_failed();
-            crate::rr3_log(&format!("counters 异步落盘失败（下一窗口自然重试）: {e}"));
+            let fails = rr3_ctr_fault_set(&e);
+            if rr3_ctr_fail_log(fails) {
+                crate::rr3_log(&format!(
+                    "counters 异步落盘失败（连续 {fails} 次，下一窗口自然重试）: {e}"
+                ));
+            }
         }
     }
 }

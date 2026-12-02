@@ -281,3 +281,39 @@ fn sigterm_flush(t: &mut RrdTest, dir: &Path, path: &Path) {
         "原子写序走完不得留 tmp 残留"
     );
 }
+
+/// 落盘故障可观测（批610）：`RR3_DATA_DIR` 指向不可建路径（父路径是字符设备，
+/// `create_dir_all` 必 ENOTDIR，root 也红）——线程在位（`ctr_store=on`）但每轮
+/// 写盘都失败。旧读面与"正常"无差别（只有一行日志，还会被单代轮转掉）；新读面
+/// 必须把连续失败次数与最近错误暴露出来，且不改三态契约（on 仍是"线程在位"）。
+#[test]
+fn store_fault_visible() {
+    let t = RrdTest::rr3_start_env("ctr-fault", &[("RR3_DATA_DIR", "/dev/null/rr3")]);
+    let (mut a, task) = register_sima_task(&t);
+    heartbeat_counters(&mut a, 2, serde_json::json!({"persist_drop": 1}), task);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        // ctl 是一问一答即断的一次性连接：每轮轮询新开一条。
+        let mut ctl = t.rr3_connect();
+        let v = rr3_ask_ctl(&mut ctl, "rr3.ctl.status", 1);
+        let fails = v["result"]["ctr_store_fails"].as_u64().unwrap_or(0);
+        if fails >= 1 {
+            assert_eq!(
+                v["result"]["ctr_store"].as_str(),
+                Some("on"),
+                "线程在位：三态仍报 on，故障由 fails 面补（不混改既有契约）: {v}"
+            );
+            let err = v["result"]["ctr_store_err"].as_str().unwrap_or("");
+            assert!(
+                err.contains("建数据目录") || err.contains("counters.json"),
+                "最近错误必须点名失败原因: {v}"
+            );
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "落盘连续失败必须可读（在位但写不进去不能与正常无差别）: {v}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

@@ -134,6 +134,9 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
         )
     };
     let sink = crate::rr3_log_sink_info();
+    // 计数落盘故障面（批610）：三态 `ctr_store` 只说线程在不在位，写盘长期失败
+    // 时它照报 on；连续失败次数与最近错误在这里给"在位但写不进去"的判据。
+    let (ctr_fails, ctr_err) = crate::counters::rr3_ctr_fault();
     Ok(json!({
         "modules": modules,
         "denied_publish": denied,
@@ -143,6 +146,8 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
         "log_sink_max_us": sink.max_us,
         "log_sink_slow": sink.slow,
         "ctr_store": crate::counters::rr3_ctr_store_state(),
+        "ctr_store_fails": ctr_fails,
+        "ctr_store_err": ctr_err,
         "boot": crate::rr3_boot_summary_get(),
     }))
 }
