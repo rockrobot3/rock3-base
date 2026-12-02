@@ -21,6 +21,9 @@ pub(super) struct Rr3DaemonBoot {
     /// 降级原因（模块, 类别, 点名文案）：`missing_slot` / `assemble_broken`，
     /// 单源供启动摘要与 `ctl.health` 读回（远程诊断不必翻启动日志）
     pub(super) degrade: Vec<(String, String, String)>,
+    /// 装配点名行（缺格/缺角色/装配缺项/轴档案/环容量）：装配期只收集不播报——
+    /// 落盘通道在取得端点所有权之后才开，播报随后由 [`rr3_boot_announce`] 一次做完
+    pub(super) notices: Vec<String>,
     pub(super) hal_bindings: String,
     pub(super) axis_state: String,
     pub(super) predegraded: BTreeSet<String>,
@@ -47,6 +50,7 @@ pub(super) fn rr3_daemon_boot(cfg: &RrdConfig) -> Result<Rr3DaemonBoot, String> 
             manifests: cfg.manifests.clone(),
             degraded: BTreeSet::new(),
             degrade: Vec::new(),
+            notices: Vec::new(),
             hal_bindings: String::new(),
             axis_state: String::new(),
             predegraded: BTreeSet::new(),
@@ -73,20 +77,26 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
     let wiring = crate::wiring::rr3_wiring_path(profile)?;
     let boot =
         crate::profile::rr3_boot_inputs(profile, &slots, &roles, &devices, &wiring, &platform)?;
-    // 日志环容量一次定格（批N5 件二 F-30）：装配单 [runtime].log_ring_cap；首份胜出
-    if crate::rr3_log_ring_cap_set(boot.log_ring_cap) {
-        rr3_log(&format!(
-            "日志环容量定格 {} 行（装配单 [runtime].log_ring_cap）",
-            boot.log_ring_cap
-        ));
+    // 日志环容量一次定格（批N5 件二 F-30）：装配单 [runtime].log_ring_cap；首份胜出。
+    // 定格必须先于落盘通道开启（回填行数按真容量收），播报行随 notices 一起延后。
+    let cap_set = crate::rr3_log_ring_cap_set(boot.log_ring_cap);
+    let mut notices = rr3_boot_notices(&boot);
+    if cap_set {
+        notices.insert(
+            0,
+            format!(
+                "日志环容量定格 {} 行（装配单 [runtime].log_ring_cap）",
+                boot.log_ring_cap
+            ),
+        );
     }
-    rr3_boot_notes(&boot);
     let d = rr3_boot_degrade(&boot);
     rr3_boot_freeze(profile, &contracts, &wiring, &boot)?;
     Ok(Rr3DaemonBoot {
         manifests: boot.manifests,
         degraded: d.missing_slots,
         degrade: d.notes,
+        notices,
         hal_bindings: boot.hal_bindings,
         axis_state: boot.axis_state,
         predegraded: d.broken,
@@ -217,10 +227,16 @@ fn rr3_dash_opt(s: Option<&str>) -> &str {
     s.filter(|v| !v.is_empty()).unwrap_or("-")
 }
 
-/// 启动摘要与读面定格：一行日志 + `ctl.status`/`ctl.health` 的同源快照。
-/// 后门（--manifest）无装配单：tier/chip 显示 `-`，不造假值；降级表是未知而非
-/// 事实，读面须为 null（`[]` 会被误读成"确认无降级"）。
+/// 启动播报（唯一播报点）：监听行 → 装配点名 → 摘要 → 读面定格。
+/// **必须在独占 bind 与日志落盘之后调用**（批609）：先取端点所有权、再开共享落盘
+/// 通道，被拒的第二实例才不会把自己的一行写进活实例的 rrd.log（也不消耗它的轮转
+/// 预算、不误导事后取证）。后门（--manifest）无装配单：tier/chip 显示 `-`，不造假
+/// 值；降级表是未知而非事实，读面须为 null（`[]` 会被误读成"确认无降级"）。
 pub(super) fn rr3_boot_announce(cfg: &RrdConfig, boot: &Rr3DaemonBoot) {
+    rr3_log(&format!("监听 {}", cfg.socket.display()));
+    for line in &boot.notices {
+        rr3_log(line);
+    }
     let profile = cfg
         .profile
         .as_ref()
@@ -258,36 +274,37 @@ pub(super) fn rr3_boot_announce(cfg: &RrdConfig, boot: &Rr3DaemonBoot) {
     }
 }
 
-/// 缺角色点名（校验②：该格缺能力，修装配单 [pins] 后重启解除）。
-fn rr3_note_roles(boot: &crate::profile::Rr3ProfileBoot) {
-    for (slot, role) in &boot.role_missing {
-        rr3_log(&format!(
-            "缺角色 {slot}：角色 {role} 无 [pins] 绑定（校验②——该格缺能力，修装配单 [pins] 后重启解除）"
-        ));
-    }
+/// 装配链点名行：缺格 / 缺角色 / 装配缺项 / 轴档案注记——四类分开，不混写。
+/// 只产出不播报：播报点统一在 [`rr3_boot_announce`]（落盘通道就绪之后）。
+fn rr3_boot_notices(boot: &crate::profile::Rr3ProfileBoot) -> Vec<String> {
+    let mut out = Vec::new();
+    rr3_notice_missing(&mut out, boot);
+    rr3_notice_roles(&mut out, boot);
+    rr3_notice_broken(&mut out, boot);
+    out.extend(boot.axis_notes.iter().cloned());
+    out
 }
 
-/// 装配链点名：缺格 / 缺角色 / 装配缺项 / 轴档案注记——四类分开，不混写
-fn rr3_boot_notes(boot: &crate::profile::Rr3ProfileBoot) {
-    rr3_note_missing(boot);
-    rr3_note_roles(boot);
-    rr3_note_broken(boot);
-    for note in &boot.axis_notes {
-        rr3_log(note);
-    }
-}
-
-fn rr3_note_missing(boot: &crate::profile::Rr3ProfileBoot) {
+fn rr3_notice_missing(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoot) {
     for (module, slot) in &boot.missing {
-        rr3_log(&format!(
+        out.push(format!(
             "拒绝启动 {module}：缺格 {slot}（装配单 bindings 无此格或探测不到，fail-closed 绝不带病起）"
         ));
     }
 }
 
-fn rr3_note_broken(boot: &crate::profile::Rr3ProfileBoot) {
+/// 缺角色点名（校验②：该格缺能力，修装配单 [pins] 后重启解除）。
+fn rr3_notice_roles(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoot) {
+    for (slot, role) in &boot.role_missing {
+        out.push(format!(
+            "缺角色 {slot}：角色 {role} 无 [pins] 绑定（校验②——该格缺能力，修装配单 [pins] 后重启解除）"
+        ));
+    }
+}
+
+fn rr3_notice_broken(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoot) {
     for (module, msg) in &boot.assemble_broken {
-        rr3_log(&format!(
+        out.push(format!(
             "装配缺项 {module}：{msg}（该模块在册即 Degraded，不致命——修数据后重启 rrd 解除）"
         ));
     }
@@ -297,8 +314,9 @@ fn rr3_note_broken(boot: &crate::profile::Rr3ProfileBoot) {
 /// 同目录同派生单点。常持句柄：每行一次写、累计超 2MiB 单代轮转（`log/sink.rs`）；
 /// 启动回填把崩溃前的文件尾置回环头，`rr3.ctl.logs` 重启后仍取得到崩溃前的最后若干行。
 /// 打不开 = 点名退纯内存，观测通道故障降级、不放大成可用性故障（supervisor stderr
-/// 回退 inherit 同一条纪律）。调用位置钉死在装配链 **之后**：--profile 路径此刻环容量
-/// 已定格（回填行数按真容量收）；--manifest 调试路径按 512 兜底收。
+/// 回退 inherit 同一条纪律）。调用位置钉死在独占 bind **之后**（批609：共享取证面
+/// 只由取得端点所有权的实例写）与 [`rr3_boot_announce`] **之前**：--profile 路径此刻
+/// 环容量已定格（回填行数按真容量收）；--manifest 调试路径按 512 兜底收。
 pub(super) fn rr3_daemon_logs(cfg: &RrdConfig) {
     if let Err(e) = crate::rr3_log_sink_set(&cfg.socket) {
         rr3_log(&format!(
@@ -308,12 +326,13 @@ pub(super) fn rr3_daemon_logs(cfg: &RrdConfig) {
     crate::rr3_log_backfill();
 }
 
-/// 独占绑定 + 访问控制放行（chmod 0o660/chgrp 属主组，尽力而为不拒启）
+/// 独占绑定 + 访问控制放行（chmod 0o660/chgrp 属主组，尽力而为不拒启）。
+/// 成功不在这里播报：监听行归 [`rr3_boot_announce`]，落盘通道开启后再打（批609）——
+/// 次序即"取所有权 → 开共享取证面 → 播报"，被拒的第二实例一行都不进活实例日志。
 pub(super) fn rr3_daemon_bind(cfg: &RrdConfig) -> Result<Rr3UdsListener, String> {
     let listener = Rr3UdsListener::rr3_bind_exclusive(&cfg.socket)
         .map_err(|e| format!("绑定 {} 失败: {e}", cfg.socket.display()))?;
     super::ctl::rr3_socket_acl_grant(&cfg.socket);
-    rr3_log(&format!("监听 {}", cfg.socket.display()));
     Ok(listener)
 }
 

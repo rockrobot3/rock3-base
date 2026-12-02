@@ -16,6 +16,8 @@
 //!   `<socket>.log/rrd.log`；SIGKILL 掉 rrd 后同 socket 重启第二世，启动回填文件尾
 //!   进环 → `rr3.ctl.logs` 取得到**第一世独有**的收尸行（独有性是判据核心：spawn/
 //!   装配单行两世同文，判不了"行来自崩溃前的文件"）。
+//! - P6 独占 bind 与共享取证面归属（批609）：活实例在听时第二实例在 bind 处被拒，
+//!   且一行都不写进活实例的 `rrd.log`——落盘通道必须在取得端点所有权之后才开。
 //!
 //! 三条口径（与 `e2e_spawn_restart.rs` 同源，不重复论证）：
 //! 1. **tick 必传小值**（`E2E_TICK_MS`）：supervisor 的扫尸节拍复用 `--watchdog-tick-ms`，
@@ -32,7 +34,7 @@ mod full;
 #[path = "e2e_profile/sink.rs"]
 mod sink;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -191,7 +193,7 @@ fn miss_slot_name_boot() {
         &[("RR3_PROBE", "sim")],
     );
 
-    // 缺格点名在 bind 之前（装配链先于监听行），到达序与 spawn 行无关——内容判据。
+    // 缺格点名在监听行之后（取得端点所有权后统一播报），到达序与 spawn 行无关——内容判据。
     rrd.rr3_wait_log("拒绝启动 rr3-pb：缺格 power.charger");
 
     // 其余两件照常走完整 boot（entry 回显的断言 P1 已钉，这里只认"起过的是谁"）。
@@ -288,4 +290,67 @@ fn log_cap_ctl_logs() {
         !joined.iter().any(|l| l.contains("装配单已加载")),
         "最早的装配单行必须已被环形淘汰（满则丢最旧）: {joined:?}"
     );
+}
+
+/// P6 — 独占 bind 与共享取证面归属（批609）：活实例在听时，第二实例必须在 bind 处
+/// 被拒，且**一行都不写进活实例的 `<socket>.log/rrd.log`**。旧序在 bind 之前就开
+/// 落盘通道：第二实例的启动播报会混进活实例日志（文件超 2MiB 时还会被它轮转掉，
+/// 活实例的崩溃取证面就此断代）。三层判据：非 0 退出且文案点名；活实例照常应答；
+/// 共享日志里"启动摘要"恰一行（第一实例的）。
+#[test]
+fn bind_exclusive_log_owner() {
+    let root = Root::new("excl");
+    for name in ["rr3-pa", "rr3-pb", "rr3-pc"] {
+        root.write_module(name);
+    }
+    let profile = root.write_profile(GOOD);
+    let mut rrd =
+        RrdTest::rr3_start_profile_env("prof-excl", &profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
+    // `rr3_log` 的落盘臂先于 stdout：这一行可见时，第一实例的摘要已在文件里。
+    rrd.rr3_wait_log("启动摘要");
+
+    let out = Command::new(env!("CARGO_BIN_EXE_rrd"))
+        .arg("--socket")
+        .arg(&rrd.socket)
+        .arg("--profile")
+        .arg(&profile)
+        .args(["--watchdog-tick-ms", &E2E_TICK_MS.to_string()])
+        .env("RR3_PROBE", "sim")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("起第二实例");
+    assert!(
+        !out.status.success(),
+        "第二实例必须非 0 退出；stdout:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("禁止双实例启动"),
+        "拒启文案必须点名双实例: {stderr}"
+    );
+    let second_out = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !second_out.contains("启动摘要"),
+        "第二实例不得播报摘要（播报在取得端点所有权之后）: {second_out}"
+    );
+    assert!(rrd.socket.exists(), "拒绝不得动活实例的端点文件");
+    // 一问一答能完成 = 端点与执行面都在活实例手里（被接管时无人应答，读超时 panic）。
+    let _ = rr3_status(&rrd);
+
+    let log = rrd_log_text(&rrd.socket);
+    assert_eq!(
+        log.matches("启动摘要").count(),
+        1,
+        "第二实例不得把自己的启动播报写进活实例日志:\n{log}"
+    );
+}
+
+/// `<socket>.log/rrd.log`：与 sink 的派生单点同形（socket 路径后接 `.log` 目录）。
+fn rrd_log_text(socket: &Path) -> String {
+    let mut dir = socket.to_path_buf().into_os_string();
+    dir.push(".log");
+    let p = PathBuf::from(dir).join("rrd.log");
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("读 {} 失败: {e}", p.display()))
 }

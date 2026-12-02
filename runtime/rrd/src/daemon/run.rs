@@ -116,19 +116,23 @@ fn rr3_daemon_sup(cfg: &RrdConfig, shared: &Arc<Mutex<RrdRegistry>>, t0: Instant
 ///    "先起 watchdog、再起 boot 队列"）；
 /// 3. 投 boot 队列 —— 放在 accept 循环之前，否则第一条消息永远没人取。
 ///
-/// 装配链（boot 产物、启动摘要、日志落盘、计数持久化）按依赖序在此串起；
+/// 装配链（boot 产物、独占 bind、日志落盘、启动播报、计数持久化）按依赖序在此串起；
 /// 各段的内部次序见 [`super::boot`]。
 pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String> {
     rr3_panic_log();
     let t0 = Instant::now();
+    // 装配（只产出事实，不播报）→ 独占 bind（取所有权）→ 开落盘通道 → 统一播报。
+    // 这个次序是批609 的修复点：共享取证面（`<socket>.log/rrd.log`）只由取得端点
+    // 所有权的实例写——第二实例在 bind 处被拒，一行都不进活实例的日志、也不触发
+    // 它的轮转预算。
     let boot = rr3_daemon_boot(cfg)?;
-    rr3_daemon_logs(cfg);
-    rr3_boot_announce(cfg, &boot);
     // bind/cleanup/accept 走 trait 工厂（ADR-0008）：端点与监听语义上提到 rr-ipc，
     // Conn 类型仍是 UnixStream——conn.rs 的读写循环与 socket 专有门（读超时/shutdown）不动。
     // bind 独占探测（0.0.8d 审计 B-9）：存活实例占用 = 拒绝启动（裂脑禁绝）；
     // 残留死文件 = 探测 connect 失败后清掉再绑，探测与清理合并进 rr3_bind_exclusive。
     let listener = rr3_daemon_bind(cfg)?;
+    rr3_daemon_logs(cfg);
+    rr3_boot_announce(cfg, &boot);
 
     let shared = Arc::new(Mutex::new(RrdRegistry::new(cfg.restart_base_ms)));
     // 冷启动基准定格（ctl.health 的 boot_ms 列）：在册表的时刻轴本就是
