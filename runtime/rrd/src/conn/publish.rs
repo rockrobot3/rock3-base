@@ -6,6 +6,14 @@
 //! "拒的话怎么回、过的话怎么转"；三种归属拒法计数并回错误帧但不断连，体的形状
 //! 错误回帧不断连且不计数（与 spec §6 的计数条款同口径）。
 //!
+//! 归属门之后还有一道**身份门**（`rr3_pub_forward` 内）：归属判的是"名字能不能发
+//! 这个主题"，身份判的是"这条连接还是不是这个名字的在世实例"
+//! （`rr3_reg_pub_owns`：task 未被换代、相位非 Failed）。心跳早已按 task 判活，
+//! 发布面此前只认名字——被判死或已被新实例顶替的旧连接仍能把 Event 挂在自己那个
+//! 已不在 `by_task` 里的 task 上进总线。身份门不通过时整帧丢弃（低电兜底也不
+//! 参与）+ 节流留痕，不回帧：对端已不是这条名字的在世实例，回帧既无处可去，
+//! 也可能把它的 reader 卡在写超时上。
+//!
 //! 低电兜底（0.0.2 方案 D6/Q4）挂在同一个转发点上：每一帧 Event 都从这里过，
 //! 谁发、值多少都已知，省掉第二条订阅链。
 
@@ -29,6 +37,8 @@ const RR3_BATTERY_OK_TOPIC: &str = "rr3-power/battery/ok";
 /// 它**不计数**——`rr3_reg_note_denied` 只在上面那三种归属拒法上调用，口径与 spec §6 的计数条款
 /// （只绑"被拒的越权发布"）一致；把形状错也算进 denied 会让这个数变成"客户端错误总数"。
 ///
+/// 归属放行不等于放行到底：转发处还有身份门（`rr3_reg_pub_owns`），见本文件头注。
+///
 /// `sender_name` 取 `me.name`——它是**这条连接注册时**由 rrd 收下并分配的在册身份
 /// （`Rr3Peer` 随握手成功才存在），不是从帧体或注册报文里现读的字。`registry.rs` 那句
 /// "唯一防线建在调用侧"的前提到这里是成立的：帧上的 `src_task` 已在上面被强制等于
@@ -51,14 +61,26 @@ pub(super) fn rr3_publish(
     if let Some(flow) = rr3_pub_gate(out, ctx, me, body, topic) {
         return Ok(flow);
     }
-    rr3_pub_fan(ctx, me, body, topic, &parsed);
-    Ok(Rr3Flow::Keep)
+    Ok(rr3_pub_fan(ctx, me, body, topic, &parsed))
 }
 
 /// 放行后的两条消费面：广播转发 + 低电兜底面。
-fn rr3_pub_fan(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str, parsed: &Value) {
-    rr3_pub_forward(ctx, me, body, topic);
-    rr3_pub_batt(ctx, topic, parsed);
+///
+/// 转发是**条件动作**：归属门只回答"这个名字能不能发这个主题"，不回答"这条连接
+/// 还是不是这个名字的在世实例"。后者由转发内的 `rr3_reg_pub_owns` 回答（与心跳
+/// 按 task 判活同一口径）；不在世就整帧丢弃，低电兜底也不参与——否则被判死/已被
+/// 换代连接的读数仍能置旗或清旗，安全兜底就交给了无主数据。
+fn rr3_pub_fan(
+    ctx: &Rr3ConnCtx,
+    me: &Rr3Peer,
+    body: &[u8],
+    topic: &str,
+    parsed: &Value,
+) -> Rr3Flow {
+    if rr3_pub_forward(ctx, me, body, topic) {
+        rr3_pub_batt(ctx, topic, parsed);
+    }
+    Rr3Flow::Keep
 }
 
 /// Event 体的 JSON 形状门（非 JSON 回 Invalid 帧并保持连接）。
@@ -139,7 +161,10 @@ fn rr3_pub_gate(
 /// 而不是 rrd，套不进那个 src 恒为 RR3_TASK_RRD 的写法。
 /// `payload_len` 必须从**编出来的字节串**取，不能从 `body` 取——少了那 2 字节前缀
 /// 就是 Task 1 帧层的 `LengthMismatch`，收侧当场把这条链打死。
-fn rr3_pub_forward(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str) {
+///
+/// 返回 false = 这条连接已不是该名字的在世实例（换代或已判死），本帧未入总线。
+/// 判定与扇出在**同一把锁内**：查活与投递之间没有"刚查完就换代"的窗口。
+fn rr3_pub_forward(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str) -> bool {
     let payload = rr3_body_encode(Rr3PayloadType::Event, body);
     let frame = Rr3Frame {
         header: Rr3Header {
@@ -159,17 +184,26 @@ fn rr3_pub_forward(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str) {
     // 帧**按值交出**：扇出把它包成一份共享体（`Rr3FanFrame`），每连接只加引用计数，
     // 不再在 registry 锁内为每个收件人深拷 payload（音频片 11KB × 连接数）。
     // 留痕只在接收连接数变化（含首次）时落——音频 PCM 每帧一条会把日志环冲垮。
-    let (n, changed) = crate::registry::rr3_reg_with(&ctx.shared, |g| {
+    // 身份门在前：它判的是"这条连接还配不配代表这个名字"，与归属门（静态判据）分工不同。
+    let sent = crate::registry::rr3_reg_with(&ctx.shared, |g| {
+        if !g.rr3_reg_pub_owns(&me.name, me.task) {
+            g.rr3_reg_note_stale(&me.name, me.task);
+            return None;
+        }
         let n = g.rr3_reg_fanout(frame, me.task);
         // 影子统计（广播面 ADR 前哨）：只按 manifest subscribes 记账"本应过滤"的
         // 目标数，不改上面的全量投递——计数面 = rr3.ctl.counters 的 fanout_shadow*
         g.rr3_reg_shadow(topic, me.task);
         let changed = g.rr3_reg_fan_changed(topic, n);
-        (n, changed)
+        Some((n, changed))
     });
+    let Some((n, changed)) = sent else {
+        return false;
+    };
     if changed {
         rr3_log(&format!("转发 {topic} 到 {n} 个连接"));
     }
+    true
 }
 
 /// 低电兜底（0.0.2 方案 D6/Q4 裁定，architecture §7.3 横切路径）：rrd 是总线本体，
@@ -252,3 +286,6 @@ fn rr3_pub_edge(ctx: &Rr3ConnCtx, topic: &str) -> Option<(&'static str, bool)> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;

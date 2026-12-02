@@ -100,6 +100,26 @@ impl RrdRegistry {
         self.denied_publish
     }
 
+    /// 身份面拒收（发布资格，批614）：连接已换代或已被判死时，Event 不入总线、
+    /// 低电兜底也不参与。只节流留痕，**不回帧**——对端已不是这条名字的在世实例，
+    /// 回错误帧既无处可去，也可能把它的 reader 卡在写超时上。
+    /// 与 `rr3_reg_note_deny` 共用节流表 `deny_logged`（键带 `task:` 前缀），且
+    /// **不碰** `denied_publish`：那个数的口径只绑"被拒的越权发布"，身份面拒收
+    /// 不是越权。
+    pub fn rr3_reg_note_stale(&mut self, name: &str, src_task: u64) {
+        let key = format!("{name}\u{1}task:{src_task}");
+        let n = {
+            let slot = self.deny_logged.entry(key).or_insert(0);
+            *slot = slot.saturating_add(1);
+            *slot
+        };
+        if n % 64 == 1 {
+            self.pending_logs.push(format!(
+                "发布拒收 {name}(task={src_task})：本连接已换代或已被判死，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 64 次再报）"
+            ));
+        }
+    }
+
     /// 置全局低电旗。返回是否为**首次**置位（上升沿）——conn 用它保证同一次低电段
     /// 只广播一次 `rr3-runtime/system/power`（重复 battery/low 不重复点名）。
     pub fn rr3_reg_lp_raise(&mut self) -> bool {

@@ -25,6 +25,24 @@ impl RrdRegistry {
         self.modules.get(name).map(|e| e.facts.clone())
     }
 
+    /// 发布资格（身份面）：这条连接是否仍是 `name` 的**在世实例**。
+    ///
+    /// 归属四道门判的是"名字能不能发这个主题"（`rr3_reg_pub_check`，关联函数，
+    /// 看不见在册表）；本函数判的是另一件事："这条连接还配不配代表这个名字"。
+    /// 心跳早已是这个口径（`rr3_reg_beat` 按 `by_task` 查 task，被换代/判死的
+    /// 一律 `Rejected`），发布面原先只认名字，于是两种旧连接仍能上行 Event：
+    /// ① watchdog 判死后条目还在、`src_task` 没变；② 同身份重注册把旧条目整体
+    /// 替换（`rr3_reg_add`），旧连接的 task 已从 `by_task` 摘掉。它们发出去的帧
+    /// 会以**已不在册的 task** 署名进总线，还能与新实例同主题并存——两个来源、
+    /// 一个名字，消费侧无从分辨。判据取"task 相等 + 相位非 Failed"：Degraded 仍
+    /// 在世（只是依赖断供），不挡。
+    pub fn rr3_reg_pub_owns(&self, name: &str, src_task: u64) -> bool {
+        self.modules
+            .get(name)
+            .map(|e| e.src_task == src_task && e.phase != Rr3Phase::Failed)
+            .unwrap_or(false)
+    }
+
     /// 投给除 `exclude_task` 外的所有**活**连接；返回成功入队数。接收者已 drop 不算错。
     /// **只做广播，不看 `frame.header.dst_task`**：该字段原样带上、本函数不读它，所以
     /// 它**不是**单播入口（`expired_fanout` 就把这条事实编码了：

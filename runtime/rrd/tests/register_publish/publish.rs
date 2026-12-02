@@ -268,6 +268,65 @@ fn rr3_pub_order_pair(name: &str) -> (RrdTest, RrdClient, RrdClient) {
     (rrd, a, b)
 }
 
+/// 身份面（批614）：被 watchdog 判死的连接**不得继续发布**——归属门只按名字判
+/// （判死的条目还在、名字还是它），心跳却早已按 task 拒发（`Rejected`）。发布面
+/// 过去没有这一道，旧连接的 Event 会以已不在 `by_task` 里的 task 进总线，还能
+/// 与新实例同主题并存。本用例钉住：整帧丢弃、旁观者收不到、日志点名且不回帧。
+///
+/// 时序：sima 的 watchdog 报 1000ms，注册后不喂狗 → 到期判死；连接静默上界是
+/// 2 × 1000ms，判死日志出来时离上界还有约 1s，足够在邮件窗口内发一帧 Event。
+#[test]
+fn pub_stale_conn_denied() {
+    let mut rrd = RrdTest::rr3_start_with_tick("pub-stale", 20);
+    let (mut a, mut b) = (rrd.rr3_connect(), rrd.rr3_connect());
+    // 旁观者用长窗口：本用例的 tick=20ms，短窗口会在判死前先把它自己扫掉
+    rr3_send(
+        &mut b,
+        &rr3_register_frame(
+            &rr3_manifest("rr3-simb", 1000, 60_000, "always"),
+            "rr3-simb",
+        ),
+    );
+    rr3_read_rpc(&mut b);
+    rr3_send(
+        &mut a,
+        &rr3_register_frame(&rr3_manifest("rr3-sima", 100, 1000, "always"), "rr3-sima"),
+    );
+    let task = rr3_read_rpc(&mut a)["result"]["src_task"]
+        .as_u64()
+        .expect("注册应答必须带分配的 src_task");
+
+    rrd.rr3_wait_log(&format!("watchdog 判死 rr3-sima task={task}"));
+    rr3_send(
+        &mut a,
+        &rr3_json_frame(
+            Rr3PayloadType::Event,
+            &json!({"topic": "rr3-sima/ping/state", "seq": 1}),
+            task,
+            RR3_TASK_RRD,
+        ),
+    );
+    let hit = rrd.rr3_wait_log("发布拒收");
+    assert!(
+        hit.contains(&format!("rr3-sima(task={task})")),
+        "拒收行必须点名连接身份（换代或判死一眼可见）: {hit}"
+    );
+    assert!(
+        hit.contains("已换代或已被判死"),
+        "拒收行必须说清判据（否则读日志的人只能猜）: {hit}"
+    );
+    // 旁观者侧：判死广播可以有，sima 的那帧 Event 一帧都不许到
+    let seen = rr3_collect_within(&mut b, Duration::from_millis(150));
+    assert!(
+        !seen
+            .iter()
+            .any(|f| rr3_json_of(f)["topic"] == "rr3-sima/ping/state"),
+        "判死连接的 Event 不得进总线；旁观者收到 {} 帧",
+        seen.len()
+    );
+    rrd.rr3_assert_no_log("转发 rr3-sima/ping/state", Duration::from_millis(150));
+}
+
 /// 同一条连接上现在同时有**应答 / 状态广播 / 发布转发**三类帧（Task 8 之后才成立），
 /// 所以"挑帧"必须按内容而不是按到达序。这条是 Task 7 顺序无关性的第二型反例（遗留 ⑤）：
 /// sima 连发两条不同 seq 的 Event，b 侧**先挑 seq=2 再挑 seq=1**（逆着到达序），

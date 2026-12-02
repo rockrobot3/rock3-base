@@ -188,6 +188,42 @@ fn denied_pub_not_fatal() {
     assert_eq!(r.rr3_reg_expire(100).len(), 0, "计数不改动到期基准");
 }
 
+/// 发布资格（身份面，批614）：发布权随"在册实例"走，不跟名字走。
+/// 与该表心跳同一口径（`rr3_reg_beat` 按 task 查 `by_task`，换代后的旧 task 一律
+/// `Rejected`）：判死后同 task 不再有发布权；换代后旧 task 与名字脱钩，新 task 才是。
+#[test]
+fn pub_owns_instance() {
+    let mut r = RrdRegistry::new(1000);
+    let t1 = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
+        .unwrap();
+    assert!(r.rr3_reg_pub_owns("rr3-sima", t1), "在世实例必须是发布者");
+    assert!(
+        !r.rr3_reg_pub_owns("rr3-sima", t1 + 1),
+        "别的 task 不代表这个名字"
+    );
+    assert!(
+        !r.rr3_reg_pub_owns("rr3-simb", t1),
+        "名字不在册：不是发布者"
+    );
+    // 判死：条目还在、`src_task` 还是它，但发布权随相位一起停
+    let _ = r.rr3_reg_death("rr3-sima", false, 600);
+    assert!(
+        !r.rr3_reg_pub_owns("rr3-sima", t1),
+        "判死后旧连接不得继续发布"
+    );
+    // 换代：Failed 条目可被同身份重注册，旧 task 与新实例脱钩
+    let t2 = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 700)
+        .unwrap();
+    assert_ne!(t1, t2, "换代必须分配新 task");
+    assert!(
+        !r.rr3_reg_pub_owns("rr3-sima", t1),
+        "换代后旧 task 不再有发布权"
+    );
+    assert!(r.rr3_reg_pub_owns("rr3-sima", t2), "新实例接替发布权");
+}
+
 /// never：死亡即 failed，不给重启计划
 #[test]
 fn never_never_restart() {
