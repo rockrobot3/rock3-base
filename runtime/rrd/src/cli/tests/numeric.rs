@@ -96,11 +96,11 @@ fn restart_ms_table() {
     );
 }
 
-/// tick 默认 200、可配、且 0 必被拒（忙循环不是"再快一点"）。
+/// tick 默认 200、可配、0 与超上界必被拒（忙循环/溢出都不是"再快一点"）。
 /// 三值同钉：`restart_base_ms` / `pre_register_timeout_ms` / `watchdog_tick_ms`
 /// 都从同一个 parse 出来，漂任何一个都会让集成测试的时间口径与生产不一致。
 #[test]
-fn watchdog_tick_zero() {
+fn watchdog_tick_bounds() {
     let ok = rr3_cli_parse_env(
         &a(&["--manifest", "/m/d.toml", "--socket", "/tmp/x.sock"]),
         &env_none,
@@ -116,9 +116,17 @@ fn watchdog_tick_zero() {
     )
     .unwrap();
     assert_eq!(ok.watchdog_tick_ms, 20);
+    let ok = rr3_cli_parse_env(
+        &a(&["--manifest", "/m/d.toml", "--watchdog-tick-ms", "3600000"]),
+        &env_none,
+    )
+    .unwrap();
+    assert_eq!(ok.watchdog_tick_ms, 3_600_000, "上界本身合法");
     let err = rr3_cli_parse_env(&a(&["--watchdog-tick-ms", "0"]), &env_none).unwrap_err();
     assert!(
         err.contains("忙循环"),
         "拒 0 的文案必须说清为什么不是夹成 1: {err}"
     );
+    let err = rr3_cli_parse_env(&a(&["--watchdog-tick-ms", "3600001"]), &env_none).unwrap_err();
+    assert!(err.contains("上限"), "拒超上界的文案必须给出边界值: {err}");
 }

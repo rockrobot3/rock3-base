@@ -29,6 +29,7 @@ pub struct RrdConfig {
     /// **0 在 parse 处就拒，不 `.max(1)` 静默夹**：0 的语义是"每毫秒全表扫一遍"，
     /// 那是一条烧核的忙循环，不是"差一点点"。静默夹成 1 等于横幅与实况各说一套
     /// ——对照 `--restart-base-ms` 的上界处理：策略结论必须在启动时让运维听到。
+    /// 上界 `RR3_WD_TICK_MAX_MS` 同在 parse 处拒（极端值会让 `Instant + Duration` 溢出）。
     pub watchdog_tick_ms: u64,
     /// 注入给 boot 子进程的 `RR3_SIM_PEER_ROLE` 值（spec §5.4"由 rrd 注入"的那件环境）。
     /// **原样透传、rrd 不校验取值**（E-6）：role 的合法集是**夹具**的约定，不是守护进程的契约；
@@ -48,6 +49,11 @@ pub struct RrdConfig {
 const ASSEMBLY_SURFACE_REQUIRED: &str = "启动缺装配面：--profile（装机正门）与 --manifest（调试后门）至少给其一——两者都不给时装载门整体不跑（rrd 空起、十条校验零判定位），基-23 起不再合法";
 
 const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>]\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。";
+
+/// `--watchdog-tick-ms` 的上界（1h）：集成测试最慢的静默档就是 1h；更大的 tick
+/// 只会让判死迟到，且 `Instant + Duration` 在极端值上会溢出 panic。与 0 同一条
+/// 纪律——策略结论在 parse 处让运维听到，不 `.min()` 静默夹。
+const RR3_WD_TICK_MAX_MS: u64 = 3_600_000;
 
 /// `--profile` 与 `--manifest` 同给当场拒的共用文案（两处分支同一句，不许各说一套）。
 /// 拒绝发生在 parse 处：非 0 退出，没有任何"后给者赢"或"合并两份"的歧义路径（Q3 裁定细则）。
@@ -257,6 +263,11 @@ const RR3_NUM_OPTS: [(&str, Rr3NumSet); 3] = [
             return Err(
                 "--watchdog-tick-ms 需为正整数毫秒（0 是忙循环，不是\"更快一点\"）".to_string(),
             );
+        }
+        if n > RR3_WD_TICK_MAX_MS {
+            return Err(format!(
+                "--watchdog-tick-ms 上限 {RR3_WD_TICK_MAX_MS}ms（集成最慢 1h；更大只会让判死迟到，极端值还会让 Instant 加法溢出）"
+            ));
         }
         c.watchdog_tick_ms = n;
         Ok(())
