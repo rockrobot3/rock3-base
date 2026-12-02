@@ -4,7 +4,7 @@
 use super::*;
 use crate::bootconf_cmd::*;
 use rr_ota::bootenv;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// 打印的标签必须与 rr-ota 常量逐一对应（否则文档与代码就分家了）
 #[test]
