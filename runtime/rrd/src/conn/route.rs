@@ -66,10 +66,19 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, topic: &str, body: &[u8]) -> Res
             }
         }
     };
-    rr3_log(&format!(
-        "rr3.call {topic}: {}(task={}) → {name}(task={task})",
-        me.name, me.task
-    ));
+    // 投递结果如实点名：查表后到投递前被调方退场时，旧写法仍打"→ 被调方"，
+    // 读日志会把没发生过的转发当成发生过（批613）。
+    if sent {
+        rr3_log(&format!(
+            "rr3.call {topic}: {}(task={}) → {name}(task={task})",
+            me.name, me.task
+        ));
+    } else {
+        rr3_log(&format!(
+            "rr3.call {topic}: {}(task={}) ⇸ {name}(task={task}) 投递失败（查表后被调方退场）",
+            me.name, me.task
+        ));
+    }
     Ok(sent)
 }
 

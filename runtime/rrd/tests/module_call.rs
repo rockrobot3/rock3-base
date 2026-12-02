@@ -191,7 +191,7 @@ fn answer_roundtrip(
 /// 全链路 round trip：调用方 → rrd（转发）→ 被调方 → rrd（改道）→ 调用方
 #[test]
 fn call_resp_comes_back() {
-    let rrd = RrdTest::rr3_start("mcall-rt");
+    let mut rrd = RrdTest::rr3_start("mcall-rt");
     let mut callee = rrd.rr3_connect();
     let task_c = register(
         &mut callee,
@@ -200,6 +200,14 @@ fn call_resp_comes_back() {
     );
     let (mut caller, task_r) = register_caller(&rrd);
     let fwd = call_and_check_fwd(&mut caller, &mut callee, task_r, task_c);
+    // 转发成功的一行如实点名（批613）：两端 task 都在行里，读日志不必回溯注册行
+    let line = rrd.rr3_wait_log("rr3.call rr3-interact/tts/text:");
+    assert!(
+        line.contains(&format!(
+            "rr3-sense(task={task_r}) → rr3-interact(task={task_c})"
+        )),
+        "转发日志必须点名两端 task: {line}"
+    );
     answer_roundtrip(
         &mut caller,
         &mut callee,
