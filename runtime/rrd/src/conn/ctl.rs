@@ -86,14 +86,23 @@ pub(super) fn rr3_serve_ctl(
     // 分派表键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
     let result = rr3_ctl_call(ctx, &req);
     let payload = rr3_ctl_payload(req.id, &result);
-    rr3_write(
+    let sent = rr3_write(
         out,
         &rr3_out_frame(Rr3PayloadType::Response, reported_task, &payload),
     );
-    rr3_log(&format!(
-        "ctl 查询 {} 已应答（dst={reported_task}），一次性连接收尾",
-        req.method.as_str()
-    ));
+    // "已应答"只在写成功时成立（批618，与批613 转发日志同一纪律）：对端早退时
+    // 写失败，旧文案会让读日志的人以为客户端拿到过这份快照。
+    if sent {
+        rr3_log(&format!(
+            "ctl 查询 {} 已应答（dst={reported_task}），一次性连接收尾",
+            req.method.as_str()
+        ));
+    } else {
+        rr3_log(&format!(
+            "ctl 查询 {} 应答写失败（dst={reported_task}），一次性连接收尾",
+            req.method.as_str()
+        ));
+    }
     "ctl 查询完成，一次性控制连接按 ADR-0010 收尾".to_string()
 }
 
@@ -186,6 +195,12 @@ fn rr3_ctl_health(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
     }))
 }
 
+/// JSON-RPC 结果信封的最大字节数（id 取 `u64::MAX`、result 取 `{}` 的实测上界）。
+/// `ctl.logs` 的产侧上限检查必须把它一起扣掉（批618）：只量 `lines` 的值，会在
+/// 贴线时让信封把整帧顶过 1MiB——写侧回的是通用"超单帧上界"，读者看不到这里
+/// 给的缩小手段（`tail`/`prefix`）。本常量由 `result_env_fits` 用例对真实构造器钉住。
+const RR3_RPC_RESULT_MAX: usize = 64;
+
 /// ctl.logs 的应答臂：查询 + **单帧上限检查**。
 ///
 /// 读侧有 1MiB 载荷帽（`RR3_FRAMING_PLEN_CAP_DEFAULT`），写侧原先不检查——而环容量
@@ -195,13 +210,15 @@ fn rr3_ctl_health(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
 fn rr3_ctl_logs(params: &Value) -> Result<Value, (Rr3StatusCode, String)> {
     let (prefix, tail) = rr3_log_args(params)?;
     let v = json!({ "lines": rr3_log_query(&prefix, tail) });
-    let limit = rr_ipc::RR3_FRAMING_PLEN_CAP_DEFAULT - rr_ipc::RR3_BODY_TYPE_PREFIX_LEN;
+    let limit = rr_ipc::RR3_FRAMING_PLEN_CAP_DEFAULT
+        - rr_ipc::RR3_BODY_TYPE_PREFIX_LEN
+        - RR3_RPC_RESULT_MAX;
     let bytes = v.to_string().len();
     if bytes > limit {
         return Err((
             Rr3StatusCode::Invalid,
             format!(
-                "ctl.logs 应答 {bytes}B 超出单帧上限（{limit}B）：用 tail=<n> 或 prefix=<子串> 缩小范围"
+                "ctl.logs 应答 {bytes}B 超出单帧上限（{limit}B，已扣类型前缀与 JSON-RPC 信封）：用 tail=<n> 或 prefix=<子串> 缩小范围"
             ),
         ));
     }
@@ -316,5 +333,33 @@ mod tests {
             rr3_log_args(&json!({"tail": "x"})).is_err(),
             "tail 非数须拒"
         );
+    }
+
+    /// 信封预留不得低估真实构造（id 取最大、result 取空对象）：低估会让贴线应答
+    /// 绕过 ctl.logs 的缩小提示，落到写侧的通用超帽错误。
+    #[test]
+    fn result_env_fits() {
+        let env = rr3_rpc_build_result(u64::MAX, &json!({}));
+        assert!(
+            env.len() <= RR3_RPC_RESULT_MAX,
+            "信封 {}B 超过预留 {RR3_RPC_RESULT_MAX}B",
+            env.len()
+        );
+    }
+
+    /// 分派表与 ctl 白名单同集：表键全是 ctl、白名单每条都在表里、无重复键。
+    /// 只加白名单而忘了表时，运行期会落到 None 臂并回"只接受 rr3.ctl.*"——对真正的
+    /// ctl 方法全是假话；本用例让这种漂移在单测就红。
+    #[test]
+    fn ctl_table_covers() {
+        let arms = rr3_ctl_arms();
+        assert!(arms.iter().all(|(m, _)| m.is_ctl()), "表内出现非 ctl 方法");
+        for m in crate::rpc::RR3_CTL_METHODS {
+            assert!(arms.iter().any(|(k, _)| *k == m), "分派表缺 {m:?}");
+        }
+        let mut keys: Vec<&str> = arms.iter().map(|(m, _)| m.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), arms.len(), "分派表不得有重复键");
     }
 }
