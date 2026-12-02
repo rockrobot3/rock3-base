@@ -96,7 +96,28 @@ fn restart_ms_table() {
     );
 }
 
-/// tick 默认 200、可配、0 与超上界必被拒（忙循环/溢出都不是"再快一点"）。
+/// 注册前超时上界（批607）：超长值会让 conn 读超时失效、boot 核对线程长睡；
+/// 上界本身合法，超一毫秒即拒。
+#[test]
+fn pre_register_upper() {
+    let ok = rr3_cli_parse(&a(&[
+        "--manifest",
+        "/m/d.toml",
+        "--pre-register-timeout-ms",
+        "300000",
+    ]))
+    .expect("上界本身合法");
+    assert_eq!(ok.pre_register_timeout_ms, 300_000);
+    let e = rr3_cli_parse(&a(&[
+        "--manifest",
+        "/m/d.toml",
+        "--pre-register-timeout-ms",
+        "300001",
+    ]))
+    .expect_err("超上界必须拒");
+    assert!(e.contains("上限"), "报错须给出边界值: {e}");
+}
+
 /// 三值同钉：`restart_base_ms` / `pre_register_timeout_ms` / `watchdog_tick_ms`
 /// 都从同一个 parse 出来，漂任何一个都会让集成测试的时间口径与生产不一致。
 #[test]

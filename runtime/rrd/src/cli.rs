@@ -22,7 +22,8 @@ pub struct RrdConfig {
     /// 重启退避基数（表值 × base）。生产 1000ms；集成测试压到 20ms 才跑得完上限序列。
     /// 下界 1 与上界 `RR3_RESTART_BASE_MS_MAX` 都在 parse 处强制（见 `parse_restart_base`）。
     pub restart_base_ms: u64,
-    /// 连接接受后多久没完成注册判为启动失败（legacy 教训 76c0ad8：注册前不判活）
+    /// 连接接受后多久没完成注册判为启动失败（legacy 教训 76c0ad8：注册前不判活）。
+    /// 上界 `RR3_PRE_REG_MAX_MS` 在 parse 处拒（超长值让读超时失效、boot 核对长睡）。
     pub pre_register_timeout_ms: u64,
     /// 唯一 watchdog 线程的扫描间隔。生产默认 200ms：远小于任何真实
     /// `watchdog_timeout_ms`，所以 tick 误差不参与"判活/判死"的时机争议。
@@ -49,6 +50,11 @@ pub struct RrdConfig {
 const ASSEMBLY_SURFACE_REQUIRED: &str = "启动缺装配面：--profile（装机正门）与 --manifest（调试后门）至少给其一——两者都不给时装载门整体不跑（rrd 空起、十条校验零判定位），基-23 起不再合法";
 
 const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>]\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。";
+
+/// `--pre-register-timeout-ms` 的上界（5min）：超长值会让注册读超时形同虚设
+/// （连接可长期占用并发槽），boot 核对线程也会跟着长睡；5min 已远超任何真实
+/// 模块初始化。与 tick 同一条纪律——坏配置在启动时拒，不静默接受。
+const RR3_PRE_REG_MAX_MS: u64 = 300_000;
 
 /// `--watchdog-tick-ms` 的上界（1h）：集成测试最慢的静默档就是 1h；更大的 tick
 /// 只会让判死迟到，且 `Instant + Duration` 在极端值上会溢出 panic。与 0 同一条
@@ -254,7 +260,13 @@ const RR3_NUM_OPTS: [(&str, Rr3NumSet); 3] = [
         Ok(())
     }),
     ("--pre-register-timeout-ms", |c, raw| {
-        c.pre_register_timeout_ms = parse_ms("--pre-register-timeout-ms", raw)?;
+        let n = parse_ms("--pre-register-timeout-ms", raw)?;
+        if n > RR3_PRE_REG_MAX_MS {
+            return Err(format!(
+                "--pre-register-timeout-ms 上限 {RR3_PRE_REG_MAX_MS}ms（超长会让注册读超时失效、boot 核对长睡）"
+            ));
+        }
+        c.pre_register_timeout_ms = n;
         Ok(())
     }),
     ("--watchdog-tick-ms", |c, raw| {
