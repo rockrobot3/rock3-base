@@ -176,6 +176,24 @@ mod tests {
         );
     }
 
+    /// 等待拍取 min(节拍, 最近到期)：无计划按节拍；已过期立即执行；远期到期
+    /// 不超过节拍（节拍本身仍要跑）——退避不能把 supervisor 停摆。
+    #[test]
+    fn sweep_wait_bounds() {
+        let plan = Rr3RestartPlan {
+            name: "m".into(),
+            attempt: 1,
+            delay_ms: 0,
+            entry: "e".into(),
+        };
+        let sweep = Duration::from_millis(200);
+        assert_eq!(rr3_sweep_wait(&[], sweep), sweep, "无计划按节拍");
+        let past = vec![(Instant::now() - Duration::from_secs(1), plan.clone())];
+        assert_eq!(rr3_sweep_wait(&past, sweep), Duration::ZERO, "过期立即");
+        let far = vec![(Instant::now() + Duration::from_secs(3600), plan)];
+        assert_eq!(rr3_sweep_wait(&far, sweep), sweep, "远期不超过节拍");
+    }
+
     /// 低电拒绝只延后、不丢计划：身份/第几次/入口必须原样带过，延迟足够大
     /// （远大于扫尸节拍），避免低电段内紧循环重试。
     #[test]
