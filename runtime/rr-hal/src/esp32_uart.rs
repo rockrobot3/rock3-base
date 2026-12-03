@@ -165,7 +165,7 @@ impl Rr3BridgeConn {
         let Some(conn) = self.conn.as_mut() else {
             return Err(Rr3HalError::Busy); // rr3_ensure 后必在，防御性兜底
         };
-        match conn.rr3_send_buf(Rr3FrameBuf::from(req)) {
+        match Rr3FrameBuf::try_from(req).and_then(|b| conn.rr3_send_buf(b)) {
             Ok(()) => Ok(id),
             Err(e) => {
                 eprintln!("rr-hal-esp32: Request 写出失败: {e:?}");

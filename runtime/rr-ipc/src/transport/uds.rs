@@ -194,7 +194,9 @@ mod tests {
             payload: b"abc"[..].to_vec(),
         };
         f.header.payload_crc32 = rr3_crc32(&f.payload);
-        client.rr3_send_buf(Rr3FrameBuf::from(&f)).unwrap();
+        client
+            .rr3_send_buf(Rr3FrameBuf::try_from(&f).unwrap())
+            .unwrap();
         let back = server.join().unwrap();
         assert_eq!(back.header.payload_crc32, rr3_crc32(b"abc"));
         assert_eq!(back, f);

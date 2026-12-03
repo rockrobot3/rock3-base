@@ -30,14 +30,22 @@ pub struct Rr3FrameBuf {
 
 impl Rr3FrameBuf {
     /// 由头建缓冲：按 `header.payload_len` 一次性分配 `128 + payload_len` 字节并清零。
-    /// payload 尚未填写，缓冲未 seal。
-    pub fn rr3_new(header: Rr3Header) -> Self {
+    /// payload 尚未填写，缓冲未 seal。**调用方须先过 [`Self::rr3_try_new`] 的长度
+    /// 判据**——外部构造一律走受检入口，不按未校验的声明长度分配。
+    pub(crate) fn rr3_new(header: Rr3Header) -> Self {
         let len = RR3_IPC_HDR_SIZE + header.payload_len as usize;
         Self {
             hdr: header,
             bytes: vec![0u8; len],
             sealed: false,
         }
+    }
+
+    /// 受检构造（外部入口）：头声明先过写侧长度判据（协议上限 + 与实长对账），
+    /// 不合格返回错误而不是按声明长度分配或让拷贝 panic。
+    pub fn rr3_try_new(header: Rr3Header, actual: usize) -> Result<Self, Rr3FrameError> {
+        crate::protocol::wire::rr3_frame_len_ok(header.payload_len, actual)
+            .map(|()| Self::rr3_new(header))
     }
 
     /// 头字段（seal 时据此原地编头）
@@ -85,13 +93,17 @@ impl Rr3FrameBuf {
     }
 }
 
-impl From<&Rr3Frame> for Rr3FrameBuf {
-    /// 值视图 → 缓冲：单块分配，seal 后即可发送
-    fn from(f: &Rr3Frame) -> Self {
-        let mut buf = Self::rr3_new(f.header);
+impl TryFrom<&Rr3Frame> for Rr3FrameBuf {
+    type Error = Rr3FrameError;
+
+    /// 值视图 → 缓冲：先受检（上限 + 实长对账），再单块分配、填 payload、封签。
+    /// 头与实长不一致返回 [`Rr3FrameError::LengthMismatch`]（旧 `From` 会在
+    /// `copy_from_slice` 当场 panic）。
+    fn try_from(f: &Rr3Frame) -> Result<Self, Self::Error> {
+        let mut buf = Self::rr3_try_new(f.header, f.payload.len())?;
         buf.rr3_payload_mut().copy_from_slice(&f.payload);
         buf.rr3_seal();
-        buf
+        Ok(buf)
     }
 }
 
@@ -201,7 +213,7 @@ pub fn rr3_verify_crc(hdr: &Rr3Header, payload: &[u8]) -> Result<(), Rr3FrameErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::header::{rr3_crc32, OFF_CRC32};
+    use crate::protocol::header::{rr3_crc32, Rr3HdrError, MAX_PAYLOAD_LEN, OFF_CRC32};
     use std::io::Cursor;
 
     fn hdr(payload_len: u32) -> Rr3Header {
@@ -256,6 +268,35 @@ mod tests {
         assert!(buf.rr3_as_sealed_bytes().is_ok());
     }
 
+    /// 批647 受检构造：头/实长不一致返回 LengthMismatch（旧 `From` 在此
+    /// `copy_from_slice` panic）。
+    #[test]
+    fn buf_from_rej_mismatch() {
+        let f = Rr3Frame {
+            header: hdr(5),
+            payload: b"ab"[..].to_vec(),
+        };
+        assert_eq!(
+            Rr3FrameBuf::try_from(&f),
+            Err(Rr3FrameError::LengthMismatch {
+                declares: 5,
+                actual: 2
+            })
+        );
+    }
+
+    /// 批647 受检构造：超协议上限在**分配之前**拒（夹具用小实长，不真分配 64 MiB）。
+    #[test]
+    fn buf_new_rej_cap() {
+        let e = Rr3FrameBuf::rr3_try_new(hdr(MAX_PAYLOAD_LEN + 1), 3);
+        assert_eq!(
+            e.err(),
+            Some(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge {
+                len: MAX_PAYLOAD_LEN + 1
+            }))
+        );
+    }
+
     /// 值视图 ↔ 缓冲 双向往返不丢字段
     #[test]
     fn buf_frame_round_trip() {
@@ -264,7 +305,7 @@ mod tests {
             payload: b"hello"[..].to_vec(),
         };
         f.header.payload_crc32 = rr3_crc32(&f.payload);
-        let buf = Rr3FrameBuf::from(&f);
+        let buf = Rr3FrameBuf::try_from(&f).expect("夹具帧须自洽");
         assert!(buf.rr3_sealed());
         let back = Rr3Frame::try_from(buf).unwrap();
         assert_eq!(back.header.payload_crc32, rr3_crc32(b"hello"));

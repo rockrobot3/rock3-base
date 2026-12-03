@@ -46,7 +46,8 @@ fn rr3_drain_one(
     cmd_id: &mut u64,
 ) -> Result<(), String> {
     let frame = rr3_esp32_cmd_frame(*cmd_id, &cmd);
-    if let Err(e) = c.rr3_send_buf(Rr3FrameBuf::from(&frame)) {
+    let sent = Rr3FrameBuf::try_from(&frame).and_then(|b| c.rr3_send_buf(b));
+    if let Err(e) = sent {
         rx.rr3_cmd_push_front(cmd);
         return Err(format!("命令写出失败（回插队首，连接报废转重连）: {e:?}"));
     }

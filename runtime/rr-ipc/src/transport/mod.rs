@@ -189,7 +189,7 @@ mod tests {
             payload: b"hello"[..].to_vec(),
         };
         let mut conn = FakeStream::new(Vec::new());
-        conn.rr3_send_buf(Rr3FrameBuf::from(&f))
+        conn.rr3_send_buf(Rr3FrameBuf::try_from(&f).unwrap())
             .expect("发送应成功");
 
         // 线上字节 = 头 + payload 一整块（128B 定长头，与 golden 同一布局事实源）
@@ -239,7 +239,7 @@ mod tests {
         let mut conn = FakeStream::new(Vec::new());
         conn.fail_write_after = Some(10); // 128 + 8 = 136 字节只出 10 个
         let err = conn
-            .rr3_send_buf(Rr3FrameBuf::from(&f))
+            .rr3_send_buf(Rr3FrameBuf::try_from(&f).unwrap())
             .expect_err("短写必须报错");
         assert!(
             matches!(err, Rr3FrameError::Io(ref m) if m.contains("要 136 字节实出 10 字节")),

@@ -133,7 +133,8 @@ fn tx_idle_burst_idle() {
     // 模拟"开口后从未写过"：from_fd 出厂置 Some(now)，这里显式归 None。
     conn.last_tx = None;
     let back = frame(hdr(3), b"abc");
-    conn.rr3_send_buf(Rr3FrameBuf::from(&back)).unwrap();
+    conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
+        .unwrap();
     use std::io::Read as _;
     let mut pre = [0u8; 1];
     master.read_exact(&mut pre).unwrap();
@@ -145,7 +146,8 @@ fn tx_idle_burst_idle() {
     assert_eq!(echo, want, "前导之后正式帧必须逐字节完整");
 
     // 连续第二次发送：last_tx 刚更新，不得再插前导
-    conn.rr3_send_buf(Rr3FrameBuf::from(&back)).unwrap();
+    conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
+        .unwrap();
     let mut echo2 = vec![0u8; want.len()];
     master.read_exact(&mut echo2).unwrap();
     assert_eq!(echo2, want, "紧邻的第二次突发不得插前导");
@@ -169,7 +171,8 @@ fn uart_trip_frame() {
 
     // 反向：conn 发送（blanket impl → write_all + flush）→ master 读回
     let back = frame(hdr(3), b"abc");
-    conn.rr3_send_buf(Rr3FrameBuf::from(&back)).unwrap();
+    conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
+        .unwrap();
     let mut echo = vec![0u8; bytes_len(&back)];
     master.read_exact(&mut echo).unwrap();
     assert_eq!(echo, rr3_frame_to_bytes(&back).unwrap());
