@@ -144,7 +144,9 @@ impl Rr3UartConn {
 
     /// 超时读（机制面，0.0.5 批D④ d4 600s 实锤新增）：`poll(2)` 等就绪至
     /// `timeout_ms`，就绪即 `read(2)` 一次。`Ok(0)` = 超时**无数据**——"此刻
-    /// 无数据"语义，不是 EOF。缺省 [`Read::read`] 的 VMIN=1/VTIME=0 纯阻塞
+    /// 无数据"语义，不是 EOF；**挂断**（POLLHUP/POLLERR/POLLNVAL 下的零读）是
+    /// `Err(BrokenPipe)`，调用方按读失败重连（批620：与超时分开，否则零读计数
+    /// 循环会空转）。缺省 [`Read::read`] 的 VMIN=1/VTIME=0 纯阻塞
     /// 语义保持不变（桥/哨兵等其余用户的正当语义）；本方法只给"必须能醒来"
     /// 的收流端一个出口——d4 实锤：驱动层丢字节后帧层等幻影帧尾纯阻塞永不
     /// 返回（幻影帧头 magic 线上字节 "1ERA" 全落在 b64 字母表内，b64 载荷里
@@ -170,25 +172,42 @@ impl Rr3UartConn {
         if r == 0 {
             return Ok(0); // 超时：此刻无数据（非 EOF）
         }
-        loop {
-            // SAFETY：buf 活到调用返回，fd 属 self。就绪后读一次，部分读如实上交。
-            let n = unsafe {
-                c_read(
-                    self.fd,
-                    buf.as_mut_ptr() as *mut std::ffi::c_void,
-                    buf.len(),
-                )
-            };
-            if n < 0 {
-                let e = std::io::Error::last_os_error();
-                if e.kind() == std::io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(e);
-            }
-            return Ok(n as usize);
-        }
+        rr3_read_ready(self.fd, buf, pfd.revents)
     }
+}
+
+/// 就绪后读一次（EINTR 重试；部分读如实上交）。零读交给 [`rr3_zero_read`]
+/// 按 poll revents 分类——挂断（EOF 形状）与"无数据"必须分开。
+fn rr3_read_ready(fd: i32, buf: &mut [u8], revents: i16) -> std::io::Result<usize> {
+    loop {
+        // SAFETY：buf 活到调用返回，fd 是调用方已验证就绪的描述符。
+        let n = unsafe { c_read(fd, buf.as_mut_ptr() as *mut std::ffi::c_void, buf.len()) };
+        if n < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        if n == 0 {
+            return rr3_zero_read(revents);
+        }
+        return Ok(n as usize);
+    }
+}
+
+/// 零读分类（批620）：poll 已报挂断（HUP/ERR/NVAL）时 read 归零是 EOF，不是
+/// "此刻无数据"——返回 `BrokenPipe` 让调用方走"读失败 → 重连"；否则 `Ok(0)`
+/// 保持既有超时语义。旧实现把两者都当 `Ok(0)`，零读计数循环会以 poll 立即
+/// 返回的速度空转，只能靠静默阈值兜底。
+fn rr3_zero_read(revents: i16) -> std::io::Result<usize> {
+    if revents & (POLLHUP | POLLERR | POLLNVAL) == 0 {
+        return Ok(0);
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        "串口挂断（POLLHUP/POLLERR/POLLNVAL）：设备已走",
+    ))
 }
 
 impl Rr3UartConn {

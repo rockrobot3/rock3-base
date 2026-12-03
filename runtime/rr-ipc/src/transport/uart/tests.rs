@@ -258,6 +258,24 @@ fn uart_zero_then_data() {
     assert_eq!(got, bytes, "超时档读出的字节必须与原帧逐字节一致");
 }
 
+/// 挂断 ≠ 超时（批620）：master 关闭后 poll 立即报 HUP，旧实现把 read 的 0 当
+/// `Ok(0)`（"此刻无数据"），调用方零读计数循环会以 poll 返回速度空转，只能靠
+/// 静默阈值兜底重连；现在显式 BrokenPipe，走既有的"读失败 → 重连"路径。
+#[test]
+fn hangup_not_timeout() {
+    let (master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    drop(master);
+    let mut buf = [0u8; 8];
+    let e = conn
+        .rr3_read_timeout(&mut buf, 200)
+        .expect_err("挂断不得报 Ok(0)（空转形状）");
+    assert_eq!(
+        e.kind(),
+        std::io::ErrorKind::BrokenPipe,
+        "挂断必须走读失败路径: {e}"
+    );
+}
+
 /// 设备不存在 → open 报 IO 错（错误路径不 panic、不静默）。
 #[test]
 fn uart_rej_miss_device() {

@@ -54,6 +54,11 @@ mod imp {
     );
     /// SDK sys/signal.h：`#define POLLIN 0x0001`
     pub const POLLIN: i16 = 0x0001;
+    /// SDK sys/poll.h：`POLLERR 0x0008` / `POLLHUP 0x0010` / `POLLNVAL 0x0020`
+    /// （挂断判定用，批620：与超时"此刻无数据"分开）
+    pub const POLLERR: i16 = 0x0008;
+    pub const POLLHUP: i16 = 0x0010;
+    pub const POLLNVAL: i16 = 0x0020;
     /// macOS：`typedef unsigned int nfds_t;`（与 Linux u64 不同，经 c_poll 对表）
     pub type NfdsT = u32;
 
@@ -141,6 +146,11 @@ mod imp {
     );
     /// Linux uapi asm-generic/fcntl.h：`#define POLLIN 0x001`
     pub const POLLIN: i16 = 0x001;
+    /// Linux uapi asm-generic/poll.h：`POLLERR 0x008` / `POLLHUP 0x010` /
+    /// `POLLNVAL 0x020`（挂断判定用，批620：与超时"此刻无数据"分开）
+    pub const POLLERR: i16 = 0x008;
+    pub const POLLHUP: i16 = 0x010;
+    pub const POLLNVAL: i16 = 0x020;
     /// Linux：`typedef unsigned long int nfds_t;`（与 macOS u32 不同，经 c_poll 对表）
     pub type NfdsT = u64;
 
@@ -182,5 +192,6 @@ mod imp {
 
 pub(crate) use imp::{
     NfdsT, PollFd, SpeedT, Termios, B115200, B1500000, B2000000, B921600, B9600, CLOCAL, CREAD,
-    F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR, POLLIN, TCIFLUSH, VMIN, VTIME,
+    F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR, POLLERR, POLLHUP, POLLIN, POLLNVAL,
+    TCIFLUSH, VMIN, VTIME,
 };
