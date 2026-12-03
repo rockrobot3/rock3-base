@@ -14,7 +14,9 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::protocol::header::{rr3_header_encode, Rr3HdrError, Rr3Header, RR3_IPC_HDR_SIZE};
+use crate::protocol::header::{
+    rr3_header_encode, Rr3HdrError, Rr3Header, MAX_PAYLOAD_LEN, RR3_IPC_HDR_SIZE,
+};
 
 /// 一帧 = 头 + payload
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +55,11 @@ impl From<Rr3HdrError> for Rr3FrameError {
 
 /// 头 + payload 拼一整块：单次 write 提交，读侧不可能看到两半。
 /// 纯函数：输入输出都是内存里的字节，不碰 io、不读时钟。
+///
+/// 顺序：先把头声明过协议上限（与读侧 [`MAX_PAYLOAD_LEN`] 对称——超限帧对端必拒，
+/// 写侧不许先写上线），再与实长对账；两层各自独立，不互相代偿。
 pub fn rr3_frame_to_bytes(f: &Rr3Frame) -> Result<Vec<u8>, Rr3FrameError> {
+    rr3_frame_len_cap(f.header.payload_len)?;
     if f.header.payload_len as usize != f.payload.len() {
         return Err(Rr3FrameError::LengthMismatch {
             declares: f.header.payload_len,
@@ -65,6 +71,14 @@ pub fn rr3_frame_to_bytes(f: &Rr3Frame) -> Result<Vec<u8>, Rr3FrameError> {
     out.extend_from_slice(&rr3_header_encode(&f.header, &f.payload));
     out.extend_from_slice(&f.payload);
     Ok(out)
+}
+
+/// 发送侧协议上限（与接收侧同一条 64 MiB 判据）：超限在源头拒。
+fn rr3_frame_len_cap(len: u32) -> Result<(), Rr3FrameError> {
+    if len > MAX_PAYLOAD_LEN {
+        return Err(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge { len }));
+    }
+    Ok(())
 }
 
 /// golden 纯头断言（wire / transport::frame 两处 golden 对账用例共用），带回解析出的
@@ -162,6 +176,21 @@ mod tests {
                 declares: 9,
                 actual: 3
             })
+        );
+    }
+
+    /// 批645 写侧协议上限与读侧对称：头声明超 64 MiB 即源头拒（对端读侧必拒，
+    /// 写侧不许先拼出巨型帧）；上限判定先于实长对账，夹具无须真分配 64 MiB。
+    #[test]
+    fn frame_rej_oversize() {
+        let len = MAX_PAYLOAD_LEN + 1;
+        let f = Rr3Frame {
+            header: hdr(len),
+            payload: vec![0u8; 3],
+        };
+        assert_eq!(
+            rr3_frame_to_bytes(&f),
+            Err(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge { len }))
         );
     }
 
