@@ -363,6 +363,22 @@ fn hangup_not_timeout() {
     );
 }
 
+/// 零读分类（批665）：poll 就绪后的 read 归零只可能是 EOF——revents 仅含
+/// POLLIN 的零读不得再按 `Ok(0)`"此刻无数据"上交（桥/音频的零读拍会以 poll
+/// 立即返回的速度空转）；三种 revents 形状必须同判 `BrokenPipe`。
+#[test]
+fn zero_read_is_eof() {
+    use crate::transport::uart::{rr3_zero_read, POLLERR, POLLHUP, POLLNVAL};
+    for revents in [0i16, POLLIN, POLLHUP | POLLERR | POLLNVAL] {
+        let e = rr3_zero_read(revents).expect_err("零读不得报 Ok(0)（空转形状）");
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::BrokenPipe,
+            "revents={revents:#06x} 必须走读失败路径: {e}"
+        );
+    }
+}
+
 /// 设备不存在 → open 报 IO 错（错误路径不 panic、不静默）。
 #[test]
 fn uart_rej_miss_device() {
