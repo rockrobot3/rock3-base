@@ -54,3 +54,56 @@ fn reply_marks_dead() {
     rr3_reply_ok(&out, &me, 1, &serde_json::json!({"src_task": 2}));
     assert!(me.rr3_write_dead(), "应答写失败必须置位写死标志");
 }
+
+/// 心跳计数归并**不跟着判活走**（`beat.rs` 文件头）：不在册/已失效 task 的心跳
+/// 照样合并运维计数，再回 `TimedOut`。回归若把归并挪进"接受分支"，濒死实例的
+/// 最后一笔计数会静默丢失——线上难构造（要一条已过期却还在发心跳的连接），
+/// 这条判据只在单测面。
+#[test]
+fn rejected_beat_merges() {
+    let (mut peer, writer) = UnixStream::pair().expect("pair");
+    let out = Arc::new(Mutex::new(writer));
+    let ctx = rr3_test_ctx();
+    let me = Rr3Peer {
+        task: 99,
+        name: "rr3-sima".into(),
+        write_dead: Arc::new(AtomicBool::new(false)),
+    };
+    let params = json!({"counters": {"drops": 3}});
+    let flow = super::beat::rr3_beat_handle(&out, &ctx, &me, 7, &params).expect("应答应写成功");
+    assert!(matches!(flow, Rr3Flow::Keep), "Rejected 不断连");
+    assert_eq!(
+        rr3_lock(&ctx.shared)
+            .rr3_reg_counters()
+            .get("rr3-sima/drops"),
+        Some(&3),
+        "Rejected 心跳也照归并（计数是运维账，不跟判活走）"
+    );
+    let f = rr_ipc::rr3_frame_read_cap(&mut peer, rr_ipc::RR3_FRAMING_PLEN_CAP_DEFAULT)
+        .expect("读到错误应答");
+    let (ty, body) = rr3_body_split(&f.payload).expect("前缀合法");
+    assert_eq!(ty, Rr3PayloadType::Response);
+    let v: Value = serde_json::from_slice(&body).expect("应答是 JSON");
+    assert_eq!(
+        v["error"]["code"],
+        Rr3StatusCode::TimedOut as i32,
+        "不在册的 task 必须回 TimedOut: {v}"
+    );
+}
+
+/// `rr3_beat_handle` 的最小现场：本用例只碰计数与应答，不注册、不设看门狗；
+/// supervisor 通道只占位（这条路径不发重启计划）。
+fn rr3_test_ctx() -> Rr3ConnCtx {
+    let (tx, _rx) = mpsc::channel();
+    Rr3ConnCtx {
+        shared: Arc::new(Mutex::new(RrdRegistry::new(20))),
+        topics: Arc::new(Rr3TopicSet::default()),
+        t0: Instant::now(),
+        pre_register_timeout_ms: 1000,
+        sup: Rr3Supervisor::rr3_new(tx),
+        ctr_store: None,
+        counters_gate: Arc::new(Mutex::new(crate::counters::Rr3CountersGate::rr3_new(
+            1000, 8,
+        ))),
+    }
+}
