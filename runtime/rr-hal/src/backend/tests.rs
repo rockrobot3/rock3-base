@@ -231,6 +231,15 @@ fn backend_key_naming() {
             "非 macOS 平台显式 mac 落占位（使用时 Unsupported）"
         );
     }
+    // 批643：取值先 trim——环境模板的尾随空白/换行不是另一个后端名；全空白
+    // 仍是显式坏值（点名，不静默落平台缺省）
+    assert_eq!(
+        rr3_backend_parse("K", " sim\n").unwrap(),
+        RR3_BACKEND_SIM,
+        "尾随空白/换行按 trim 后裁决"
+    );
+    let e = rr3_backend_parse("K", "   ").unwrap_err();
+    assert!(e.contains("取值不认"), "全空白必须点名: {e}");
     let e = rr3_backend_parse(RR3_HAL_AUDIO_BACKEND_ENV, "bogus").unwrap_err();
     assert!(e.contains(RR3_HAL_AUDIO_BACKEND_ENV), "错误点名所查键: {e}");
     assert!(e.contains("bogus"), "错误含入参: {e}");

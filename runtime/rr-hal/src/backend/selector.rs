@@ -30,7 +30,12 @@ pub fn rr3_backend_resolve() -> Result<&'static str, String> {
 /// 后端名白名单裁决（纯函数，单测可钉；`key` 只用于错误点名）。全局键与
 /// 音频能力面覆盖键（[`RR3_HAL_AUDIO_BACKEND_ENV`]）共用同一条白名单与
 /// 平台门语义——两键不各写一套，防静默分叉。
+///
+/// 取值先 trim：环境模板/命令行导出的尾随空白与换行不算另一个后端名
+/// （与 `rr3_pwm_index_parse`/`rr3_i2c_addr_parse` 等取值裁决同口径）；全
+/// 空白仍是显式坏值，照旧点名，不静默落平台缺省。
 pub(super) fn rr3_backend_parse(key: &str, v: &str) -> Result<&'static str, String> {
+    let v = v.trim();
     let known: [(&'static str, bool); 5] = [
         (RR3_BACKEND_SIM, true),
         (RR3_BACKEND_PLACEHOLDER, true),
