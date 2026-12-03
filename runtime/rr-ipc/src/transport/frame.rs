@@ -113,16 +113,7 @@ pub fn rr3_frame_write(w: &mut impl Write, f: &Rr3Frame) -> Result<(), Rr3FrameE
 /// 各自分类（rrd 要分"对端 5s 不收"与"通道坏了"，模块侧折成字符串）。
 #[cfg(not(target_os = "none"))]
 pub fn rr3_frame_write_io(w: &mut impl std::io::Write, f: &Rr3Frame) -> std::io::Result<()> {
-    if f.header.payload_len as usize != f.payload.len() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "头声明 payload_len={} 与实际 {} 不符",
-                f.header.payload_len,
-                f.payload.len()
-            ),
-        ));
-    }
+    rr3_frame_wr_check(f)?;
     let hdr = crate::protocol::header::rr3_header_encode(&f.header, &f.payload);
     let mut bufs = [
         std::io::IoSlice::new(&hdr),
@@ -138,6 +129,34 @@ pub fn rr3_frame_write_io(w: &mut impl std::io::Write, f: &Rr3Frame) -> std::io:
         }
     }
     w.flush()
+}
+
+/// 零拷贝写侧前置判据：协议上限先于实长对账（与 `rr3_frame_to_bytes` 同一条
+/// 判据）——超限帧对端读侧必拒，写侧也不许先把半个巨型帧投上线。
+fn rr3_frame_wr_check(f: &Rr3Frame) -> std::io::Result<()> {
+    rr3_frame_wr_cap(f.header.payload_len)?;
+    if f.header.payload_len as usize != f.payload.len() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "头声明 payload_len={} 与实际 {} 不符",
+                f.header.payload_len,
+                f.payload.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// 写侧协议上限（与读侧 [`MAX_PAYLOAD_LEN`] 同一条判据）：超限在源头拒。
+fn rr3_frame_wr_cap(len: u32) -> std::io::Result<()> {
+    if len > MAX_PAYLOAD_LEN {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("头声明 payload_len={len} 超协议上限 {MAX_PAYLOAD_LEN}"),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -6,8 +6,9 @@ use super::*;
 // no_std 显式化（0.0.7 批B）：std prelude 不再随 `#![no_std]` 隐式注入
 use crate::protocol::header::{
     opcode, rr3_crc32, Rr3HdrError, LEN_DST_TASK, LEN_MAGIC, LEN_OPCODE, LEN_PAYLOAD_LEN,
-    LEN_RESERVED, LEN_SRC_TASK, LEN_TIMESTAMP_NS, LEN_TRACE_ID, OFF_CRC32, OFF_DST_TASK, OFF_MAGIC,
-    OFF_OPCODE, OFF_PAYLOAD_LEN, OFF_RESERVED, OFF_SRC_TASK, OFF_TIMESTAMP_NS, OFF_TRACE_ID,
+    LEN_RESERVED, LEN_SRC_TASK, LEN_TIMESTAMP_NS, LEN_TRACE_ID, MAX_PAYLOAD_LEN, OFF_CRC32,
+    OFF_DST_TASK, OFF_MAGIC, OFF_OPCODE, OFF_PAYLOAD_LEN, OFF_RESERVED, OFF_SRC_TASK,
+    OFF_TIMESTAMP_NS, OFF_TRACE_ID,
 };
 use crate::protocol::wire::rr3_golden_pure;
 use std::format;
@@ -32,6 +33,22 @@ fn read_rej_cap_alloc() {
     ));
     assert!(rr3_frame_read_cap(Cursor::new(&buf), 1024).is_ok());
     assert!(rr3_frame_read(Cursor::new(&buf)).is_ok());
+}
+
+/// 批645 零拷贝写侧同补协议上限（`rr3_frame_write_io`，rrd 广播路径）：
+/// 超 64 MiB 的头在写之前拒，一个字节都不落；上限判定先于实长对账。
+#[cfg(not(target_os = "none"))]
+#[test]
+fn write_io_rej_oversize() {
+    let f = Rr3Frame {
+        header: hdr(MAX_PAYLOAD_LEN + 1),
+        payload: vec![0u8; 3],
+    };
+    let mut out: std::vec::Vec<u8> = std::vec::Vec::new();
+    let e = rr3_frame_write_io(&mut out, &f).expect_err("超上限头必须拒写");
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(e.to_string().contains("上限"), "{e}");
+    assert!(out.is_empty(), "拒写时一个字节都不许落");
 }
 
 fn hdr(payload_len: u32) -> Rr3Header {
