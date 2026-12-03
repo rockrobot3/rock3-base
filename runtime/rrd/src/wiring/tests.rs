@@ -210,3 +210,17 @@ gnd_common = "none"
     assert!(named("wire #0.signal 含非字符串项 7"), "{errs:?}");
     assert!(named("wire #1.feeds 含非字符串项 3"), "{errs:?}");
 }
+
+/// 批644 边界：rated_a 只认有限正数——TOML 原生可写 `inf`/`nan`；`inf` 会让
+/// ⑦-c1 额定加总恒过（`sum_ma > inf` 恒假，fail-open），必须点名拒。
+#[test]
+fn rated_nonfinite_rej() {
+    for bad in ["inf", "nan", "-inf"] {
+        let text = GOOD.replace("rated_a = 1.0", &format!("rated_a = {bad}"));
+        let errs = rr3_wiring_from_text(&text).expect_err(bad);
+        assert!(
+            errs.iter().any(|e| e.contains("rated_a 缺失或不是正数")),
+            "{bad}: {errs:?}"
+        );
+    }
+}

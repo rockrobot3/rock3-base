@@ -344,13 +344,14 @@ fn rr3_wire_keyed(i: usize, t: &toml::value::Table, errs: &mut Vec<String>) -> b
     }
 }
 
-/// rated_a：正数（0 额定线不存在；⑦-c 的判据面）。
+/// rated_a：有限正数（0 额定线不存在；`inf` 会让 ⑦-c1 加总恒过、`nan` 比较恒假）。
+/// 区间下界取最小正规数：0、负数、`inf`、`nan` 一次排除。
 fn rr3_wire_rated(i: usize, t: &toml::value::Table, errs: &mut Vec<String>) -> f64 {
     match rr3_rated_parse(t) {
-        Some(a) if a > 0.0 => a,
+        Some(a) if (f64::MIN_POSITIVE..f64::INFINITY).contains(&a) => a,
         _ => {
             errs.push(format!(
-                "wire #{i}.rated_a 缺失或不是正数（线材额定电流，缺失即红——§5 缺失语义列）"
+                "wire #{i}.rated_a 缺失或不是正数（须为有限正数；inf/nan 会让额定加总恒过——§5 缺失语义列）"
             ));
             0.0
         }
