@@ -78,3 +78,11 @@ pub(super) fn pty_pair_with_path() -> (std::fs::File, std::fs::File, std::path::
 pub(super) fn set_read_timeout(conn: &Rr3UartConn) {
     conn.rr3_set_read_timeout(1).expect("设读超时失败");
 }
+
+/// 钉"刚写过"档：逐字节对拍用例在落笔前调用。空闲前导是按时间插入的产品行为
+/// （>20ms），用例若依赖"构造后 20ms 内必然落笔"会在 CI 负载下漂——批653 实锤：
+/// 注入 30ms 延迟即让正式字节前多一个 `\n`。前导自身行为由 `tx_idle_burst_idle`
+/// 专测，对拍用例只钉正式字节。
+pub(super) fn rr3_mark_recent(conn: &mut Rr3UartConn) {
+    conn.last_tx = Some(std::time::Instant::now());
+}

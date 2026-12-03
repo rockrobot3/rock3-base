@@ -2,7 +2,7 @@
 //! 连接读写面用例：帧往返/拒收/超时/前导/空写/注入构造。
 
 // no_std 显式化（0.0.7 批B 口径）：std prelude 不随 `#![no_std]` 隐式注入
-use super::pty::{pty_pair, pty_pair_with_path, set_read_timeout};
+use super::pty::{pty_pair, pty_pair_with_path, rr3_mark_recent, set_read_timeout};
 use crate::protocol::header::{opcode, Rr3HdrError, Rr3Header};
 use crate::transport::buf::Rr3FrameBuf;
 use crate::transport::frame::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
@@ -75,7 +75,8 @@ fn tx_idle_burst_idle() {
     master.read_exact(&mut echo).unwrap();
     assert_eq!(echo, want, "前导之后正式帧必须逐字节完整");
 
-    // 连续第二次发送：last_tx 刚更新，不得再插前导
+    // 连续第二次发送：钉"刚写过"档（不依赖真实时钟的 20ms 窗），不得再插前导
+    rr3_mark_recent(&mut conn);
     conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
         .unwrap();
     let mut echo2 = vec![0u8; want.len()];
@@ -153,6 +154,7 @@ fn write_timeout_normal() {
     let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
     conn.rr3_wr_timeout_ms(1000);
     let back = frame(hdr(3), b"wto");
+    rr3_mark_recent(&mut conn);
     conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
         .unwrap();
     let want = rr3_frame_to_bytes(&back).unwrap();
@@ -169,6 +171,7 @@ fn write_timeout_off() {
     conn.rr3_wr_timeout_ms(0);
     assert!(conn.wr_timeout.is_none(), "0 必须回缺省档（None）");
     use std::io::Write as _;
+    rr3_mark_recent(&mut conn);
     assert_eq!(conn.write(b"z").unwrap(), 1, "取消预算后小写必须完整落笔");
     let mut one = [0u8; 1];
     master.read_exact(&mut one).unwrap();
@@ -214,6 +217,7 @@ fn uart_trip_frame() {
 
     // 反向：conn 发送（blanket impl → write_all + flush）→ master 读回
     let back = frame(hdr(3), b"abc");
+    rr3_mark_recent(&mut conn);
     conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
         .unwrap();
     let mut echo = vec![0u8; bytes_len(&back)];
