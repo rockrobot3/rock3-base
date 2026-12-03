@@ -387,6 +387,32 @@ fn axis_write_writer() {
     assert!(after.contains("current_ceil_ma = 700"), "{after}");
 }
 
+/// 候选档落位（批623）：住装配单目录的隐藏非 .toml 文件，不住世界可写的
+/// /tmp——同机其他用户换候选档 = 安全写阈值注入面。
+#[cfg(unix)]
+#[test]
+fn axis_stage_private() {
+    let fx = fixture();
+    let axis_path = fx.dir.join("hardware/test/axis/pan.toml");
+    std::fs::write(
+        &axis_path,
+        "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
+    )
+    .unwrap();
+    let tmp = rr3_axis_stage(&fx.paths.profile, &axis_path, 700).expect("候选档应可落");
+    assert_eq!(
+        tmp.parent(),
+        fx.paths.profile.parent(),
+        "候选档须住装配单目录（权威树）"
+    );
+    assert!(
+        !tmp.to_string_lossy().ends_with(".toml"),
+        "候选档不带 .toml 尾，避免被按扩展名扫档的面当轴档"
+    );
+    assert!(tmp.exists());
+    let _ = std::fs::remove_file(&tmp);
+}
+
 /// axis 落点红面：轴档不在场拒（立档走产线写入面，写口不立新档）
 #[cfg(unix)]
 #[test]

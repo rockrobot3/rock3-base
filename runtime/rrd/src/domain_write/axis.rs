@@ -58,7 +58,7 @@ fn rr3_axis_swap(
     n: u64,
 ) -> Result<String, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    let tmp = rr3_axis_stage(axis_path, n)?;
+    let tmp = rr3_axis_stage(profile, axis_path, n)?;
     let run = crate::axis_write::rr3_axis_write_run(&crate::axis_write::Rr3AxisWriteArgs {
         profile: profile.to_path_buf(),
         candidate: tmp.clone(),
@@ -171,12 +171,18 @@ fn rr3_axis_old(
     Ok(json!(file.profile.current_ceil_ma))
 }
 
-/// 单键手术产出 tmp 候选档：读旧档 → 改 current_ceil_ma → 独占写到临时路径
-/// （机制单点 rr-ipc 的 0600 候选落盘——文件名只作去重、不承担安全，落在世界
-/// 可写的 tmp 目录里时安全属性由独占建给足）。随落盘序 unix 门：唯一调用方
-/// [`rr3_write_axis`] 同门，非 unix 编译面不得引用该门内的机制件。
+/// 单键手术产出 tmp 候选档：读旧档 → 改 current_ceil_ma → 独占写到装配单目录
+/// 的隐藏文件（0600）。**候选档住权威树，不住世界可写的 tmp**：候选档只被产线
+/// 写入面读取并全判据核验，放 `/tmp` 会让同机其他用户有机会换掉它（安全写阈值
+/// 的注入面）；装配单目录是写口自己的信任域。文件名去 `.toml` 尾，任何按扩展名
+/// 扫档的面都不会把它当轴档。随落盘序 unix 门：唯一调用方 [`rr3_write_axis`]
+/// 同门，非 unix 编译面不得引用该门内的机制件。
 #[cfg(unix)]
-fn rr3_axis_stage(axis_path: &Path, n: u64) -> Result<PathBuf, (Rr3StatusCode, String)> {
+pub(super) fn rr3_axis_stage(
+    profile: &Path,
+    axis_path: &Path,
+    n: u64,
+) -> Result<PathBuf, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
     let new_text = crate::profile::rr3_key_line_apply(
         &std::fs::read_to_string(axis_path)
@@ -189,8 +195,14 @@ fn rr3_axis_stage(axis_path: &Path, n: u64) -> Result<PathBuf, (Rr3StatusCode, S
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!(
-        "rr3-axis-candidate-{}-{nanos}.toml",
+    let Some(dir) = profile.parent() else {
+        return Err(invalid(format!(
+            "装配单 {} 无父目录，候选档无处落（写口不按 CWD 猜）",
+            profile.display()
+        )));
+    };
+    let tmp = dir.join(format!(
+        ".rr3-axis-candidate-{}-{nanos}",
         std::process::id()
     ));
     rr_ipc::rr3_stage_excl(&tmp, new_text.as_bytes(), 0o600)

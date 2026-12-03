@@ -49,10 +49,21 @@ fn rr3_tmp_open(tmp: &Path, mode: u32) -> std::io::Result<File> {
 /// 与 [`rr3_store_perm`] 同一独占建语义，候选档同样不给符号链接写穿面。
 pub fn rr3_stage_excl(tmp: &Path, body: &[u8], mode: u32) -> Result<(), String> {
     let mut f = rr3_tmp_open(tmp, mode).map_err(|e| format!("建 {} 失败: {e}", tmp.display()))?;
-    f.write_all(body)
-        .map_err(|e| format!("写 {} 失败: {e}", tmp.display()))?;
-    f.flush()
-        .map_err(|e| format!("刷 {} 失败: {e}", tmp.display()))
+    if let Err(e) = f.write_all(body) {
+        return rr3_tmp_abort(tmp, f, format!("写 {} 失败: {e}", tmp.display()));
+    }
+    if let Err(e) = f.flush() {
+        return rr3_tmp_abort(tmp, f, format!("刷 {} 失败: {e}", tmp.display()));
+    }
+    Ok(())
+}
+
+/// 失败清 tmp（半截候选/半截新档不留）：先关句柄再删（Windows 打开中删不掉），
+/// 删除本身尽力——下次独占建会再清；错误仍回原始失败点，删除失败不冒充主因。
+fn rr3_tmp_abort(tmp: &Path, f: File, msg: String) -> Result<(), String> {
+    drop(f);
+    let _ = std::fs::remove_file(tmp);
+    Err(msg)
 }
 
 /// 原子写序（显式权限版）：tmp **建时即**以 `mode` 落盘（unix；非 unix 忽略
@@ -71,13 +82,16 @@ pub fn rr3_store_perm(path: &Path, tmp: &Path, body: &[u8], mode: u32) -> Result
     Ok(())
 }
 
-/// tmp 独占建 → 写全量 → fsync（不 rename：换名归调用方）。
+/// tmp 独占建 → 写全量 → fsync（不 rename：换名归调用方；失败清 tmp）。
 fn rr3_store_full(tmp: &Path, body: &[u8], mode: u32) -> Result<(), String> {
     let mut f = rr3_tmp_open(tmp, mode).map_err(|e| format!("建 {} 失败: {e}", tmp.display()))?;
-    f.write_all(body)
-        .map_err(|e| format!("写 {} 失败: {e}", tmp.display()))?;
-    f.sync_all()
-        .map_err(|e| format!("fsync {} 失败: {e}", tmp.display()))
+    if let Err(e) = f.write_all(body) {
+        return rr3_tmp_abort(tmp, f, format!("写 {} 失败: {e}", tmp.display()));
+    }
+    if let Err(e) = f.sync_all() {
+        return rr3_tmp_abort(tmp, f, format!("fsync {} 失败: {e}", tmp.display()));
+    }
+    Ok(())
 }
 
 /// 父目录 fsync（机制）：rename 的目录项要在掉电后仍然成立，必须刷父目录。
