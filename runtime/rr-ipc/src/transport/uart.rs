@@ -66,6 +66,14 @@ const TX_PREAMBLE_IDLE: std::time::Duration = std::time::Duration::from_millis(2
 /// 时间。1.5M 下一字节 6.7µs，2ms 足够板面走完 `read_line` 空行分支。
 const TX_PREAMBLE_GAP: std::time::Duration = std::time::Duration::from_millis(2);
 
+/// 配置收尾失败的唯一归还点：关掉按所有权契约移交的 fd，原样回错。
+/// `open_with_baud`（开口配置失败回滚）与 `from_fd`（注入配置失败）共用同一条契约。
+fn rr3_close_err(fd: i32, e: std::io::Error) -> std::io::Error {
+    // SAFETY：调用方按所有权契约移交 fd，close 一次即归还。
+    unsafe { c_close(fd) };
+    e
+}
+
 impl Rr3UartConn {
     /// 打开串口设备并配 raw 模式（默认 115200）。开口即排他登记（见模块注记
     /// "排他开口"）：同进程重入放行（桥 rx/tx 双开形状），跨进程第二个 opener
@@ -103,8 +111,7 @@ impl Rr3UartConn {
         }
         // 撤 O_NONBLOCK：Read/Write 是阻塞语义（VMIN=1 等 ≥1 字节），收尾失败则归还 fd。
         if let Err(e) = configure(fd, speed).and_then(|()| rr3_uart_clear_nb(fd)) {
-            // SAFETY：fd 是刚 open 成功的合法描述符，配置失败则归还。
-            unsafe { c_close(fd) };
+            let e = rr3_close_err(fd, e);
             excl_exit(&key);
             return Err(e);
         }
@@ -115,12 +122,15 @@ impl Rr3UartConn {
         })
     }
 
-    /// 从已打开的 fd 建连接并配 raw 模式（单测经 pty 注入用；**取得 fd 所有权**）。
+    /// 从已打开的 fd 建连接并配 raw 模式（单测经 pty 注入用；**取得 fd 所有权**，
+    /// 失败也同样归还——任一失败路径都 close，与 [`Self::open_with_baud`] 的
+    /// "不回话也不留 fd"同一条契约，调用方不欠清理）。
     /// 不参与排他账本（fd 非本模块 open 所出，guard 无从挂靠）。
     #[cfg(test)]
     pub(crate) fn from_fd(fd: i32, baud: u32) -> std::io::Result<Self> {
-        let speed = rr3_uart_baud_speed(baud)?;
-        configure(fd, speed)?;
+        if let Err(e) = rr3_uart_baud_speed(baud).and_then(|s| configure(fd, s)) {
+            return Err(rr3_close_err(fd, e));
+        }
         Ok(Self {
             fd,
             excl_path: None,
@@ -299,6 +309,10 @@ impl Rr3UartConn {
 
 impl Write for Rr3UartConn {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // 空片无正式字节可护：不插前导、不睡间隔（写语义是纯空操作）。
+        if buf.is_empty() {
+            return Ok(0);
+        }
         // 空闲前导（见 tx_idle_preamble）：本方法宿主→板全部写路径的单点——
         // rr3_send_buf（帧）经 std adapter 的 write 循环到达这里，桥/收流端的
         // write_all（行）经默认实现同样到达。

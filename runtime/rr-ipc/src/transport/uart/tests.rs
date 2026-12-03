@@ -7,7 +7,7 @@ use crate::protocol::header::{opcode, Rr3HdrError, Rr3Header};
 use crate::transport::buf::Rr3FrameBuf;
 use crate::transport::frame::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
 use crate::transport::Rr3TransportConn;
-use std::os::unix::io::FromRawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd, IntoRawFd};
 // no_std 显式化：String 不在 no_std prelude 里，测试面按 std 路径显式引入
 use std::string::String;
 use std::vec;
@@ -151,6 +151,45 @@ fn tx_idle_burst_idle() {
     let mut echo2 = vec![0u8; want.len()];
     master.read_exact(&mut echo2).unwrap();
     assert_eq!(echo2, want, "紧邻的第二次突发不得插前导");
+}
+
+/// 空片写是纯空操作（批650）：前导只护正式字节——`write(&[])` 不得在线上留
+/// 半个字节，也不得借机睡出间隔。旧实现在"空闲"档会先发 `\n` 再回报 0。
+#[test]
+fn write_empty_no_preamble() {
+    let (master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.last_tx = None; // 空闲档：空写若走前导，master 端立即可读
+    use std::io::Write as _;
+    assert_eq!(conn.write(&[]).expect("空写必须成功"), 0);
+    let mut pfd = PollFd {
+        fd: master.as_raw_fd(),
+        events: POLLIN,
+        revents: 0,
+    };
+    // SAFETY：pfd 活到调用返回，fd 由 master 持有。
+    let r = unsafe { c_poll(&mut pfd, 1, 100) };
+    assert_eq!(r, 0, "空写不得产生任何线上字节（旧实现在此收到前导 \\n）");
+}
+
+/// 注入构造失败必须归还 fd（批650）：`from_fd` 取得 fd 所有权，任何失败路径
+/// 都要 close——生产 `open` 的失败契约在测试注入面同款。非 tty（socketpair）
+/// 让 tcgetattr 必失败；旧实现 fd 留在进程里，对端写入还能成功。
+#[test]
+fn from_fd_err_releases() {
+    use std::io::Write as _;
+    let (a, mut b) = std::os::unix::net::UnixStream::pair().expect("socketpair 失败");
+    assert!(Rr3UartConn::from_fd(a.into_raw_fd(), RR3_UART_BAUD_DEFAULT).is_err());
+    assert!(
+        b.write(&[1]).is_err(),
+        "配置失败后 fd 必须已归还：对端写应 EPIPE（旧实现写成功）"
+    );
+    // 档位校验失败同样发生在取得所有权之后，fd 照样归还。
+    let (a2, mut b2) = std::os::unix::net::UnixStream::pair().expect("socketpair 失败");
+    assert!(Rr3UartConn::from_fd(a2.into_raw_fd(), 12345).is_err());
+    assert!(
+        b2.write(&[1]).is_err(),
+        "波特率拒绝同样不得留下 fd：对端写应 EPIPE"
+    );
 }
 
 /// 正常帧：整帧写入 → 整帧读回（阻塞路径）；反向发送同一条 blanket impl 面验证。
