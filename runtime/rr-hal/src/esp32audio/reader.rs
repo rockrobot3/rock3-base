@@ -224,13 +224,22 @@ fn rr3_ping_send(c: &mut Rr3UartConn) -> bool {
 }
 
 /// 读一拍裁决：`Data(n)` = 读到 n 字节（n=0 即本拍无数据）；`Reconnect` =
-/// 读失败或见过数据后连续静默达阈值（均已点名，调用方报废连接重开）。
-enum Rr3ReadStep {
+/// 读失败、断流或起流静默达阈值（均已点名，调用方报废连接重开）。
+pub(super) enum Rr3ReadStep {
     Data(usize),
     Reconnect,
 }
 
-/// 会话内读一拍：超时窗口裸读 + 零读计数/断流判据（计数与 `seen` 跨拍保留）。
+/// 起流静默判据（本端策略）：握手成功（已读到 `OK audio on`）后仍连续
+/// [`RR3_START_ZERO_BAIL`]×[`READ_TIMEOUT_MS`]（5s）无任何字节 = 板面音频任务
+/// 没起流。没有本条时 `seen=false` 让零读计数永不累加，会话会静默挂死到宿主
+/// 收兵（读路径在、流没来，日志一片空白）——按断流同路重连，重握手会重发
+/// `AUDIO ON`。板面首片在 ON 后 ~128ms（mic 攒满 2048 帧）即到，5s 无字节
+/// 只可能是故障，不是慢启动。
+pub(super) const RR3_START_ZERO_BAIL: u32 = 25;
+
+/// 会话内读一拍：超时窗口裸读 + 零读计数/断流判据（计数与 `seen` 跨拍保留；
+/// 首片前的起流静默同走零读计数，阈值见 [`rr3_read_zero`]）。
 fn rr3_read_step(
     c: &mut Rr3UartConn,
     raw: &mut [u8],
@@ -251,19 +260,28 @@ fn rr3_read_step(
     }
 }
 
-/// 零读一拍的裁决：见过数据后连续静默达阈值即判断流。
-fn rr3_read_zero(zeros: &mut u32, seen: bool) -> Rr3ReadStep {
-    // 此刻无数据（EOF 形状）；见过数据后连续零读 = 断流
-    if seen {
-        *zeros += 1;
-        if *zeros >= RESYNC_ZERO_BAIL {
-            eprintln!(
-                "rr-hal-esp32-audio: 断流（连续 {RESYNC_ZERO_BAIL}×{READ_TIMEOUT_MS}ms 静默）→ 重连"
-            );
-            return Rr3ReadStep::Reconnect;
-        }
+/// 零读一拍的裁决：见过数据后连续静默达 [`RESYNC_ZERO_BAIL`] 即判断流；
+/// 从未见数据则按起流窗口 [`RR3_START_ZERO_BAIL`] 封口（两者都点名后重连）。
+pub(super) fn rr3_read_zero(zeros: &mut u32, seen: bool) -> Rr3ReadStep {
+    *zeros += 1;
+    let bail = if seen {
+        RESYNC_ZERO_BAIL
+    } else {
+        RR3_START_ZERO_BAIL
+    };
+    if *zeros < bail {
+        return Rr3ReadStep::Data(0);
     }
-    Rr3ReadStep::Data(0)
+    if seen {
+        eprintln!(
+            "rr-hal-esp32-audio: 断流（连续 {RESYNC_ZERO_BAIL}×{READ_TIMEOUT_MS}ms 静默）→ 重连"
+        );
+    } else {
+        eprintln!(
+            "rr-hal-esp32-audio: 起流静默（握手成功但 {RR3_START_ZERO_BAIL}×{READ_TIMEOUT_MS}ms 无任何字节）→ 重连"
+        );
+    }
+    Rr3ReadStep::Reconnect
 }
 
 /// 会话内「只打一次」观测旗标（跨重连保留：首帧就绪/首次溢丢/首条回执各打一行）。

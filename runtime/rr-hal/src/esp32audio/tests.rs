@@ -4,10 +4,12 @@
 use super::cmd::*;
 use super::core::*;
 use super::evt::*;
+use super::reader::*;
 use super::ring::*;
 
 use crate::esp32audio::*;
 use crate::{Rr3AudioCfg, Rr3HalError};
+use rr_ipc::audio_session::RESYNC_ZERO_BAIL;
 use rr_ipc::{
     opcode, rr3_base64_encode, rr3_body_encode, rr3_body_split, Rr3Frame, Rr3Header, Rr3PayloadType,
 };
@@ -31,6 +33,28 @@ fn recon_log_limited() {
     assert!(rr3_recon_log_now(100));
     assert!(!rr3_recon_log_now(101));
     assert!(rr3_recon_log_now(1000));
+}
+
+/// 零读裁决（批621）：见过数据 8 拍判流；从未见数据走 5s 起流窗——两条阈值
+/// 都不许无限静默（旧实现 `seen=false` 不计数，会话挂死且零日志）。
+#[test]
+fn zero_read_bail() {
+    let mut z = 0;
+    for _ in 0..RESYNC_ZERO_BAIL - 1 {
+        assert!(matches!(rr3_read_zero(&mut z, true), Rr3ReadStep::Data(0)));
+    }
+    assert!(matches!(
+        rr3_read_zero(&mut z, true),
+        Rr3ReadStep::Reconnect
+    ));
+    let mut z = 0;
+    for _ in 0..RR3_START_ZERO_BAIL - 1 {
+        assert!(matches!(rr3_read_zero(&mut z, false), Rr3ReadStep::Data(0)));
+    }
+    assert!(matches!(
+        rr3_read_zero(&mut z, false),
+        Rr3ReadStep::Reconnect
+    ));
 }
 
 /// 构造一条与板面 mic.rs 同形的 Event 帧（seal/还原链路与收流端同源 rr-ipc；
