@@ -58,9 +58,7 @@ pub fn rr3_depends_parse(text: &str) -> Result<Rr3DependsFacts, Vec<String>> {
     let name = rr3_dep_name(&root, &mut errs);
     let provides = string_list(&root, "provides.capabilities", &mut errs);
     let depends_required = string_list(&root, "depends.required", &mut errs);
-    let start_priority = rr3_get_by_path(&root, "resources.start_priority")
-        .and_then(Value::as_integer)
-        .unwrap_or(100);
+    let start_priority = rr3_dep_prio(&root, &mut errs);
     if !errs.is_empty() {
         return Err(errs);
     }
@@ -83,4 +81,20 @@ fn rr3_dep_name(root: &Value, errs: &mut Vec<String>) -> String {
         return String::new();
     }
     s.to_string()
+}
+
+/// `resources.start_priority`：缺省 100（与 rrd 侧 `manifest.rs` 同口径）；给了就必须是
+/// 整数——类型错静默折缺省会让"优先级写错"伪装成"没写"，仲裁序与意图不一致且无痕
+/// （schema 的 int 规则只覆盖线上注册面，本解析面直接读文本，须自己 fail-closed，批636）。
+fn rr3_dep_prio(root: &Value, errs: &mut Vec<String>) -> i64 {
+    let Some(v) = rr3_get_by_path(root, "resources.start_priority") else {
+        return 100;
+    };
+    match v.as_integer() {
+        Some(n) => n,
+        None => {
+            errs.push("resources.start_priority 应为整数".to_string());
+            100
+        }
+    }
 }

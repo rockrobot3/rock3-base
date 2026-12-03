@@ -137,6 +137,22 @@ fn rr3_req_present<'a>(root: &'a Value, path: &str, errs: &mut Vec<String>) -> O
     v
 }
 
+/// 可选整数段（`resources.start_priority`）：缺省回 `default`；**给了就必须是整数**。
+/// 类型错静默折缺省会让"优先级写错"伪装成"没写"（boot 序与意图不一致且日志无痕）——
+/// 线上注册有 schema 门兜底，boot 与 `--manifest` 路径只走本解析器（批636）。
+fn rr3_opt_int(root: &Value, path: &str, default: i64, errs: &mut Vec<String>) -> i64 {
+    let Some(v) = lookup(root, path) else {
+        return default;
+    };
+    match v.as_integer() {
+        Some(n) => n,
+        None => {
+            errs.push(format!("{path} 应为整数"));
+            default
+        }
+    }
+}
+
 /// 读取运行期事实；取不到的字段逐条点名（全部收集完才返回，便于运维一次改对）
 pub fn rr3_manifest_parse(text: &str) -> Result<Rr3ManifestFacts, Vec<String>> {
     let root: Value = match toml::from_str(text) {
@@ -152,6 +168,7 @@ pub fn rr3_manifest_parse(text: &str) -> Result<Rr3ManifestFacts, Vec<String>> {
     let heartbeat_ms = req_int(&root, "health.heartbeat_ms", &mut errs);
     let watchdog_ms = req_int(&root, "health.watchdog_timeout_ms", &mut errs);
     rr3_hb_order(heartbeat_ms, watchdog_ms, &mut errs);
+    let start_priority = rr3_opt_int(&root, "resources.start_priority", 100, &mut errs);
     let (rpc_exposes, depends_required, subscribes, provides) =
         rr3_manifest_lists(&root, &mut errs);
     if !errs.is_empty() {
@@ -164,9 +181,7 @@ pub fn rr3_manifest_parse(text: &str) -> Result<Rr3ManifestFacts, Vec<String>> {
         restart_policy,
         entry,
         lang,
-        start_priority: lookup(&root, "resources.start_priority")
-            .and_then(Value::as_integer)
-            .unwrap_or(100),
+        start_priority,
         depends_required,
         provides,
         rpc_exposes,

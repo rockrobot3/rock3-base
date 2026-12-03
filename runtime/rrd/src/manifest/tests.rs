@@ -168,6 +168,21 @@ fn depends_def_priority() {
     assert_eq!(rr3_manifest_parse(&no_prio).unwrap().start_priority, 100);
 }
 
+/// 可选 start_priority：类型错必须点名，不得静默折 100（批636）——boot 与
+/// `--manifest` 路径只走本解析器、不过 schema 门，静默会让"优先级写错"伪装成
+/// "没写"（boot 序与意图不一致且日志无痕）。
+#[test]
+fn priority_typed() {
+    let bad = GOOD.replace("start_priority = 40", "start_priority = \"high\"");
+    let errs = rr3_manifest_parse(&bad).expect_err("类型错必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("resources.start_priority") && e.contains("整数")),
+        "{errs:?}"
+    );
+    assert_eq!(rr3_manifest_parse(GOOD).unwrap().start_priority, 40);
+}
+
 /// [provides].capabilities：可选段（缺省空 vec），给了就逐项进 facts；
 /// 类型错必须报错（与 depends.required 同一条纪律——旧代码对非字符串项
 /// filter_map 静默吞掉是 fail-open，随 ADR-0009 落地改判错误）

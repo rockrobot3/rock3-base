@@ -38,6 +38,20 @@ start_priority = 40
     );
 }
 
+/// start_priority 类型错必须点名（批636）：仲裁解析面不经 schema 门，静默折缺省
+/// 会让"优先级写错"伪装成"没写"（与 rrd 侧 `priority_typed` 同口径）。
+#[test]
+fn facts_bad_priority() {
+    let errs =
+        rr3_depends_parse("[manifest]\nname = \"rr3-x\"\n[resources]\nstart_priority = \"high\"\n")
+            .expect_err("类型错必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("resources.start_priority") && e.contains("整数")),
+        "{errs:?}"
+    );
+}
+
 #[test]
 fn facts_miss_reported() {
     let errs =
