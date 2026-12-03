@@ -177,3 +177,36 @@ fn wiring_layout() {
     assert!(e.contains("无法解析为绝对路径"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 批642 数组项类型门：hdr_pin/signal/feeds 的非整数/非字符串项逐条点名，
+/// 不再静默丢弃（两侧各丢一项时位序检查会被"截断后等长"骗过）。
+#[test]
+fn wire_typed() {
+    let text = r#"
+[[wire]]
+connector = "J1"
+hdr_pin = [1, "2"]
+signal = ["vcc", 7]
+net = "none"
+feeds = []
+mate = "none"
+keyed = true
+rated_a = 0.5
+gnd_common = "none"
+[[wire]]
+connector = "J2"
+hdr_pin = [3]
+signal = ["gnd"]
+net = "none"
+feeds = ["J1", 3]
+mate = "none"
+keyed = true
+rated_a = 0.5
+gnd_common = "none"
+"#;
+    let errs = rr3_wiring_from_text(text).expect_err("数组项类型错必须报错");
+    let named = |s: &str| errs.iter().any(|e| e.contains(s));
+    assert!(named("wire #0.hdr_pin 含非整数项 \"2\""), "{errs:?}");
+    assert!(named("wire #0.signal 含非字符串项 7"), "{errs:?}");
+    assert!(named("wire #1.feeds 含非字符串项 3"), "{errs:?}");
+}

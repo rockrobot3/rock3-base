@@ -193,35 +193,64 @@ fn rr3_wire_conductors(
     (hdr_pin, signal)
 }
 
-/// `hdr_pin`：非空整数数组（非整数元素静默跳过，与拆分前一致）。
+/// `hdr_pin`：非空整数数组；非整数项逐条点名（不静默跳过，否则位序判据会失真）。
 fn rr3_wire_pins(i: usize, t: &toml::value::Table, errs: &mut Vec<String>) -> Vec<i64> {
-    let hdr_pin: Vec<i64> = t
-        .get("hdr_pin")
-        .and_then(toml::Value::as_array)
-        .map(|a| a.iter().filter_map(toml::Value::as_integer).collect())
-        .unwrap_or_default();
-    if hdr_pin.is_empty() {
+    let Some(items) = t.get("hdr_pin").and_then(toml::Value::as_array) else {
+        errs.push(format!("wire #{i}.hdr_pin 必须是非空整数数组"));
+        return Vec::new();
+    };
+    let shape = rr3_wire_bad_pins(i, items, errs);
+    let pins: Vec<i64> = items.iter().filter_map(toml::Value::as_integer).collect();
+    if pins.is_empty() && !shape {
         errs.push(format!("wire #{i}.hdr_pin 必须是非空整数数组"));
     }
-    hdr_pin
+    pins
 }
 
-/// `signal`：非空字符串数组（非串元素静默跳过，与拆分前一致）。
+/// `signal`：非空字符串数组；非串项逐条点名（不静默跳过）。
 fn rr3_wire_signals(i: usize, t: &toml::value::Table, errs: &mut Vec<String>) -> Vec<String> {
-    let signal: Vec<String> = t
-        .get("signal")
-        .and_then(toml::Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(toml::Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    if signal.is_empty() {
+    let Some(items) = t.get("signal").and_then(toml::Value::as_array) else {
+        errs.push(format!("wire #{i}.signal 必须是非空字符串数组"));
+        return Vec::new();
+    };
+    let shape = rr3_wire_bad_strs(i, "signal", items, errs);
+    let signal: Vec<String> = items
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_string)
+        .collect();
+    if signal.is_empty() && !shape {
         errs.push(format!("wire #{i}.signal 必须是非空字符串数组"));
     }
     signal
+}
+
+/// hdr_pin 非整数项原值点名（返回是否有点名项）。
+fn rr3_wire_bad_pins(i: usize, items: &[toml::Value], errs: &mut Vec<String>) -> bool {
+    let bad: Vec<String> = items
+        .iter()
+        .filter(|v| v.as_integer().is_none())
+        .map(ToString::to_string)
+        .collect();
+    if bad.is_empty() {
+        return false;
+    }
+    errs.push(format!("wire #{i}.hdr_pin 含非整数项 {}", bad.join("/")));
+    true
+}
+
+/// 字符串数组非串项原值点名（返回是否有点名项）。
+fn rr3_wire_bad_strs(i: usize, key: &str, items: &[toml::Value], errs: &mut Vec<String>) -> bool {
+    let bad: Vec<String> = items
+        .iter()
+        .filter(|v| v.as_str().is_none())
+        .map(ToString::to_string)
+        .collect();
+    if bad.is_empty() {
+        return false;
+    }
+    errs.push(format!("wire #{i}.{key} 含非字符串项 {}", bad.join("/")));
+    true
 }
 
 /// 单条线组的八字段解析（connector 已由身份门给出）；形状错逐条点名、不静默
@@ -286,24 +315,20 @@ fn rr3_wire_req_str(
     v.to_string()
 }
 
-/// feeds：无下游线组显式写 []（缺失/类型错 → 红）。
+/// feeds：无下游线组显式写 []（缺失/非数组 → 红；数组内非串项逐条点名）。
 fn rr3_wire_feeds(i: usize, t: &toml::value::Table, errs: &mut Vec<String>) -> Vec<String> {
-    let feeds: Vec<String> = t
-        .get("feeds")
-        .and_then(toml::Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(toml::Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    if t.get("feeds").and_then(toml::Value::as_array).is_none() {
+    let Some(items) = t.get("feeds").and_then(toml::Value::as_array) else {
         errs.push(format!(
             "wire #{i}.feeds 缺失或不是字符串数组（无下游线组显式写 []，留空即红——§5 缺失语义列）"
         ));
-    }
-    feeds
+        return Vec::new();
+    };
+    rr3_wire_bad_strs(i, "feeds", items, errs);
+    items
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
 /// keyed：有无物理防呆必须显式声明（缺 → 红）。
