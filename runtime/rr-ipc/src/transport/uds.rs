@@ -35,10 +35,16 @@ impl Rr3TransportEndpoint for Rr3UdsListener {
     }
 
     /// `UnixListener::bind`。调用前先 `rr3_cleanup`：uds 不允许 bind 到已存在的路径。
+    ///
+    /// 建后立刻把 socket 收成属主 0600（批629）：bind 的 mode 受进程 umask 影响
+    /// （常见 0755），到调用方按部署策略放宽（rrd 的 `rr3_socket_acl_grant` 给
+    /// 0660）之前，存在"任何本地用户可连"的窗口——已建立的连接不会因事后 chmod
+    /// 被收回。机制层先给最紧，放宽是调用方的策略。
     fn rr3_bind(path: &Path) -> io::Result<Self> {
-        Ok(Self {
-            inner: UnixListener::bind(path)?,
-        })
+        use std::os::unix::fs::PermissionsExt;
+        let inner = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Self { inner })
     }
 }
 
@@ -61,29 +67,32 @@ impl Rr3UdsListener {
     /// 窗口内同时启动的理论竞态仍有残余（UDS 无抽象命名空间），由部署面单实例
     /// 约束（systemd/装机脚本）兜底。
     pub fn rr3_bind_exclusive(path: &Path) -> io::Result<Self> {
-        match UnixStream::connect(path) {
-            Ok(_) => Err(io::Error::new(
-                io::ErrorKind::AddrInUse,
-                "探测到存活实例占用该路径——禁止双实例启动",
-            )),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-                ) =>
-            {
-                Self::rr3_sock_guard(path)?;
-                Self::rr3_cleanup(path)?;
-                Self::rr3_bind(path)
+        // 探测三态线性化：活实例 / 无主可接管 / 不可证明（fail-closed）。旧写法用
+        // 带守卫的 match 臂把"无主"与"其余失败"揉在一处，判定点更多也更难读。
+        let probe = match UnixStream::connect(path) {
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "探测到存活实例占用该路径——禁止双实例启动",
+                ))
             }
-            Err(e) => Err(io::Error::new(
-                e.kind(),
+            Err(e) => e,
+        };
+        if !matches!(
+            probe.kind(),
+            io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+        ) {
+            return Err(io::Error::new(
+                probe.kind(),
                 format!(
-                    "探测 {} 失败（{e}），无法证明无主，拒绝清理接管",
+                    "探测 {} 失败（{probe}），无法证明无主，拒绝清理接管",
                     path.display()
                 ),
-            )),
+            ));
         }
+        Self::rr3_sock_guard(path)?;
+        Self::rr3_cleanup(path)?;
+        Self::rr3_bind(path)
     }
 
     /// 死文件清理前的形状守卫：端点路径上允许的是套接字文件或空位。普通文件/目录/
@@ -189,6 +198,20 @@ mod tests {
         let back = server.join().unwrap();
         assert_eq!(back.header.payload_crc32, rr3_crc32(b"abc"));
         assert_eq!(back, f);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// bind 后权限即收 0600（批629）：调用方放宽到 0660 之前，不留给"任何本地
+    /// 用户可连"的窗口（bind 的 mode 受 umask 影响，常见 0755）。
+    #[test]
+    fn bind_mode_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = tmp_sock("mode");
+        Rr3UdsListener::rr3_cleanup(&p).unwrap();
+        let live = Rr3UdsListener::rr3_bind(&p).expect("bind 应成功");
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "socket 建后须先收属主");
+        drop(live);
         let _ = std::fs::remove_file(&p);
     }
 

@@ -50,8 +50,12 @@ impl Rr3FrameBuf {
         &self.bytes[RR3_IPC_HDR_SIZE..]
     }
 
-    /// payload 区可写视图：构造后、seal 前把体直接填进这块内存
+    /// payload 区可写视图：构造后、seal 前把体直接填进这块内存。
+    /// **任何可变借用都令封签失效**（批629）：seal 后改载荷必须重新 [`Self::rr3_seal`]
+    /// ——否则头里的 CRC 与载荷不符，发送侧拒发（[`Self::rr3_as_sealed_bytes`] 回
+    /// `Unsealed`），而不是把坏帧交给对端（对端 CrcMismatch 才发现，定位更远）。
     pub fn rr3_payload_mut(&mut self) -> &mut [u8] {
+        self.sealed = false;
         &mut self.bytes[RR3_IPC_HDR_SIZE..]
     }
 
@@ -231,6 +235,25 @@ mod tests {
         // seal 幂等
         buf.rr3_seal();
         assert_eq!(buf.rr3_as_sealed_bytes().unwrap(), &bytes[..]);
+    }
+
+    /// 变异即失效（批629）：seal 后拿 `payload_mut` 改动必须回到未 seal——旧实现
+    /// 继续给 Ok，发出去的头 CRC 与载荷不符（对端 CrcMismatch 才发现）。
+    #[test]
+    fn buf_mut_unseals() {
+        let mut buf = Rr3FrameBuf::rr3_new(hdr(3));
+        buf.rr3_payload_mut().copy_from_slice(b"abc");
+        buf.rr3_seal();
+        assert!(buf.rr3_sealed());
+        buf.rr3_payload_mut()[0] = b'x';
+        assert!(!buf.rr3_sealed(), "改动载荷后封签必须失效");
+        assert!(
+            buf.rr3_as_sealed_bytes().is_err(),
+            "未 re-seal 不得给出可发字节"
+        );
+        buf.rr3_seal();
+        assert_eq!(buf.rr3_payload(), b"xbc");
+        assert!(buf.rr3_as_sealed_bytes().is_ok());
     }
 
     /// 值视图 ↔ 缓冲 双向往返不丢字段
