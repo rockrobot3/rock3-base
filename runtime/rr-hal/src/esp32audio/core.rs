@@ -29,6 +29,12 @@ pub(super) const RR3_BRIDGE_STAT_PERIOD: Duration = Duration::from_secs(600);
 /// SIGKILL/整机断电后，板侧不再对着无人 UART 空转推流。
 pub(super) const RR3_PING_PERIOD: Duration = Duration::from_secs(5);
 
+/// 写侧等待预算（毫秒；批653）：本连接写面只有命令帧/心跳空行/`AUDIO ON|OFF`
+/// 短行，1s 与 ESP32 请求面（`RR3_WRITE_WAIT_MS`）同档。板死且发送队列满时
+/// 写线程必须能醒——读线程据此把"心跳/命令写不动"转成断链重连，而不是静默
+/// 挂死在 write(2) 上（读侧早有 `READ_TIMEOUT_MS` 出口，写侧此前没有）。
+pub(super) const RR3_AUDIO_WRITE_WAIT_MS: u32 = 1000;
+
 /// open 配置校验（纯函数）：板面流事实（16k/双声道/s16le）钉定，配置须同款。
 /// 不匹配回 `InvalidParam` 并指路 config-esp32.toml——单声道缺省配置误吃
 /// esp32 档时在探活期就点名，不静默出交织垃圾。
@@ -49,10 +55,13 @@ pub(super) fn rr3_esp32_cfg_check(cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
 }
 
 /// 开口 + 握手（首连/重连同款路径）：open 自带 flock 排他（跨进程第二 opener
-/// 当场被拒）→ `audio_session::handshake`（settle/防御 OFF/ON 应答扫描）。
+/// 当场被拒）→ 写预算定档（批653）→ `audio_session::handshake`（settle/防御
+/// OFF/ON 应答扫描）。写预算先于握手生效：握手行与后续心跳/命令同走一条
+/// "发送队列满即 `TimedOut`"的逃逸路径，调用方按开口/写失败转重连。
 fn rr3_esp32_audio_open(path: &Path, baud: u32) -> Result<Rr3UartConn, String> {
     let mut conn =
         Rr3UartConn::open_with_baud(path, baud).map_err(|e| format!("open 失败: {e}"))?;
+    conn.rr3_wr_timeout_ms(RR3_AUDIO_WRITE_WAIT_MS);
     handshake(&mut conn).map_err(|e| format!("握手失败: {e}"))?;
     Ok(conn)
 }
