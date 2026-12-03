@@ -296,3 +296,49 @@ per_instance = false
         "{errs:?}"
     );
 }
+
+/// 批641 类型门：非字符串标量、非数组/含非串项的 requires/derives、非布尔位
+/// 都点名，不静默折缺省（logic 角色的非数组 requires 不得冒充显式空）。
+#[test]
+fn role_typed() {
+    let bad = rr3_role_parse(
+        r#"
+[[role]]
+name = "a.axis"
+slot = 7
+kind = "signal"
+iface = "Rr3PwmServo"
+requires = "controller"
+derives = ["pwm_chip"]
+direction = "out"
+droppable = "true"
+[[role]]
+name = "a.link"
+slot = "net.wifi"
+kind = "logic"
+iface = "Rr3Link"
+requires = []
+derives = [1]
+direction = "io"
+"#,
+    );
+    let errs = bad.rr3_role_check();
+    let named = |s: &str| errs.iter().any(|e| e.contains(s));
+    assert!(
+        named("role a.axis 的 slot 应为字符串（实为 7）"),
+        "{errs:?}"
+    );
+    assert!(
+        named("role a.axis 的 requires 应为字符串数组（实为 \"controller\"）"),
+        "{errs:?}"
+    );
+    assert!(
+        named("role a.axis 的 droppable 应为布尔（实为 \"true\"）"),
+        "{errs:?}"
+    );
+    assert!(named("role a.link 的 derives 含非字符串项 1"), "{errs:?}");
+    assert!(
+        !named("缺 slot 外键") && !named("requires 为空") && !named("缺 iface 外键"),
+        "类型错不得冒充缺/为空: {errs:?}"
+    );
+}

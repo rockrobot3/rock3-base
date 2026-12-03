@@ -39,6 +39,9 @@ pub struct Rr3RoleEntry {
     /// 同一 (slot, group) 内是**同一物理位置的可替代实现**（如 ui.face 的
     /// SPI 点阵与 I2C OLED），装载期只需组内至少一条 [pins] 绑定。
     group: String,
+    /// 条目内类型/形状缺陷（非字符串、非数组、数组含非串项、非布尔的原值渲染）；
+    /// 空 = 形状合法。形状错不冒充"缺外键/为空"，由 `rr3_role_check` 逐条点名。
+    shape: Vec<String>,
 }
 
 /// 一册角色表（不可变快照）：role 名 → 登记面
@@ -76,48 +79,80 @@ fn rr3_role_row(table: &mut Rr3RoleTable, r: &toml::Table) {
         .insert(name.to_string(), rr3_role_entry(name, r));
 }
 
-/// 角色表字段读取（缺键/错型回落空串）。
-fn rr3_role_field(r: &toml::Table, key: &str) -> String {
-    r.get(key).and_then(Value::as_str).unwrap_or("").to_string()
+/// 角色表字段读取：缺键给空串；非字符串按原值渲染并记形状缺陷（不静默折缺省）。
+fn rr3_role_field(r: &toml::Table, key: &str, shape: &mut Vec<String>) -> String {
+    let Some(v) = r.get(key) else {
+        return String::new();
+    };
+    if v.as_str().is_none() {
+        shape.push(format!("{key} 应为字符串（实为 {v}）"));
+    }
+    crate::validate::rr3_toml_text(v)
 }
 
-/// 角色表字符串数组读取（缺键/错型回落空表，非串项跳过）。
-fn rr3_role_list(r: &toml::Table, key: &str) -> Vec<String> {
-    r.get(key)
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+/// 角色表字符串数组读取：缺键/空数组给空集；非数组/含非串项记形状缺陷。
+fn rr3_role_list(r: &toml::Table, key: &str, shape: &mut Vec<String>) -> Vec<String> {
+    let Some(v) = r.get(key) else {
+        return Vec::new();
+    };
+    let Some(items) = v.as_array() else {
+        shape.push(format!("{key} 应为字符串数组（实为 {v}）"));
+        return Vec::new();
+    };
+    let bad: Vec<String> = items
+        .iter()
+        .filter(|i| i.as_str().is_none())
+        .map(ToString::to_string)
+        .collect();
+    if !bad.is_empty() {
+        shape.push(format!("{key} 含非字符串项 {}", bad.join("/")));
+    }
+    items
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
-/// 角色表布尔位读取（缺键/错型回落 false）。
-fn rr3_role_bool(r: &toml::Table, key: &str) -> bool {
-    r.get(key).and_then(Value::as_bool).unwrap_or(false)
+/// 角色表布尔位读取：缺键给 false；非布尔记形状缺陷（不静默按 false 收）。
+fn rr3_role_bool(r: &toml::Table, key: &str, shape: &mut Vec<String>) -> bool {
+    let Some(v) = r.get(key) else {
+        return false;
+    };
+    let Some(b) = v.as_bool() else {
+        shape.push(format!("{key} 应为布尔（实为 {v}）"));
+        return false;
+    };
+    b
 }
 
 /// 单条 `[[role]]` 的登记面：缺键按空串/false 收（逐字段次序同旧内联构造）。
 fn rr3_role_entry(name: &str, r: &toml::Table) -> Rr3RoleEntry {
+    let mut shape = Vec::new();
+    let slot = rr3_role_field(r, "slot", &mut shape);
+    let kind = rr3_role_field(r, "kind", &mut shape);
+    let iface = rr3_role_field(r, "iface", &mut shape);
+    let direction = rr3_role_field(r, "direction", &mut shape);
+    let requires = rr3_role_list(r, "requires", &mut shape);
+    let derives = rr3_role_list(r, "derives", &mut shape);
     Rr3RoleEntry {
-        slot: rr3_role_field(r, "slot"),
-        kind: rr3_role_field(r, "kind"),
-        iface: rr3_role_field(r, "iface"),
-        requires: rr3_role_list(r, "requires"),
-        derives: rr3_role_list(r, "derives"),
-        direction: rr3_role_field(r, "direction"),
-        droppable: rr3_role_bool(r, "droppable"),
-        input_only_ok: rr3_role_bool(r, "input_only_ok"),
-        per_instance: rr3_role_bool(r, "per_instance"),
-        group: rr3_role_group_field(r, name),
+        slot,
+        kind,
+        iface,
+        requires,
+        derives,
+        direction,
+        droppable: rr3_role_bool(r, "droppable", &mut shape),
+        input_only_ok: rr3_role_bool(r, "input_only_ok", &mut shape),
+        per_instance: rr3_role_bool(r, "per_instance", &mut shape),
+        group: rr3_role_group_field(r, name, &mut shape),
+        shape,
     }
 }
 
 /// 绑定组缺省语义：`group` 缺键/空串 = 角色名本身（各自成组，既有角色零波及）。
-fn rr3_role_group_field(r: &toml::Table, name: &str) -> String {
-    let g = rr3_role_field(r, "group");
+fn rr3_role_group_field(r: &toml::Table, name: &str, shape: &mut Vec<String>) -> String {
+    let g = rr3_role_field(r, "group", shape);
     if g.is_empty() {
         name.to_string()
     } else {
@@ -214,6 +249,9 @@ impl Rr3RoleTable {
 
 /// 单条角色的形状判据（判据与文案次序同旧实现）。
 fn rr3_role_one(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
+    for s in &e.shape {
+        errs.push(format!("role {name} 的 {s}"));
+    }
     rr3_role_slot_chk(name, e, errs);
     rr3_role_kind_chk(name, e, errs);
     rr3_role_iface_chk(name, e, errs);
@@ -226,8 +264,15 @@ fn rr3_role_one(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
     // 逐条点名钉住（roles.rs / contract.rs 各一份名单）。
 }
 
+impl Rr3RoleEntry {
+    /// 该键是否已有形状缺陷点名（形状错不冒充"缺外键/为空"）。
+    fn rr3_role_shape_named(&self, key: &str) -> bool {
+        self.shape.iter().any(|s| s.starts_with(key))
+    }
+}
+
 fn rr3_role_slot_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
-    if e.slot.is_empty() {
+    if e.slot.is_empty() && !e.rr3_role_shape_named("slot") {
         errs.push(format!(
             "role {name} 缺 slot 外键（→ contracts/slots.toml）"
         ));
@@ -244,7 +289,7 @@ fn rr3_role_kind_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
 }
 
 fn rr3_role_iface_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
-    if e.iface.is_empty() {
+    if e.iface.is_empty() && !e.rr3_role_shape_named("iface") {
         errs.push(format!(
             "role {name} 缺 iface 外键（→ RR3_ASSEMBLE_HANDLE_TRAITS）"
         ));
@@ -257,7 +302,7 @@ fn rr3_role_iface_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
 /// （controller/addr/physical 等）必须由角色说清，留空即红。
 /// 显式性由 CI 契约测试逐条点名钉住（与 derives 显式空的处置同款）。
 fn rr3_role_req_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
-    if e.requires.is_empty() && e.kind != "logic" {
+    if e.requires.is_empty() && e.kind != "logic" && !e.rr3_role_shape_named("requires") {
         errs.push(format!(
             "role {name} 的 requires 为空（kind={} 无逻辑豁免，须列必填引脚字段）",
             e.kind
