@@ -27,14 +27,15 @@ const RR3_EVIDENCE_KEYS: [&str; 6] = [
     "recorder",
 ];
 
-/// 证据引用形制判定：`<形态>/<编号>`——形态段非空且不含空白；编号段恰好
-/// 四位十进制数字（0001 起，四位零填充）。形制不合的引用在任何消费面直接拒，
-/// 不到"查文件"那一步。
+/// 证据引用形制判定：`<形态>/<编号>`——形态段非空、无空白、且是单段目录名
+/// （不是 `.`/`..`，不含 Windows 分隔符）；编号段恰好四位十进制数字（0001 起，
+/// 四位零填充）。形制不合的引用在任何消费面直接拒，不到"查文件"那一步。
 pub fn rr3_evidence_ref_ok(reference: &str) -> bool {
     let Some((form, num)) = reference.split_once('/') else {
         return false;
     };
-    // 形态段：非空、无空白（斜杠不可能出现在本段——split_once 只切第一个 '/'）
+    // 形态段：单段目录名（判据在 rr3_ref_form_ok；斜杠不可能出现在本段——
+    // split_once 只切第一个 '/'）
     if !rr3_ref_form_ok(form) {
         return false;
     }
@@ -47,9 +48,14 @@ fn rr3_ref_num_ok(num: &str) -> bool {
     num.len() == 4 && num.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// 形态段合法：非空且不含空白。
+/// 形态段合法：非空、无空白、是证据根下的**单段目录名**——`..`/`.` 不是目录名
+/// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符。
 fn rr3_ref_form_ok(form: &str) -> bool {
-    !form.is_empty() && !form.chars().any(char::is_whitespace)
+    !form.is_empty()
+        && form != "."
+        && form != ".."
+        && !form.chars().any(char::is_whitespace)
+        && !form.contains('\\')
 }
 
 /// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `docs/evidence`），
@@ -238,6 +244,12 @@ mod tests {
         assert!(!rr3_evidence_ref_ok("对拍0001"), "缺斜杠红");
         assert!(!rr3_evidence_ref_ok("/0001"), "形态段空红");
         assert!(!rr3_evidence_ref_ok("对 拍/0001"), "形态段含空白红");
+        assert!(
+            !rr3_evidence_ref_ok("../0001"),
+            "形态段 .. 红（越出证据容器）"
+        );
+        assert!(!rr3_evidence_ref_ok("./0001"), "形态段 . 红");
+        assert!(!rr3_evidence_ref_ok("a\\b/0001"), "形态段含反斜杠红");
         assert!(!rr3_evidence_ref_ok("对拍/"), "编号段空红");
         assert!(!rr3_evidence_ref_ok("对拍"), "整体缺编号红");
     }

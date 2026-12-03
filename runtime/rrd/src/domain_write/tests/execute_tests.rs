@@ -246,6 +246,25 @@ fn severe_mv_write_line() {
     );
 }
 
+/// 应答如实（批622）：armed=false 携带过期证据 → 档内写 none，应答/留痕也回
+/// none（旧实现回声输入，审计面会把旧引用当成本次落盘证据）。
+#[cfg(unix)]
+#[test]
+fn armed_false_echo_none() {
+    let fx = fixture();
+    write_evidence(&fx.dir, "实测", 1); // 输入引用"看起来真实"，仍不得回声
+    let mut p = rr3_write_parse(&json!({
+        "target": "domain", "name": "rail5v", "key": "armed",
+        "value": false, "evidence": "实测/0001"
+    }))
+    .unwrap();
+    p.confirm = Some(true);
+    let v = rr3_write_execute(&fx.paths, &p).expect("解除武装应成功");
+    assert_eq!(v["evidence"], "none", "应答须回档内生效证据");
+    let after = std::fs::read_to_string(&fx.paths.profile).unwrap();
+    assert!(after.contains("evidence = \"none\""), "{after}");
+}
+
 /// 并发串行化（B38 审计）：两个不同键的写并发——执行段锁下两改都在，
 /// 无丢写、无候选 tmp 互踩（不加锁时候选档被对方先清后建，预核与提交
 /// 各读一份文本，偶发丢写）。窗口极窄，本用例是串行化回归钉不是竞态证明。

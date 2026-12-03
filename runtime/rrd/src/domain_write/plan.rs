@@ -110,24 +110,21 @@ impl Rr3DomainWriteParams {
 }
 
 /// domain 落点写编排（`[[supplies.domain]]` 域块键行手术 → 装载预核 → 原子写回
-/// → 记账重记）。
+/// → 记账重记）。应答与留痕只用计划里的**生效证据**，不回显输入（`armed=false`
+/// 的档内值是 `none`，回显入参会把过期引用当成本次落盘证据）。
 #[cfg(unix)]
 fn rr3_write_domain(
     paths: &Rr3DomainWritePaths,
     params: &Rr3DomainWriteParams,
 ) -> Result<Value, (Rr3StatusCode, String)> {
     let (text, dom) = rr3_domain_read(paths, params)?;
-    let (old_value, updates) = rr3_domain_plan(paths, params, &dom)?;
+    let (old_value, updates, evidence) = rr3_domain_plan(paths, params, &dom)?;
     let boot = rr3_domain_commit(paths, &text, params, &updates)?;
     let relogged = rr3_domain_relog(paths, &boot);
     let new_value = rr3_json_value(&params.value);
     crate::rr3_log(&format!(
         "domain 写口: {}.{} {}→{}（evidence {}，effective boot——下次 rrd 装载投影）",
-        params.name,
-        params.key,
-        old_value,
-        new_value,
-        params.evidence.as_deref().unwrap_or("none"),
+        params.name, params.key, old_value, new_value, evidence,
     ));
     Ok(json!({
         "ok": true,
@@ -136,7 +133,7 @@ fn rr3_write_domain(
         "key": params.key,
         "old": old_value,
         "new": new_value,
-        "evidence": params.evidence,
+        "evidence": evidence,
         "effective": "boot",
         "contracts_relogged": relogged,
     }))
@@ -196,24 +193,25 @@ fn rr3_profile_load(
 #[cfg(unix)]
 type Rr3DomainUpdates = Vec<(&'static str, String)>;
 
-/// 写入计划：旧值提取 + 键行更新集（armed 与 evidence 成对，severe_mv 必携证据）
+/// 写入计划：旧值提取 + 键行更新集 + **档内生效证据**（第三元供应答/留痕；
+/// `armed=false` 恒为 `none`，其余两写为核验过的引用）。
 #[cfg(unix)]
 pub(super) fn rr3_domain_plan(
     paths: &Rr3DomainWritePaths,
     params: &Rr3DomainWriteParams,
     dom: &crate::profile::Rr3Domain,
-) -> Result<(Value, Rr3DomainUpdates), (Rr3StatusCode, String)> {
+) -> Result<(Value, Rr3DomainUpdates, String), (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
     let plan = match (params.key.as_str(), &params.value) {
         // armed 写：evidence 联动（成对纪律——写面直接落出⑥-e 要求的档内形状）
         ("armed", Rr3WriteValue::Bool(armed)) => rr3_plan_armed(paths, params, dom, *armed)?,
         ("severe_mv", Rr3WriteValue::Num(n)) => {
-            rr3_take_evidence(
+            let ev = rr3_take_evidence(
                 &paths.profile,
                 params.evidence.clone(),
                 "severe_mv 安全写必携证据引用 params.evidence（B-15 ③）",
             )?;
-            (json!(dom.severe_mv), vec![("severe_mv", n.to_string())])
+            (json!(dom.severe_mv), vec![("severe_mv", n.to_string())], ev)
         }
         // 键/值型不配：parse 层白名单已裁，正常到不了；但参数结构对库内可见可构造，
         // 不变式破损必须落成"拒"而不是 panic——写面在守护线程里，panic 断连接丢应答。
@@ -233,7 +231,7 @@ fn rr3_plan_armed(
     params: &Rr3DomainWriteParams,
     dom: &crate::profile::Rr3Domain,
     armed: bool,
-) -> Result<(Value, Rr3DomainUpdates), (Rr3StatusCode, String)> {
+) -> Result<(Value, Rr3DomainUpdates, String), (Rr3StatusCode, String)> {
     if armed {
         let ev = rr3_take_evidence(
             &paths.profile,
@@ -246,6 +244,7 @@ fn rr3_plan_armed(
                 ("armed", "true".to_string()),
                 ("evidence", format!("\"{ev}\"")),
             ],
+            ev,
         ))
     } else {
         Ok((
@@ -254,6 +253,7 @@ fn rr3_plan_armed(
                 ("armed", "false".to_string()),
                 ("evidence", "\"none\"".to_string()),
             ],
+            "none".to_string(),
         ))
     }
 }
