@@ -233,7 +233,9 @@ const RR3_ACCEPT_ERR_BACKOFF: Duration = Duration::from_millis(200);
 const RR3_LOG_WINDOW: Duration = Duration::from_secs(5);
 
 /// 同步日志节流器：首条即时、窗口内只计数、窗口到点汇总。
-/// 返回 `Some(n)` = 应打印（n = 上次打印以来被压的次数，首条为 0）；`None` = 本窗口内不打印。
+/// 返回 `Some((被压次数, 跨度))` = 应打印（首条为 `(0, ZERO)`）；`None` = 本窗口内不打印。
+/// 跨度是"距上次打印"的真实间隔，不是窗口常量——风暴中断后再来一条时，被压的那些
+/// 可能发生在很久以前，汇总必须说真话（批635）。
 #[derive(Default)]
 struct Rr3LogGate {
     last: Option<Instant>,
@@ -241,20 +243,22 @@ struct Rr3LogGate {
 }
 
 impl Rr3LogGate {
-    fn rr3_note(&mut self, now: Instant, window: Duration) -> Option<u64> {
+    fn rr3_note(&mut self, now: Instant, window: Duration) -> Option<(u64, Duration)> {
         match self.last {
             None => {
                 self.last = Some(now);
-                Some(0)
+                Some((0, Duration::ZERO))
             }
-            Some(t) if now.saturating_duration_since(t) >= window => {
-                let n = std::mem::take(&mut self.suppressed);
-                self.last = Some(now);
-                Some(n)
-            }
-            Some(_) => {
-                self.suppressed = self.suppressed.saturating_add(1);
-                None
+            Some(t) => {
+                let span = now.saturating_duration_since(t);
+                if span >= window {
+                    let n = std::mem::take(&mut self.suppressed);
+                    self.last = Some(now);
+                    Some((n, span))
+                } else {
+                    self.suppressed = self.suppressed.saturating_add(1);
+                    None
+                }
             }
         }
     }
@@ -279,13 +283,13 @@ impl Rr3RefuseGate {
         live: usize,
         max: usize,
     ) -> Option<String> {
-        let n = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        let (n, span) = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
         Some(if n == 0 {
             format!("连接数超上限 {max}，拒绝新连接（在服 {live} 条）")
         } else {
             format!(
-                "连接数超上限 {max}，拒绝新连接（在服 {live} 条；过去 {}s 另有 {n} 次拒连未逐条打印）",
-                RR3_LOG_WINDOW.as_secs()
+                "连接数超上限 {max}，拒绝新连接（在服 {live} 条；距上次打印 {}s，其间另有 {n} 次拒连未逐条打印）",
+                span.as_secs()
             )
         })
     }
@@ -300,13 +304,13 @@ pub(super) struct Rr3AcceptErrGate {
 impl Rr3AcceptErrGate {
     /// 记一次 accept 失败：应打印时返回文案，否则计入被压次数并返回 `None`。
     pub(super) fn rr3_accept_err_note(&mut self, now: Instant, err: &str) -> Option<String> {
-        let n = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        let (n, span) = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
         Some(if n == 0 {
             format!("accept 失败（继续服务）: {err}")
         } else {
             format!(
-                "accept 失败（继续服务）: {err}（过去 {}s 另有 {n} 次未逐条打印）",
-                RR3_LOG_WINDOW.as_secs()
+                "accept 失败（继续服务）: {err}（距上次打印 {}s，其间另有 {n} 次未逐条打印）",
+                span.as_secs()
             )
         })
     }

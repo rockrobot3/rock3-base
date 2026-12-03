@@ -55,6 +55,11 @@ fn refuse_summarizes() {
         .rr3_refuse_note(t0 + Duration::from_secs(5), 64, 64)
         .expect("窗口到点必须汇总");
     assert!(sum.contains("另有 2 次"), "汇总须带被压次数: {sum}");
+    assert!(sum.contains("距上次打印 5s"), "跨度按真实间隔: {sum}");
+    assert!(
+        !first.contains("距上次打印"),
+        "首条没有上一次可参照: {first}"
+    );
     assert!(
         g.rr3_refuse_note(t0 + Duration::from_secs(5), 64, 64)
             .is_none(),
@@ -65,6 +70,28 @@ fn refuse_summarizes() {
         .expect("下一窗口到点必须再汇总");
     assert!(sum.contains("在服 63 条"), "汇总须带当前在服数: {sum}");
     assert!(sum.contains("另有 1 次"), "新窗口只数本窗口内: {sum}");
+}
+
+/// 风暴中断后隔很久再来一条：汇总的跨度必须说真实间隔，不能写死窗口常量（批635）
+/// ——被压的那几次可能发生在几小时前，写"过去 5s"会误导排障（把旧峰值当成当前态）。
+#[test]
+fn refuse_span_honest() {
+    let mut g = Rr3RefuseGate::default();
+    let t0 = Instant::now();
+    assert!(g.rr3_refuse_note(t0, 64, 64).is_some());
+    for _ in 0..3 {
+        assert!(g
+            .rr3_refuse_note(t0 + Duration::from_millis(100), 64, 64)
+            .is_none());
+    }
+    let sum = g
+        .rr3_refuse_note(t0 + Duration::from_secs(3600), 64, 64)
+        .expect("窗口到点汇总");
+    assert!(
+        sum.contains("距上次打印 3600s"),
+        "跨度必须是真实间隔: {sum}"
+    );
+    assert!(sum.contains("其间另有 3 次"), "{sum}");
 }
 
 /// accept 失败日志同窗口节流：首条带原因、窗口内只计数、到点汇总被压次数
@@ -94,6 +121,7 @@ fn accept_err_summarizes() {
         .rr3_accept_err_note(t0 + Duration::from_secs(5), "Too many open files")
         .expect("窗口到点必须汇总");
     assert!(sum.contains("另有 2 次"), "汇总须带被压次数: {sum}");
+    assert!(sum.contains("距上次打印 5s"), "跨度按真实间隔: {sum}");
 }
 
 /// 低电兜底点名帧的形状钉死（0.0.2 Q4）：Notification、src=rrd、dst=广播、
