@@ -30,3 +30,11 @@ pub(crate) fn rr3_type_err(path: &str, kind: &str, v: &toml::Value) -> String {
 pub(crate) fn rr3_item_err(path: &str, idx: usize, v: &toml::Value) -> String {
     format!("字段 {path} 第 {} 项应为字符串，实际为 {v:?}", idx + 1)
 }
+
+/// TOML 值文本化：字符串直取，其余按原值渲染（字符串值因此不带引号、非串值不会
+/// 冒充合法值）。解析层用它在缺省位置保留原文，交值域门按同一文本点名。
+pub(crate) fn rr3_toml_text(v: &toml::Value) -> String {
+    v.as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| v.to_string())
+}

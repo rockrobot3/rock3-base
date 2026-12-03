@@ -33,6 +33,9 @@ pub struct Rr3DeviceEntry {
     id_reg: Option<(i64, i64)>,
     peak_ma: i64,
     mate: String,
+    /// 条目内类型/形状缺陷（非数组、含非字符串/非整数项的原值渲染）；
+    /// 空 = 形状合法。形状错不冒充"为空/缺失"，由 `rr3_dev_check` 逐条点名。
+    shape: Vec<String>,
 }
 
 /// 一册器件表（不可变快照）：型号名 → 登记面
@@ -63,40 +66,83 @@ pub fn rr3_dev_parse(text: &str) -> Rr3DeviceTable {
     table
 }
 
-/// 单条 `[[device]]`：model 必填（缺省整条不收），其余键按各自缺省收。
+/// 单条 `[[device]]`：model 必填（缺省整条不收），其余键按各自缺省收；
+/// 类型/形状缺陷记入 `shape` 交 `rr3_dev_check` 点名（不静默折缺省）。
 fn rr3_dev_one(d: &toml::Table) -> Option<(&str, Rr3DeviceEntry)> {
     let model = d.get("model").and_then(Value::as_str)?;
-    let id_reg = rr3_dev_id_reg(d);
+    let (addrs, addr_shape) = rr3_dev_str_items(d, "addrs");
+    let (baud_ok, baud_shape) = rr3_dev_int_items(d, "baud_ok");
+    let (peak_ma, peak_shape) = rr3_dev_peak(d);
     let entry = Rr3DeviceEntry {
-        bus: d
-            .get("bus")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        addrs: d
-            .get("addrs")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        baud_ok: d
-            .get("baud_ok")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_integer).collect())
-            .unwrap_or_default(),
-        id_reg,
-        peak_ma: d.get("peak_ma").and_then(Value::as_integer).unwrap_or(0),
-        mate: d
-            .get("mate")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        bus: rr3_dev_text(d, "bus"),
+        addrs,
+        baud_ok,
+        id_reg: rr3_dev_id_reg(d),
+        peak_ma,
+        mate: rr3_dev_text(d, "mate"),
+        shape: [addr_shape, baud_shape, peak_shape]
+            .into_iter()
+            .flatten()
+            .collect(),
     };
     Some((model, entry))
+}
+
+/// 取标量键文本：缺键给空串；非字符串按 TOML 原值渲染（值域门按同一文本点名）。
+fn rr3_dev_text(d: &toml::Table, key: &str) -> String {
+    d.get(key)
+        .map(crate::validate::rr3_toml_text)
+        .unwrap_or_default()
+}
+
+/// 字符串数组键：缺键/空数组给空集；非数组/含非字符串项记形状缺陷（不静默丢弃）。
+fn rr3_dev_str_items(d: &toml::Table, key: &str) -> (Vec<String>, Option<String>) {
+    let Some(v) = d.get(key) else {
+        return (Vec::new(), None);
+    };
+    let Some(items) = v.as_array() else {
+        return (
+            Vec::new(),
+            Some(format!("{key} 应为字符串数组（实为 {v}）")),
+        );
+    };
+    let good = items.iter().filter_map(Value::as_str).map(str::to_string);
+    let bad: Vec<String> = items
+        .iter()
+        .filter(|i| i.as_str().is_none())
+        .map(ToString::to_string)
+        .collect();
+    let shape = (!bad.is_empty()).then(|| format!("{key} 含非字符串项 {}", bad.join("/")));
+    (good.collect(), shape)
+}
+
+/// 整数数组键（baud_ok）：非数组/含非整数项记形状缺陷（不静默丢弃）。
+fn rr3_dev_int_items(d: &toml::Table, key: &str) -> (Vec<i64>, Option<String>) {
+    let Some(v) = d.get(key) else {
+        return (Vec::new(), None);
+    };
+    let Some(items) = v.as_array() else {
+        return (Vec::new(), Some(format!("{key} 应为整数数组（实为 {v}）")));
+    };
+    let good = items.iter().filter_map(Value::as_integer);
+    let bad: Vec<String> = items
+        .iter()
+        .filter(|i| i.as_integer().is_none())
+        .map(ToString::to_string)
+        .collect();
+    let shape = (!bad.is_empty()).then(|| format!("{key} 含非整数项 {}", bad.join("/")));
+    (good.collect(), shape)
+}
+
+/// peak_ma：非整数按 0 收并记形状缺陷；缺键不记（交由 `≤ 0` 判据点名"缺失"）。
+fn rr3_dev_peak(d: &toml::Table) -> (i64, Option<String>) {
+    let Some(v) = d.get("peak_ma") else {
+        return (0, None);
+    };
+    match v.as_integer() {
+        Some(n) => (n, None),
+        None => (0, Some(format!("peak_ma 应为整数（实为 {v}）"))),
+    }
 }
 
 /// 器件级在位探测寄存器 `id_reg = { addr, expect }`：缺键/类型不合按缺省收。
@@ -174,10 +220,20 @@ impl Rr3DeviceTable {
 
 /// 单条器件的形状错误（逐条点名，文案与判据次序不变）。
 fn rr3_dev_entry_errs(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
+    for s in &e.shape {
+        errs.push(format!("device {model} 的 {s}"));
+    }
     rr3_dev_id_errs(model, e, errs);
     rr3_dev_addr_errs(model, e, errs);
     rr3_dev_baud_err(model, e, errs);
     rr3_dev_peak_err(model, e, errs);
+}
+
+impl Rr3DeviceEntry {
+    /// 该键是否已有形状缺陷点名（形状错不再冒充"为空/缺失"）。
+    fn rr3_dev_shape_named(&self, key: &str) -> bool {
+        self.shape.iter().any(|s| s.starts_with(key))
+    }
 }
 
 /// model 非空 + bus 在册。
@@ -198,9 +254,9 @@ fn rr3_dev_bus_err(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
     }
 }
 
-/// I2C 类地址集必填 + 地址项非空。
+/// I2C 类地址集必填 + 地址项非空（形状错不冒充"为空"）。
 fn rr3_dev_addr_errs(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
-    if rr3_dev_bus_blank(e) {
+    if rr3_dev_bus_blank(e) && !e.rr3_dev_shape_named("addrs") {
         errs.push(format!(
             "device {model} 是 I2C 类但 addrs 为空（合法地址集必填——装机写集外地址即红）"
         ));
@@ -222,18 +278,18 @@ fn rr3_dev_bus_blank(e: &Rr3DeviceEntry) -> bool {
     e.bus == "i2c" && e.addrs.is_empty()
 }
 
-/// baud_ok 非空。
+/// baud_ok 非空（形状错不冒充"为空"）。
 fn rr3_dev_baud_err(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
-    if e.baud_ok.is_empty() {
+    if e.baud_ok.is_empty() && !e.rr3_dev_shape_named("baud_ok") {
         errs.push(format!(
             "device {model} 的 baud_ok 为空（速率取值域必填——坑 7 的落点，不在册即拒 boot）"
         ));
     }
 }
 
-/// peak_ma 为正。
+/// peak_ma 为正（类型错不冒充"缺失或 ≤ 0"）。
 fn rr3_dev_peak_err(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
-    if e.peak_ma <= 0 {
+    if e.peak_ma <= 0 && !e.rr3_dev_shape_named("peak_ma") {
         errs.push(format!(
             "device {model} 的 peak_ma 缺失或 ≤ 0（校验⑨ 预算分母的事实源，0 会让预算恒过）"
         ));
@@ -337,5 +393,48 @@ peak_ma = 10
         assert!(errs
             .iter()
             .any(|e| e.contains("X4") && e.contains("baud_ok 为空")));
+    }
+
+    /// 批640 类型门：非字符串/非整数与数组项坏形都点名，不静默丢弃、
+    /// 不冒充"为空/缺失"（与格位表/主题 status 同一口径）。
+    #[test]
+    fn device_typed() {
+        let table = rr3_dev_parse(
+            r#"
+[[device]]
+model = "X1"
+bus = 5
+addrs = "0x40"
+baud_ok = [100000, "400000"]
+peak_ma = "700"
+
+[[device]]
+model = "X2"
+bus = "i2c"
+addrs = [64]
+baud_ok = [100000]
+peak_ma = 10
+"#,
+        );
+        let errs = table.rr3_dev_check();
+        let named = |s: &str| errs.iter().any(|e| e.contains(s));
+        assert!(named("device X1 的 bus 非法: 5"), "{errs:?}");
+        assert!(
+            named("device X1 的 addrs 应为字符串数组（实为 \"0x40\"）"),
+            "{errs:?}"
+        );
+        assert!(
+            named("device X1 的 baud_ok 含非整数项 \"400000\""),
+            "{errs:?}"
+        );
+        assert!(
+            named("device X1 的 peak_ma 应为整数（实为 \"700\"）"),
+            "{errs:?}"
+        );
+        assert!(named("device X2 的 addrs 含非字符串项 64"), "{errs:?}");
+        assert!(
+            !named("addrs 为空") && !named("baud_ok 为空") && !named("peak_ma 缺失或 ≤ 0"),
+            "类型错不得冒充为空/缺失: {errs:?}"
+        );
     }
 }

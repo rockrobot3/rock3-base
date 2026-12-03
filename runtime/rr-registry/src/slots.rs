@@ -80,14 +80,9 @@ fn rr3_slot_row(s: &toml::Table) -> Rr3SlotEntry {
 
 /// 取标量键文本：缺键给空串；非字符串按 TOML 原值渲染（值域门按同一文本点名）。
 fn rr3_slot_text(s: &toml::Table, key: &str) -> String {
-    s.get(key).map(rr3_val_text).unwrap_or_default()
-}
-
-/// 单值文本：字符串直取，其余按 TOML 原值渲染（非字符串因此不会冒充合法值）。
-fn rr3_val_text(v: &Value) -> String {
-    v.as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| v.to_string())
+    s.get(key)
+        .map(crate::validate::rr3_toml_text)
+        .unwrap_or_default()
 }
 
 /// `tier_scope` 解析：缺键为空集；数组逐项取文本；非数组整值入册，
