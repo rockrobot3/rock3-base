@@ -362,4 +362,26 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), arms.len(), "分派表不得有重复键");
     }
+
+    /// 应答体两分支的线形：Ok 出 `result` 信封、Err 出 `error` 信封，id 原样回传。
+    /// e2e 只覆盖"臂成功"与"参数坏形被拒"两路；ctl 臂自身的 Err（如 logs 超帽）
+    /// 线上难构造——这里直接钉构造器，两个 builders 被对调时单测即红。
+    #[test]
+    fn ctl_payload_shapes() {
+        let ok = rr3_ctl_payload(7, &Ok(json!({"n": 1})));
+        let v: Value = serde_json::from_slice(&ok).expect("Ok 应答须是合法 JSON");
+        assert_eq!(v["id"], 7, "id 须原样回传");
+        assert_eq!(v["result"]["n"], 1, "Ok 须走 result 信封");
+        assert!(v.get("error").is_none(), "Ok 不得带 error 键");
+        let err = rr3_ctl_payload(9, &Err((Rr3StatusCode::Invalid, "坏形".to_string())));
+        let v: Value = serde_json::from_slice(&err).expect("Err 应答须是合法 JSON");
+        assert_eq!(v["id"], 9, "id 须原样回传");
+        assert_eq!(
+            v["error"]["code"],
+            Rr3StatusCode::Invalid as i32,
+            "Err 须走 error 信封且状态码原样"
+        );
+        assert_eq!(v["error"]["message"], "坏形", "错误文案须原样");
+        assert!(v.get("result").is_none(), "Err 不得带 result 键");
+    }
 }
