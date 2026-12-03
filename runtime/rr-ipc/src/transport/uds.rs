@@ -24,7 +24,10 @@ pub struct Rr3UdsListener {
 
 impl Rr3TransportEndpoint for Rr3UdsListener {
     /// 删上一次运行残留的 socket 文件。不存在 = 已干净，`Ok(())`。
+    /// 路径上不是套接字（普通文件/目录/符号链接）= 部署事故：拒删并点名
+    /// （批609 的守卫下沉到本方法，任何调用顺序都不会误删用户数据）。
     fn rr3_cleanup(path: &Path) -> io::Result<()> {
+        Self::rr3_sock_guard(path)?;
         let Err(e) = std::fs::remove_file(path) else {
             return Ok(());
         };
@@ -90,14 +93,14 @@ impl Rr3UdsListener {
                 ),
             ));
         }
-        Self::rr3_sock_guard(path)?;
         Self::rr3_cleanup(path)?;
         Self::rr3_bind(path)
     }
 
-    /// 死文件清理前的形状守卫：端点路径上允许的是套接字文件或空位。普通文件/目录/
-    /// 符号链接出现在这里 = 部署事故（`--socket` 指错），删掉可能毁用户数据——
-    /// fail-closed 点名，交人工处置（批609）。
+    /// 端点路径形状守卫（`rr3_cleanup` 内部单点，批648 自独占 bind 下沉）：路径上
+    /// 允许的是套接字文件或空位。普通文件/目录/符号链接出现在这里 = 部署事故
+    /// （`--socket` 指错），删掉可能毁用户数据——fail-closed 点名，交人工处置
+    /// （批609）。
     fn rr3_sock_guard(path: &Path) -> io::Result<()> {
         use std::os::unix::fs::FileTypeExt;
         match std::fs::symlink_metadata(path) {
@@ -143,14 +146,23 @@ mod tests {
         Rr3Header::rr3_hdr_broadcast(opcode::SEND, payload_len)
     }
 
-    /// cleanup 对不存在的路径不报错；对存在的 socket 文件删干净
+    /// cleanup 对不存在的路径不报错；残留 socket 删干净；普通文件拒删且原样保留
+    /// （批648：守卫下沉到 cleanup 自身，任何调用顺序都不误删用户数据）
     #[test]
-    fn uds_idempotent() {
+    fn uds_cleanup_guard() {
         let p = tmp_sock("cleanup");
         Rr3UdsListener::rr3_cleanup(&p).expect("不存在也须 Ok");
-        std::fs::write(&p, b"stale").expect("造残留文件");
-        Rr3UdsListener::rr3_cleanup(&p).expect("残留须被清掉");
+        {
+            let _l = Rr3UdsListener::rr3_bind(&p).expect("造残留 socket");
+        }
+        assert!(p.exists(), "drop 后 socket 文件残留");
+        Rr3UdsListener::rr3_cleanup(&p).expect("残留 socket 须被清掉");
         assert!(!p.exists());
+        std::fs::write(&p, b"ops data").expect("造普通文件");
+        let e = Rr3UdsListener::rr3_cleanup(&p).expect_err("普通文件必须拒删");
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+        assert_eq!(std::fs::read(&p).expect("普通文件须留存"), b"ops data");
+        let _ = std::fs::remove_file(&p);
     }
 
     /// bind → accept → 客户端 send_buf / 服务端 recv_buf：整帧往返，所有权随值移交
