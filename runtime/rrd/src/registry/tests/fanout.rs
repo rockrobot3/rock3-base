@@ -161,19 +161,43 @@ fn send_named_conn() {
         },
         payload,
     };
-    assert!(r.rr3_reg_send_to(t, frame.clone()));
+    assert_eq!(r.rr3_reg_send_to(t, frame.clone()), Ok(()));
     assert_eq!(
         rx.recv_timeout(std::time::Duration::from_secs(1))
             .unwrap()
             .payload,
         frame.payload
     );
-    // 未知 task 与非在册号段都不投
-    assert!(!r.rr3_reg_send_to(999, frame.clone()));
-    assert!(!r.rr3_reg_send_to(rr_bus::RR3_TASK_RRD, frame.clone()));
+    // 未知 task 与非在册号段都不投（退场态）
+    assert_eq!(
+        r.rr3_reg_send_to(999, frame.clone()),
+        Err(Rr3SendMiss::Gone)
+    );
+    assert_eq!(
+        r.rr3_reg_send_to(rr_bus::RR3_TASK_RRD, frame.clone()),
+        Err(Rr3SendMiss::Gone)
+    );
     // 判死后 tx 被摘：不投
     r.rr3_reg_expire(600);
-    assert!(!r.rr3_reg_send_to(t, frame.clone()));
+    assert_eq!(r.rr3_reg_send_to(t, frame.clone()), Err(Rr3SendMiss::Gone));
+    // 队列满（慢消费者）与退场分开（批625）：连接活着、写线程在位，只是积压。
+    let (tx, rx_full) = std::sync::mpsc::sync_channel(1);
+    let mut busy = RrdRegistry::new(1000);
+    let tb = busy
+        .rr3_reg_add(&facts_exposes("rr3-simb", &[]), tx, 0)
+        .unwrap();
+    assert_eq!(busy.rr3_reg_send_to(tb, frame.clone()), Ok(()));
+    assert_eq!(
+        busy.rr3_reg_send_to(tb, frame.clone()),
+        Err(Rr3SendMiss::Full),
+        "队列满必须报背压，不得报退场"
+    );
+    drop(rx_full);
+    assert_eq!(
+        busy.rr3_reg_send_to(tb, frame.clone()),
+        Err(Rr3SendMiss::Gone),
+        "写线程已亡才是退场"
+    );
 }
 
 /// 分配从 2 起单调递增，0/1 永不出现；快照按 task 升序

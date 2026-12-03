@@ -78,7 +78,7 @@ fn rr3_pub_fan(
     parsed: &Value,
 ) -> Rr3Flow {
     if rr3_pub_forward(ctx, me, body, topic) {
-        rr3_pub_batt(ctx, topic, parsed);
+        rr3_pub_batt(ctx, me, topic, parsed);
     }
     Rr3Flow::Keep
 }
@@ -214,8 +214,8 @@ fn rr3_pub_forward(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str) -> 
 /// 下降沿恰一次点名广播 reason=battery-ok，spawn 漏斗自此放行新 spawn；重复
 /// battery/ok（旗本就没置）不重复广播。battery/low|ok 本身照常已转发，兜底是
 /// 额外动作，不截断事件流。
-fn rr3_pub_batt(ctx: &Rr3ConnCtx, topic: &str, parsed: &Value) {
-    let Some((edge, percent, voltage_mv, n)) = rr3_pub_power_latch(ctx, topic, parsed) else {
+fn rr3_pub_batt(ctx: &Rr3ConnCtx, me: &Rr3Peer, topic: &str, parsed: &Value) {
+    let Some((edge, percent, voltage_mv, n)) = rr3_pub_power_latch(ctx, me, topic, parsed) else {
         return;
     };
     rr3_log(&rr3_pub_batt_msg(topic, edge, percent, voltage_mv, n));
@@ -256,16 +256,21 @@ fn rr3_pub_levels(parsed: &Value) -> (u64, u64) {
     (percent, voltage_mv)
 }
 
-/// 低电两沿的共用机制（置旗/清旗的镜像两份只留一份）：取读数 → 旗动作
-/// （恰在沿上返回 true）→ 沿上广播 system/power。返回 `None` = 非低电主题；
-/// 非沿上返回 n=0（无广播），留痕措辞归调用侧的沿语义（两沿文案不同）。
+/// 低电两沿的共用机制（置旗/清旗的镜像两份只留一份）：**身份门与旗动作同一
+/// 临界区**（批625，`rr3_reg_lp_edge`）→ 沿上广播 system/power。返回 `None` =
+/// 非低电主题，或本连接已不是在世实例（换代/判死，旗不动）；非沿上返回 n=0
+/// （无广播），留痕措辞归调用侧的沿语义（两沿文案不同）。
 fn rr3_pub_power_latch(
     ctx: &Rr3ConnCtx,
+    me: &Rr3Peer,
     topic: &str,
     parsed: &Value,
 ) -> Option<(bool, u64, u64, usize)> {
-    let (reason, edge) = rr3_pub_edge(ctx, topic)?;
+    let (reason, raise) = rr3_pub_edge(topic)?;
     let (percent, voltage_mv) = rr3_pub_levels(parsed);
+    let edge = crate::registry::rr3_reg_with(&ctx.shared, |g| {
+        g.rr3_reg_lp_edge(&me.name, me.task, raise)
+    })?;
     if !edge {
         return Some((false, percent, voltage_mv, 0));
     }
@@ -278,11 +283,12 @@ fn rr3_pub_power_latch(
     Some((true, percent, voltage_mv, n))
 }
 
-/// 低电主题 → (广播 reason, 是否恰在沿上)：非低电主题返回 `None`。
-fn rr3_pub_edge(ctx: &Rr3ConnCtx, topic: &str) -> Option<(&'static str, bool)> {
+/// 低电主题 → (广播 reason, 是否置位)：非低电主题返回 `None`。旗动作归注册表
+/// （身份门同一临界区），本函数只做主题到策略的映射。
+fn rr3_pub_edge(topic: &str) -> Option<(&'static str, bool)> {
     match topic {
-        RR3_BATTERY_LOW_TOPIC => Some(("battery-low", rr3_lock(&ctx.shared).rr3_reg_lp_raise())),
-        RR3_BATTERY_OK_TOPIC => Some(("battery-ok", rr3_lock(&ctx.shared).rr3_reg_lp_lower())),
+        RR3_BATTERY_LOW_TOPIC => Some(("battery-low", true)),
+        RR3_BATTERY_OK_TOPIC => Some(("battery-ok", false)),
         _ => None,
     }
 }

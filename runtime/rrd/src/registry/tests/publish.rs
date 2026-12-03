@@ -224,6 +224,49 @@ fn pub_owns_instance() {
     assert!(r.rr3_reg_pub_owns("rr3-sima", t2), "新实例接替发布权");
 }
 
+/// 低电沿 + 身份门同一临界区（批625）：换代后的旧 task 不得改全局低电旗
+/// ——否则旧连接能在低电段清旗，放行新 spawn。
+#[test]
+fn lp_edge_identity() {
+    let mut r = RrdRegistry::new(1000);
+    let t1 = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
+        .unwrap();
+    assert_eq!(
+        r.rr3_reg_lp_edge("rr3-sima", t1, true),
+        Some(true),
+        "在世实例置旗是上升沿"
+    );
+    assert_eq!(
+        r.rr3_reg_lp_edge("rr3-sima", t1, true),
+        Some(false),
+        "重复置位不是沿"
+    );
+    // 判死后同 task 失去在世子身份，清旗动作必须被拒
+    let _ = r.rr3_reg_death_cur("rr3-sima", false, 600);
+    assert_eq!(
+        r.rr3_reg_lp_edge("rr3-sima", t1, false),
+        None,
+        "判死连接无权清旗"
+    );
+    assert!(r.rr3_reg_lp_is_set(), "旗必须仍置位");
+    // 换代后新实例接替身份，清旗才是真下降沿
+    let t2 = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 700)
+        .unwrap();
+    assert_eq!(
+        r.rr3_reg_lp_edge("rr3-sima", t1, false),
+        None,
+        "旧 task 仍无权"
+    );
+    assert_eq!(
+        r.rr3_reg_lp_edge("rr3-sima", t2, false),
+        Some(true),
+        "新实例清旗是下降沿"
+    );
+    assert!(!r.rr3_reg_lp_is_set());
+}
+
 /// never：死亡即 failed，不给重启计划
 #[test]
 fn never_never_restart() {

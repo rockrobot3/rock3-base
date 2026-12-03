@@ -20,6 +20,7 @@ use rr_registry::Rr3TopicSet;
 use crate::manifest::Rr3ManifestFacts;
 
 pub use model::*;
+pub use view::Rr3SendMiss;
 
 mod lifecycle;
 mod model;

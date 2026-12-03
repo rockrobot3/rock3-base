@@ -5,6 +5,14 @@ use super::*;
 use rr_ipc::Rr3Frame;
 use std::sync::Arc;
 
+/// 点名投递失败原因（批625）：`Gone` = 不在册/已判死/写线程已亡；`Full` =
+/// 连接活着但接收队列满（慢消费者）。路由面必须分开点名——"忙"不是"死"。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3SendMiss {
+    Gone,
+    Full,
+}
+
 impl RrdRegistry {
     pub fn rr3_reg_live(&self, name: &str) -> bool {
         self.modules
@@ -213,21 +221,28 @@ impl RrdRegistry {
         None
     }
 
-    /// 点名投递：按 task 找到那条连接的 `Sender` 投一帧。返回是否成功入队。
+    /// 点名投递：按 task 找到那条连接的 `Sender` 投一帧。
     /// 这是 `rr3_reg_fanout` 文档里"要点名请另用 Sender"的那个入口：fanout 的签名
-    /// 冻结不动（它只广播），单播由本函数承担。找不到在册连接（已退场/已过期）或
-    /// 对端收件人已 drop 都回 `false`，由调用方决定回什么错。
-    pub fn rr3_reg_send_to(&self, task: u64, frame: Rr3Frame) -> bool {
+    /// 冻结不动（它只广播），单播由本函数承担。
+    ///
+    /// 失败分两态（批625）：`Gone` = 不在册 / 已判死 / 写线程已亡；`Full` = 连接
+    /// **活着但接收队列满**（慢消费者）。路由面据此分开点名——把"忙"报成"退场"
+    /// 会让排障去追一个不存在的死亡；两者的处置也不同（继续等 vs 查死亡）。
+    pub fn rr3_reg_send_to(&self, task: u64, frame: Rr3Frame) -> Result<(), Rr3SendMiss> {
         let Some(name) = self.by_task.get(&task) else {
-            return false;
+            return Err(Rr3SendMiss::Gone);
         };
         let Some(entry) = self.modules.get(name) else {
-            return false;
+            return Err(Rr3SendMiss::Gone);
         };
         let Some(tx) = entry.tx.as_ref() else {
-            return false;
+            return Err(Rr3SendMiss::Gone);
         };
-        tx.try_send(Arc::new(frame)).is_ok()
+        match tx.try_send(Arc::new(frame)) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => Err(Rr3SendMiss::Full),
+            Err(TrySendError::Disconnected(_)) => Err(Rr3SendMiss::Gone),
+        }
     }
 
     /// 写入 boot 投递名单（批520）：daemon 在投完 boot 队列后一次性调用。

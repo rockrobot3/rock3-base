@@ -138,6 +138,23 @@ impl RrdRegistry {
         falling
     }
 
+    /// 低电沿 + 身份门（同一临界区，批625）：发布转发与低电兜底分属两段锁，
+    /// 中间恰逢同身份重注册时，旧连接仍能改全局低电旗——清旗会放行新 spawn，
+    /// 安全兜底就交给了无主数据。把身份判据与旗动作并进同一把锁关死这个窗口。
+    /// 返回 `None` = 本连接已不是在世实例（已按 [`Self::rr3_reg_note_stale`]
+    /// 节流留痕）；`raise` 由 conn 按主题给出（低电置位 / 恢复清位）。
+    pub fn rr3_reg_lp_edge(&mut self, name: &str, src_task: u64, raise: bool) -> Option<bool> {
+        if !self.rr3_reg_pub_owns(name, src_task) {
+            self.rr3_reg_note_stale(name, src_task);
+            return None;
+        }
+        Some(if raise {
+            self.rr3_reg_lp_raise()
+        } else {
+            self.rr3_reg_lp_lower()
+        })
+    }
+
     /// supervisor 的 spawn 漏斗（`rr3_boot_spawn`）每 spawn 前读这一问。
     pub fn rr3_reg_lp_is_set(&self) -> bool {
         self.low_power

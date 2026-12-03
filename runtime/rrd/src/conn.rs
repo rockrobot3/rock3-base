@@ -34,8 +34,8 @@ use serde_json::{json, Value};
 use crate::daemon::{rr3_now_ms, rr3_now_ns, rr3_state_frame};
 use crate::manifest::{rr3_manifest_abs, rr3_manifest_parse, Rr3ManifestFacts};
 use crate::registry::{
-    rr3_phase_for_exit, Rr3Beat, Rr3Death, Rr3FanFrame, Rr3Phase, Rr3RestartPlan, RrdRegistry,
-    RR3_FAN_CAP,
+    rr3_phase_for_exit, Rr3Beat, Rr3Death, Rr3FanFrame, Rr3Phase, Rr3RestartPlan, Rr3SendMiss,
+    RrdRegistry, RR3_FAN_CAP,
 };
 use crate::rpc::{
     rr3_rpc_build_error, rr3_rpc_build_result, rr3_rpc_call_params, rr3_rpc_counters,
