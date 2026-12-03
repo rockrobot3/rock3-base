@@ -131,15 +131,26 @@ fn rr3_watchdog_loop(
     tick: Duration,
     sup: &Rr3Supervisor,
 ) {
+    let notify_every = Duration::from_millis(NOTIFY_MS);
     let mut deadline = Instant::now() + tick;
     let mut over_streak: u32 = 0;
     let mut last_notify = Instant::now();
     loop {
-        // 固定栅格：到点即醒；已过点则立即开扫（不补跑中间错过的拍）
-        thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        if last_notify.elapsed() >= Duration::from_millis(NOTIFY_MS) {
+        // 唤醒点取"扫描死线"与"下一次喂狗"的小者（批634）：tick 可配到 1h
+        // （CLI 上界），而 distro 的 `WatchdogSec=30` 只看喂狗间隔。只按死线睡的话，
+        // tick > WatchdogSec 时两拍之间 systemd 就会把 rrd 判死重启——外部看门狗
+        // 被内部扫描周期拖垮。喂狗节奏与扫描节奏必须解耦。
+        let notify_at = last_notify + notify_every;
+        let wake = rr3_next_wake(deadline, notify_at);
+        thread::sleep(wake.saturating_duration_since(Instant::now()));
+        let now = Instant::now();
+        if now >= notify_at {
             rr3_notify_watchdog();
-            last_notify = Instant::now();
+            last_notify = now;
+        }
+        // 只为喂狗醒的：扫描拍未到，回睡（不补跑、不算超时）。
+        if now < deadline {
+            continue;
         }
         rr3_pre_epoch_report();
         let started = Instant::now();
@@ -163,6 +174,12 @@ fn rr3_watchdog_loop(
         }
         deadline = rr3_next_deadline(deadline, done, tick);
     }
+}
+
+/// 下一次醒来：扫描死线与"下一次喂狗"取小者——喂狗节奏不随 tick 放宽
+/// （tick > `NOTIFY_MS` 时每 `NOTIFY_MS` 醒一次，只喂狗不扫描）。
+fn rr3_next_wake(deadline: Instant, notify_at: Instant) -> Instant {
+    deadline.min(notify_at)
 }
 
 /// 单拍扫描是否超过一个 tick（判死周期被本拍吃穿）。
@@ -323,6 +340,26 @@ mod tests {
             rr3_next_deadline(deadline, deadline + tick, tick),
             deadline + tick + tick,
             "收尾已越过下一拍：从 done 重排，不补跳"
+        );
+    }
+
+    /// 长 tick 也必须按 `NOTIFY_MS` 醒（批634）：tick 的 CLI 上界是 1h，而 distro
+    /// 的 `WatchdogSec=30` 只看喂狗间隔——只按扫描死线睡会让外部看门狗在两拍之间
+    /// 把 rrd 判死重启。短 tick 仍以扫描死线为准（喂狗点更远）。
+    #[test]
+    fn wake_notify_first() {
+        let base = Instant::now();
+        let notify = base + Duration::from_millis(NOTIFY_MS);
+        assert_eq!(
+            rr3_next_wake(base + Duration::from_secs(3600), notify),
+            notify,
+            "tick 1h：必须先按喂狗点醒"
+        );
+        let deadline = base + Duration::from_millis(200);
+        assert_eq!(
+            rr3_next_wake(deadline, notify),
+            deadline,
+            "tick 200ms：扫描死线更近，按它醒"
         );
     }
 }
