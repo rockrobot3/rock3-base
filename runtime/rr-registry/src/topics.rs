@@ -78,8 +78,17 @@ fn rr3_topic_add(set: &mut Rr3TopicSet, t: &toml::Table) {
 }
 
 /// status 登记：非空才入册（缺键/空串即无此状态）。
+///
+/// **非串值不得静默跳过**（批637）：`rr3_topic_check` 只遍历 `statuses`，跳过等于
+/// 把 malformed 值当"未标记/正常"——retired 语义会被放行（申报门 fail-open）。
+/// 这里塞入原始值的 Debug 形态，交给同一值域门点名；kind/owner 的非串落点（空串）
+/// 也走该门，三字段口径一致。
 fn rr3_topic_status(set: &mut Rr3TopicSet, t: &toml::Table, name: &str) {
-    let Some(st) = t.get("status").and_then(Value::as_str) else {
+    let Some(v) = t.get("status") else {
+        return;
+    };
+    let Some(st) = v.as_str() else {
+        set.statuses.insert(name.to_string(), format!("{v:?}"));
         return;
     };
     if !st.is_empty() {
@@ -350,6 +359,28 @@ status = "archived"
         let errs = bad.rr3_topic_check();
         assert!(
             errs.iter().any(|e| e.contains("status 非法: archived")),
+            "{errs:?}"
+        );
+    }
+
+    /// status 非串不得静默当"未标记"（批637）：形状门只遍历 statuses，跳过等于把
+    /// malformed 值放行成正常语义——retired 号位会被重新申报（fail-open）。
+    #[test]
+    fn status_typed() {
+        let bad = rr3_topic_parse(
+            r#"
+[[owner]]
+name = "rr3-sima"
+[[topic]]
+name = "rr3-sima/ping/state"
+kind = "event"
+owner = "rr3-sima"
+status = 1
+"#,
+        );
+        let errs = bad.rr3_topic_check();
+        assert!(
+            errs.iter().any(|e| e.contains("status 非法: Integer(1)")),
             "{errs:?}"
         );
     }
