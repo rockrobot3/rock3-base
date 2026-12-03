@@ -10,15 +10,24 @@ fn rr3_lower_alpha(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase())
 }
 
-/// capability 段：小写字母 + 下划线，非空
+/// capability/atom 的后续段：小写字母 + 下划线，非空
 fn rr3_lower_us(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c == '_')
 }
 
-/// `^[a-z]+(\.[a-z_]+)+$`
+/// 头段/atom 名：`^[a-z][a-z_]*$`——首字符必须是小写字母。`rr3_lower_us` 会放行
+/// `_foo`，而 schema 文案（atom_name 与 capability 首段）明确不许前导下划线（批638）。
+fn rr3_us_head(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_lowercase()) && rr3_lower_us(s)
+}
+
+/// `^[a-z]+(\.[a-z_]+)+$`：首段纯小写字母，后续段可带下划线
 fn rr3_capability_shape(s: &str) -> bool {
     let segs: Vec<&str> = s.split('.').collect();
-    segs.len() >= 2 && segs.iter().all(|s| rr3_lower_us(s))
+    let Some((first, rest)) = segs.split_first() else {
+        return false;
+    };
+    !rest.is_empty() && rr3_lower_alpha(first) && rest.iter().all(|s| rr3_lower_us(s))
 }
 
 /// `rr3-<模块>/<域>/<事件>`，三段；首段带 rr3- 前缀
@@ -90,7 +99,7 @@ fn rr3_rule_shape(rule: &str, value: &str) -> Option<bool> {
         ("module_name", rr3_module_name_ok),
         ("semver", rr3_semver_ok),
         ("capability", rr3_capability_shape),
-        ("atom_name", rr3_lower_us),
+        ("atom_name", rr3_us_head),
         ("topic", rr3_topic_shape_ok),
     ];
     shapes

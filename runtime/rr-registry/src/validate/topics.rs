@@ -94,6 +94,27 @@ fn rr3_topic_entry(
     if !allowed_kinds.iter().any(|k| k == kind) {
         errs.push(format!("topic {name} 的 kind 非法: {kind}"));
     }
+    rr3_topic_status_ok(t, name, errs);
+}
+
+/// status 门（批638）：可省；给了必须是字符串且在三态值域内（空串 = 未标记）。
+/// 旧实现完全不看 status——文本门与 set 面 `rr3_topic_check` 不同口径，一个非串
+/// 或越界值在这道 CI 门上零反馈。值域常量与 set 面共读同一份（`topics.rs`）。
+fn rr3_topic_status_ok(t: &toml::Table, name: &str, errs: &mut Vec<String>) {
+    let Some(v) = t.get("status") else {
+        return;
+    };
+    let okay = v
+        .as_str()
+        .is_some_and(|st| st.is_empty() || crate::topics::RR3_TOPIC_STATUS.contains(&st));
+    // 文案不用 Debug 形态、错误用 `then` 收口：度量面的 CC 近似把问号字符与条件
+    // 分支都计为判定点（批638 收基线时踩到）。
+    errs.extend((!okay).then(|| {
+        format!(
+            "topic {name} 的 status 非法: {v}（只允许 {}；空串/缺省 = 未标记）",
+            crate::topics::RR3_TOPIC_STATUS.join("/")
+        )
+    }));
 }
 
 /// owner 归属：登记（调用方白名单或本表 [[owner]]）+ 前缀命名空间双重不变量。

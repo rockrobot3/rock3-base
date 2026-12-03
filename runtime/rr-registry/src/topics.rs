@@ -12,8 +12,9 @@
 use std::collections::BTreeMap;
 use toml::Value;
 
-/// 合法主题状态（与 slots.toml 三态同轴；缺省未标记 = 正常语义）
-const RR3_TOPIC_STATUS: [&str; 3] = ["normal", "placeholder", "retired"];
+/// 合法主题状态（与 slots.toml 三态同轴；缺省未标记 = 正常语义）。
+/// 两个校验面共读：set 面 `rr3_topic_check` 与文本面 `rr3_topics_chk`（批638）。
+pub(crate) const RR3_TOPIC_STATUS: [&str; 3] = ["normal", "placeholder", "retired"];
 
 /// 契约主题总数（`contracts/topics.toml` 的钉数单点）。增删主题必须同批改这里；
 /// 三处消费面（本文件单测、`tests/contract.rs`、rrd `topics_load` 单测）共读同一

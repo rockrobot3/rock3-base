@@ -190,3 +190,54 @@ fn bad_mfts_name_field() {
         .iter()
         .any(|e| e.contains("heartbeat_ms(1000) 必须小于 watchdog_timeout_ms(200)")));
 }
+
+/// 规则词形与文档正则一致（批638）：`atom_name` 与 `capability` 首段都不接受
+/// 前导下划线——旧实现复用 `[a-z_]+` 把 `_foo` 放行，与 schema 文案
+/// `^[a-z][a-z_]*$` / `^[a-z]+(\.[a-z_]+)+$` 不一致。
+#[test]
+fn rules_head_shape() {
+    assert!(rr3_registry_check("atom_name", "led").is_empty());
+    assert!(rr3_registry_check("atom_name", "led_ring").is_empty());
+    assert!(
+        !rr3_registry_check("atom_name", "_led").is_empty(),
+        "atom_name 前导下划线必须拒"
+    );
+    assert!(rr3_registry_check("capability", "audio.capture").is_empty());
+    assert!(rr3_registry_check("capability", "audio.capture_x").is_empty());
+    assert!(
+        !rr3_registry_check("capability", "audio_capture.x").is_empty(),
+        "capability 首段不许下划线"
+    );
+    assert!(!rr3_registry_check("capability", "_audio.x").is_empty());
+    assert!(!rr3_registry_check("capability", "audio").is_empty());
+}
+
+/// topics 文本门补齐 status（批638）：非串与越界都必须点名——set 面已 fail-closed，
+/// 文本门原先完全不看 status（两道门不同口径）。
+#[test]
+fn topics_status_checked() {
+    let owners = vec!["rr3-sima".to_string()];
+    let mk = |status: &str| {
+        format!(
+            "[[topic]]\nname = \"rr3-sima/ping/state\"\nowner = \"rr3-sima\"\nkind = \"event\"\nstatus = {status}\n"
+        )
+    };
+    assert!(
+        rr3_topics_chk(&mk("\"retired\""), &owners).is_empty(),
+        "合法三态必须放行"
+    );
+    assert!(
+        rr3_topics_chk(&mk("\"\""), &owners).is_empty(),
+        "空串 = 未标记，与 set 面同口径"
+    );
+    let errs = rr3_topics_chk(&mk("1"), &owners);
+    assert!(
+        errs.iter().any(|e| e.contains("status 非法")),
+        "非串 status 必须点名: {errs:?}"
+    );
+    let errs = rr3_topics_chk(&mk("\"archived\""), &owners);
+    assert!(
+        errs.iter().any(|e| e.contains("status 非法")),
+        "越界 status 必须点名: {errs:?}"
+    );
+}
