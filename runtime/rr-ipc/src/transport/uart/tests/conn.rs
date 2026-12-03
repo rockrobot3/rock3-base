@@ -178,6 +178,44 @@ fn write_timeout_off() {
     assert_eq!(one, [b'z']);
 }
 
+/// 取消预算后必须回缺省阻塞档（批659）：超时档写入会临时把 fd 切非阻塞、
+/// 写完无条件恢复；取消预算后队列仍满时，写应重新"阻塞等"而不是立刻
+/// `WouldBlock`。若漏恢复，本用例 300ms 内就会收到 `WouldBlock`。
+#[test]
+fn write_timeout_cancel_blocks() {
+    use std::io::Write as _;
+    let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.rr3_wr_timeout_ms(100);
+    let chunk = [0u8; 4096];
+    let mut hit = false;
+    for _ in 0..512 {
+        if conn.write(&chunk).is_err() {
+            hit = true;
+            break;
+        }
+    }
+    assert!(hit, "2MiB 未灌满发送队列：写预算未生效");
+    conn.rr3_wr_timeout_ms(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let h = std::thread::spawn(move || {
+        let _ = tx.send(conn.write(&[0x5Au8]));
+    });
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(300))
+            .is_err(),
+        "取消预算后写必须阻塞（fd 未回阻塞档？）"
+    );
+    // 排空一小段即可放行阻塞写（缺省阻塞语义）。
+    let mut drain = [0u8; 4096];
+    let n = master.read(&mut drain).expect("读 master 失败");
+    assert!(n > 0, "队列满时 master 必须可读");
+    let r = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("排空后写必须醒来");
+    assert_eq!(r.expect("阻塞写应成功"), 1);
+    let _ = h.join();
+}
+
 /// 注入构造失败必须归还 fd（批650）：`from_fd` 取得 fd 所有权，任何失败路径
 /// 都要 close——生产 `open` 的失败契约在测试注入面同款。非 tty（socketpair）
 /// 让 tcgetattr 必失败；旧实现 fd 留在进程里，对端写入还能成功。
