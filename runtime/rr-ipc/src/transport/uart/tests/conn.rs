@@ -10,6 +10,7 @@ use crate::transport::uart::{
     c_poll, rr3_uart_baud_speed, PollFd, Rr3UartConn, POLLIN, RR3_UART_BAUD_DEFAULT,
 };
 use crate::transport::Rr3TransportConn;
+use std::format;
 use std::io::Read;
 use std::os::unix::io::{AsRawFd, IntoRawFd};
 use std::path::Path;
@@ -98,6 +99,80 @@ fn write_empty_no_preamble() {
     // SAFETY：pfd 活到调用返回，fd 由 master 持有。
     let r = unsafe { c_poll(&mut pfd, 1, 100) };
     assert_eq!(r, 0, "空写不得产生任何线上字节（旧实现在此收到前导 \\n）");
+}
+
+/// 写预算命中（批652）：master 不消费时发送队列必满，带预算的写必须在预算内
+/// 以 TimedOut 醒来（旧实现会在内核发送队列上永久阻塞）。循环写至多 2MiB——
+/// pty 发送队列远小于该量，未命中即失败。
+#[test]
+fn write_timeout_hits() {
+    use std::io::Write as _;
+    let (_master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.rr3_wr_timeout_ms(100);
+    let chunk = [0u8; 4096];
+    let mut total = 0usize;
+    let mut last = None;
+    for _ in 0..512 {
+        let t0 = std::time::Instant::now();
+        match conn.write(&chunk) {
+            Ok(n) => {
+                total += n;
+                continue;
+            }
+            Err(e) => {
+                last = Some((e, t0.elapsed()));
+                break;
+            }
+        }
+    }
+    let Some((e, dt)) = last else {
+        panic!("2MiB 未灌满发送队列（已写 {total}B）：写预算未生效（旧实现会永久阻塞）");
+    };
+    assert_eq!(
+        e.kind(),
+        std::io::ErrorKind::TimedOut,
+        "写预算耗尽必须 TimedOut: {e}"
+    );
+    assert!(
+        format!("{e}").contains("写超时"),
+        "错误文案必须点名写超时：{e}"
+    );
+    assert!(
+        dt >= std::time::Duration::from_millis(80),
+        "必须等满预算才回错={dt:?}"
+    );
+    assert!(
+        dt < std::time::Duration::from_secs(2),
+        "预算未按时生效={dt:?}"
+    );
+}
+
+/// 预算档不改变正常路径（批652）：小帧在预算内立即写出，master 读回逐字节一致。
+#[test]
+fn write_timeout_normal() {
+    let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.rr3_wr_timeout_ms(1000);
+    let back = frame(hdr(3), b"wto");
+    conn.rr3_send_buf(Rr3FrameBuf::try_from(&back).unwrap())
+        .unwrap();
+    let want = rr3_frame_to_bytes(&back).unwrap();
+    let mut echo = vec![0u8; want.len()];
+    master.read_exact(&mut echo).unwrap();
+    assert_eq!(echo, want, "写预算档下正常帧必须逐字节不变");
+}
+
+/// 预算可取消（批652）：`0` 回缺省纯阻塞档（字段归 None），随后正常写不受影响。
+#[test]
+fn write_timeout_off() {
+    let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.rr3_wr_timeout_ms(100);
+    conn.rr3_wr_timeout_ms(0);
+    assert!(conn.wr_timeout.is_none(), "0 必须回缺省档（None）");
+    use std::io::Write as _;
+    assert_eq!(conn.write(b"z").unwrap(), 1, "取消预算后小写必须完整落笔");
+    let mut one = [0u8; 1];
+    master.read_exact(&mut one).unwrap();
+    assert_eq!(one, [b'z']);
 }
 
 /// 注入构造失败必须归还 fd（批650）：`from_fd` 取得 fd 所有权，任何失败路径

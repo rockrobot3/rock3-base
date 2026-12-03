@@ -83,18 +83,29 @@ fn rr3_uart_speed(t: &mut Termios, speed: SpeedT) -> std::io::Result<()> {
 /// 不在 carrier 上悬住，配置完成后读写要走阻塞语义——非阻塞 fd 上 VMIN/VTIME
 /// 失效、read 缺数据返 EAGAIN，会把"暂无数据"当真错误抛出。
 pub(super) fn rr3_uart_clear_nb(fd: i32) -> std::io::Result<()> {
+    rr3_uart_nb(fd, false)
+}
+
+/// 置 `O_NONBLOCK` 位（写超时档的临时状态，见 [`super::Rr3UartConn::rr3_wr_timeout_ms`]）：
+/// 写完即由调用方恢复阻塞档，读侧语义不受影响。
+pub(super) fn rr3_uart_set_nb(fd: i32) -> std::io::Result<()> {
+    rr3_uart_nb(fd, true)
+}
+
+/// 按 `on` 置/撤 `O_NONBLOCK`：先取 flags 再 F_SETFL（读写两侧共用同一套位面）。
+fn rr3_uart_nb(fd: i32, on: bool) -> std::io::Result<()> {
     // SAFETY：合法 fd；F_GETFL 无变参。
     let flags = unsafe { c_fcntl(fd, F_GETFL) };
     if flags < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    rr3_nb_clear(fd, flags)
-}
-
-/// 按已取到的 flags 撤 `O_NONBLOCK`（F_SETFL 带一个 int 变参）。
-fn rr3_nb_clear(fd: i32, flags: i32) -> std::io::Result<()> {
-    // SAFETY：合法 fd。
-    if unsafe { c_fcntl(fd, F_SETFL, flags & !O_NONBLOCK) } < 0 {
+    let bits = if on {
+        flags | O_NONBLOCK
+    } else {
+        flags & !O_NONBLOCK
+    };
+    // SAFETY：合法 fd；F_SETFL 带一个 int 变参。
+    if unsafe { c_fcntl(fd, F_SETFL, bits) } < 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())

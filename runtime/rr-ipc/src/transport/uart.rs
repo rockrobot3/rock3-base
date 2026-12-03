@@ -57,6 +57,8 @@ pub struct Rr3UartConn {
     /// 上次成功写出的时刻（空闲前导判据，见 [`Self::tx_idle_preamble`]）。
     /// `None` = 历史未知（开口后首突发），同口径加前导。
     last_tx: Option<std::time::Instant>,
+    /// 写侧等待预算（毫秒；`None` = 缺省纯阻塞语义，见 [`Self::rr3_wr_timeout_ms`]）。
+    wr_timeout: Option<i32>,
 }
 
 /// 空闲多久后的宿主→板突发需要前导字节（判据实验与机理见
@@ -119,6 +121,7 @@ impl Rr3UartConn {
             fd,
             excl_path: Some(key),
             last_tx: None,
+            wr_timeout: None,
         })
     }
 
@@ -137,6 +140,7 @@ impl Rr3UartConn {
             // 测试注入路径（pty）：显式置"刚写过"——单测按精确字节对拍，前导会
             // 打乱；前导行为另有专测（tx_idle_preamble 用例）。
             last_tx: Some(std::time::Instant::now()),
+            wr_timeout: None,
         })
     }
 
@@ -220,6 +224,55 @@ fn rr3_zero_read(revents: i16) -> std::io::Result<usize> {
     ))
 }
 
+/// 写预算耗尽：`TimedOut` 点名"对端不消费"——此刻写不动，不是连接报废证据；
+/// 调用方按写失败处置（报废/重连）即可。
+fn rr3_wr_timeout_err(ms: i32) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        format!("串口写超时（{ms}ms 内对端不消费）：发送队列已满"),
+    )
+}
+
+/// 缺省写：纯阻塞 `write(2)` 一次（部分写如实上交）。
+fn rr3_write_block(fd: i32, buf: &[u8]) -> std::io::Result<usize> {
+    // SAFETY：buf 活到调用返回，fd 属调用方连接。
+    let n = unsafe { c_write(fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(n as usize)
+}
+
+/// 超时档写（批652）：fd 已切非阻塞，`EAGAIN` 按 1ms 步进等队列腾挪，预算
+/// 耗尽即 [`rr3_wr_timeout_err`]；`EINTR` 重试，其余错误原样上交。
+///
+/// **为什么以 EAGAIN 为准而不是 `poll(POLLOUT)`**：macOS pty 实测 poll 会谎报
+/// 可写——发送队列已满仍置 POLLOUT，随即阻塞写挂死（批652 首版现场）。write
+/// 自身的 EAGAIN 是唯一可信的"队列满"判据；1ms 步进对串口吞吐无影响（满队时
+/// 每次仍能推进至多一个报文段，远高于线速）。
+fn rr3_write_nb(fd: i32, buf: &[u8], ms: i32) -> std::io::Result<usize> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+    loop {
+        // SAFETY：buf 活到调用返回，fd 属调用方连接。
+        let n = unsafe { c_write(fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) };
+        if n >= 0 {
+            return Ok(n as usize);
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        if e.kind() != std::io::ErrorKind::WouldBlock {
+            return Err(e);
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(rr3_wr_timeout_err(ms));
+        }
+        std::thread::sleep(left.min(std::time::Duration::from_millis(1)));
+    }
+}
+
 impl Rr3UartConn {
     /// 读侧超时档（十分之一秒粒度；`0` = 恢复缺省纯阻塞 VMIN=1/VTIME=0）。
     ///
@@ -240,6 +293,23 @@ impl Rr3UartConn {
             return Err(std::io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// 写侧等待预算（毫秒；`0` = 取消，恢复缺省纯阻塞语义）。
+    ///
+    /// **为什么需要**：缺省 [`Write::write`] 是纯阻塞——板侧死机/断线且内核发送
+    /// 队列满时，宿主写线程会永久挂死（读侧有 [`Self::rr3_set_read_timeout`] 的
+    /// 逃逸出口，写侧此前没有）。置预算后每次落笔临时切非阻塞并盯 write 自身的
+    /// `EAGAIN`：队列持续不可写即回 [`std::io::ErrorKind::TimedOut`]（文案点名
+    /// "对端不消费"），调用方按写失败报废/重连连接，线程不被拖死；挂断由 write
+    /// 自身的 `EPIPE`/`EIO` 上报，与读侧同走"写失败 → 重连"。写完立即恢复阻塞
+    /// 档——读侧 VMIN/VTIME 语义不受影响。
+    ///
+    /// 语义边界：判据是**内核发送队列可写**，不是"线路已发完"（`flush` 本就只
+    /// 保证字节已交内核）；预算按单次写调用计，`write_all` 的每次续写各自计时，
+    /// 对端缓慢但持续消费时每次都能在预算内推进，不累积成整帧总时长。
+    pub fn rr3_wr_timeout_ms(&mut self, ms: u32) {
+        self.wr_timeout = (ms > 0).then_some(ms as i32);
     }
 }
 
@@ -297,13 +367,27 @@ impl Rr3UartConn {
     /// 写出前导 `\n` 并隔挡：写成功才记时刻（失败不拦路，正式字节自会报错）。
     fn rr3_preamble_byte(&mut self) {
         let one = [0x0Au8];
-        // SAFETY：one 活到调用返回，fd 属 self。
-        let n = unsafe { c_write(self.fd, one.as_ptr() as *const std::ffi::c_void, 1) };
-        if n == 1 {
+        // 写预算同样约束前导：队列满时不盲写（见 rr3_wr_timeout_ms）。
+        if let Ok(1) = self.rr3_write_once(&one) {
             std::thread::sleep(TX_PREAMBLE_GAP);
             self.last_tx = Some(std::time::Instant::now());
         }
         // 前导写失败不拦路：正式字节的写出路径自会报错并交调用方处置。
+    }
+
+    /// 单次落笔（批652）：缺省档原样阻塞；写预算档临时切非阻塞 + `EAGAIN`
+    /// 预算等待，完毕恢复阻塞档。前导与正式字节同走本方法——队列满时任何
+    /// 一路都不得盲写挂死。
+    fn rr3_write_once(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let Some(ms) = self.wr_timeout else {
+            return rr3_write_block(self.fd, buf);
+        };
+        rr3_uart_set_nb(self.fd)?;
+        let r = rr3_write_nb(self.fd, buf, ms);
+        // 恢复阻塞档：F_SETFL 失败只可能是 fd 已失效；写结果原样上交，
+        // 读侧语义由下一次开口重建（&mut 独占，不存在并发读者被污染）。
+        let _ = rr3_uart_clear_nb(self.fd);
+        r
     }
 }
 
@@ -317,13 +401,11 @@ impl Write for Rr3UartConn {
         // rr3_send_buf（帧）经 std adapter 的 write 循环到达这里，桥/收流端的
         // write_all（行）经默认实现同样到达。
         self.tx_idle_preamble();
-        // SAFETY：buf 活到调用返回，fd 属 self。部分写交给 write_all 循环处理。
-        let n = unsafe { c_write(self.fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) };
-        if n < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        // 写预算（见 rr3_wr_timeout_ms）：落笔等待与 EAGAIN 处置在 rr3_write_once
+        // 收口；部分写交给 write_all 循环处理。
+        let n = self.rr3_write_once(buf)?;
         self.last_tx = Some(std::time::Instant::now());
-        Ok(n as usize)
+        Ok(n)
     }
 
     /// tty 无用户态缓冲，write_all 落内核即视为提交（tcdrain 级排空不做——

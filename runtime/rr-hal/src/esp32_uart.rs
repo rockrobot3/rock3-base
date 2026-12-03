@@ -7,7 +7,8 @@
 //! 连接模型是长连接：`open_with_baud` 经 rr-ipc 排他开口（flock），第二个 opener 当场拒
 //! （fail-closed）。open 自带 TCIFLUSH；macOS CP2102 的 DTR/RTS 翻转会复位板子，open 后须
 //! 等 [`RR3_OPEN_SETTLE_MS`] 再发首帧。读侧带应答窗口 [`RR3_REPLY_WAIT_DS`]，耗尽回
-//! Closed——缺省阻塞读会让 HAL/面板线程永久挂死。
+//! Closed——缺省阻塞读会让 HAL/面板线程永久挂死；写侧同带预算 [`RR3_WRITE_WAIT_MS`]，
+//! 发送队列满时写线程同样能醒（批652）。
 //!
 //! 帧头位形：下行 `src=1`/`dst=2`（[`RR3_PERIPH_TASK`]）；应答 `src=2/dst=1`、`trace_id`
 //! 原样回带。位形/主题/信封真值单点在 `rr-periph-proto`。慢速事件级：set_angle/draw 一次
@@ -45,6 +46,11 @@ const RR3_OPEN_SETTLE_MS: u64 = 1200;
 /// 调用线程无限等（拔线/板死时 HAL 面与面板 RPC 会整条挂死）。
 const RR3_REPLY_WAIT_DS: u8 = 50;
 
+/// 写侧等待预算（毫秒；批652）：请求帧 ≤数百字节，115200 下 <50ms，1s 留一个
+/// 量级以上余量。板死且内核发送队列满时，缺省阻塞写会把调用线程永久挂死——
+/// 与应答窗口同一条"不许无限等"纪律，耗尽即报废连接下次重开。
+const RR3_WRITE_WAIT_MS: u32 = 1000;
+
 /// ESP32 档舵机轴 env 键：`pan` / `tilt`（板上双轴云台 ↔ 宿主单轴 trait 的
 /// 映射面，缺省 `pan`；板侧帧面另有 `axis` 参数可逐调用覆盖）。真值单点已上移
 /// 契约层（rr-hal-api `RR3_PERIPH_AXIS_ENV`，批N3 件五——rrd 装配链同键选轴档案），
@@ -63,8 +69,9 @@ fn rr3_conn_open(path: &std::path::Path, baud: u32) -> Result<Rr3UartConn, Rr3Ha
     })
 }
 
-/// 开口后定档：净化输入队列 + 应答窗口。失败当场点名（细节落日志）后折 Busy。
-fn rr3_conn_ready(c: &Rr3UartConn, path: &std::path::Path) -> Result<(), Rr3HalError> {
+/// 开口后定档：净化输入队列 + 应答窗口 + 写预算。失败当场点名（细节落日志）
+/// 后折 Busy。
+fn rr3_conn_ready(c: &mut Rr3UartConn, path: &std::path::Path) -> Result<(), Rr3HalError> {
     // settle 后补冲：开口触发的 DTR/RTS 复位让板端 banner 在开口
     // flush 之后才进队（批C e2e 实证 BadMagic），首帧前必须净化。
     if let Err(e) = c.rr3_flush_input() {
@@ -77,6 +84,8 @@ fn rr3_conn_ready(c: &Rr3UartConn, path: &std::path::Path) -> Result<(), Rr3HalE
         eprintln!("rr-hal-esp32: 设应答窗口失败 {}: {e}", path.display());
         return Err(Rr3HalError::Busy);
     }
+    // 写预算同档（见 [`RR3_WRITE_WAIT_MS`]）：发送队列满时写线程同样必须能醒。
+    c.rr3_wr_timeout_ms(RR3_WRITE_WAIT_MS);
     Ok(())
 }
 
@@ -116,11 +125,11 @@ impl Rr3BridgeConn {
         Ok(())
     }
 
-    /// 开口 + 启动窗口等待 + 定档（净化输入队列 + 应答窗口），交回新连接。
+    /// 开口 + 启动窗口等待 + 定档（净化输入队列 + 应答窗口 + 写预算），交回新连接。
     fn rr3_dial(&self) -> Result<Rr3UartConn, Rr3HalError> {
-        rr3_conn_open(&self.path, self.baud).and_then(|c| {
+        rr3_conn_open(&self.path, self.baud).and_then(|mut c| {
             std::thread::sleep(Duration::from_millis(RR3_OPEN_SETTLE_MS));
-            rr3_conn_ready(&c, &self.path).map(|()| c)
+            rr3_conn_ready(&mut c, &self.path).map(|()| c)
         })
     }
 
