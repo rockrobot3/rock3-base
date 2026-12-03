@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! daemon 面单测：并发槽、低电点名帧、socket 放行、启动摘要与降级原因。
+//! daemon 面单测：并发槽、低电点名帧、socket 放行、启动摘要、降级原因与降级广播。
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rr_bus::{RR3_BROADCAST_DST_TASK, RR3_TASK_RRD};
@@ -12,7 +13,10 @@ use serde_json::json;
 use super::boot::{rr3_backend_summary, rr3_boot_summary, rr3_degrade_json};
 use super::ctl::rr3_socket_acl_grant;
 use super::task::{rr3_conn_acquire, Rr3AcceptErrGate, Rr3RefuseGate};
-use super::tick::rr3_power_frame;
+use super::tick::{rr3_fan_degraded, rr3_power_frame};
+use crate::manifest::Rr3ManifestFacts;
+use crate::registry::{Rr3Beat, RrdRegistry, RR3_FAN_CAP};
+use crate::rr3_lock;
 
 /// 并发连接槽（本轮审计）：到上限拒新、释放后可再申请、Drop 归还计数。
 #[test]
@@ -200,4 +204,61 @@ fn degrade_kind_detail() {
     assert_eq!(v[0]["detail"], "servo", "{v}");
     assert_eq!(v[1]["kind"], "assemble_broken", "{v}");
     assert_eq!(v[1]["detail"], "atoms/i2c 缺 assemble.toml", "{v}");
+}
+
+/// 降级广播的听众（ADR-0009 实施补裁①）：依赖者自己也必须收到自己的 degraded——
+/// 它没有别的途径查自己的相位。`rr3_fan_degraded` 是 conn 收尾 / supervisor 收尸 /
+/// watchdog 到期三路共用的唯一实现（批631 收拢），本用例钉住"不排除依赖者自身"。
+#[test]
+fn degrade_hears_self() {
+    let shared = Arc::new(Mutex::new(RrdRegistry::new(20)));
+    let prov = rr3_dep_facts("rr3-prov", &["cap.x"], &[]);
+    let dep = rr3_dep_facts("rr3-dep", &[], &["cap.x"]);
+    let (ptx, _prx) = mpsc::sync_channel(RR3_FAN_CAP);
+    let (dtx, drx) = mpsc::sync_channel(RR3_FAN_CAP);
+    let (p_task, d_task) = {
+        let mut g = rr3_lock(&shared);
+        let p = g.rr3_reg_add(&prov, ptx, 0).expect("注册提供者");
+        let d = g.rr3_reg_add(&dep, dtx, 0).expect("注册依赖者");
+        // 降级只对在册 Running 的依赖者生效：心跳是 Registered → Running 的唯一升级点
+        assert_eq!(g.rr3_reg_beat(p, 1), Rr3Beat::Promoted);
+        assert_eq!(g.rr3_reg_beat(d, 1), Rr3Beat::Promoted);
+        g.rr3_reg_providers(BTreeMap::from([(
+            "cap.x".to_string(),
+            BTreeSet::from(["rr3-prov".to_string()]),
+        )]));
+        let _ = g.rr3_reg_death("rr3-prov", p, false, 2);
+        (p, d)
+    };
+    let degraded = rr3_lock(&shared).rr3_reg_degrade("rr3-prov");
+    assert_eq!(degraded, vec![("rr3-dep".to_string(), d_task)]);
+    rr3_fan_degraded(&shared, "rr3-prov", degraded);
+    let f = drx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("依赖者必须收到自己的 degraded 帧（ADR-0009 实施补裁①）");
+    let (ty, body) = rr3_body_split(&f.payload).expect("state 帧前缀合法");
+    assert_eq!(ty, Rr3PayloadType::Notification);
+    let v: serde_json::Value = serde_json::from_slice(&body).expect("state 体是 JSON");
+    assert_eq!(v["module"], "rr3-dep");
+    assert_eq!(v["phase"], "degraded");
+    assert_eq!(v["src_task"], d_task, "帧里的 task 必须指向依赖者自己");
+    assert_ne!(p_task, d_task);
+}
+
+/// 降级用例的 facts：provides/requires 就是 `[provides].capabilities` 与
+/// `[depends].required` 的运行期事实（字段全 pub，直接构造即可）。
+fn rr3_dep_facts(name: &str, provides: &[&str], requires: &[&str]) -> Rr3ManifestFacts {
+    Rr3ManifestFacts {
+        name: name.to_string(),
+        heartbeat_ms: 100,
+        watchdog_ms: 60_000,
+        restart_policy: "never".to_string(),
+        entry: format!("/usr/bin/{name}"),
+        lang: "rust".to_string(),
+        start_priority: 0,
+        depends_required: requires.iter().map(|s| s.to_string()).collect(),
+        provides: provides.iter().map(|s| s.to_string()).collect(),
+        rpc_exposes: Vec::new(),
+        subscribes: Vec::new(),
+    }
 }

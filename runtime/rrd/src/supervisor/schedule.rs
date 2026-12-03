@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::RR3_LOW_POWER_RETRY_MS;
 use crate::daemon::rr3_state_frame;
 use crate::registry::{
-    rr3_cap_note, rr3_phase_for_exit, Rr3ChildExit, Rr3Phase, Rr3RestartPlan, RrdRegistry,
+    rr3_cap_note, rr3_phase_for_exit, Rr3ChildExit, Rr3RestartPlan, RrdRegistry,
 };
 use crate::{rr3_lock, rr3_log};
 
@@ -102,8 +102,10 @@ fn rr3_absorb_crash(
     // ADR-0009 裁定 3：本路刚记完收尸账（`rr3_reg_child_exit` 已置 Failed），死者若是
     // 某能力的提供者且再无人在位 → 下游逐个置 Degraded 并广播。EarlyExit / Silent
     // 两路不传播：前者从未注册过，后者的死亡已由别人记过、传播也归那一拍。
+    // 降级广播由 `daemon::rr3_fan_degraded` 单点承担（批631：conn 收尾 / 收尸 /
+    // watchdog 到期三路共用；ADR-0009 实施补裁① 要求依赖者自己也收到 degraded 帧）。
     let degraded = rr3_lock(shared).rr3_reg_degrade(name);
-    rr3_degrade_fanout(shared, name, degraded);
+    crate::daemon::rr3_fan_degraded(shared, name, degraded);
     plan
 }
 
@@ -159,21 +161,6 @@ fn rr3_restart_note(plan: &Option<Rr3RestartPlan>) -> String {
     match plan {
         Some(p) => format!("；计划第 {} 次重启（延迟 {}ms）", p.attempt, p.delay_ms),
         None => "；无重启计划".to_string(),
-    }
-}
-
-/// 降级传播广播：逐个依赖者点名并记数（排除项 `RR3_TASK_RRD`，E-9 同一理据）。
-fn rr3_degrade_fanout(shared: &Arc<Mutex<RrdRegistry>>, name: &str, degraded: Vec<(String, u64)>) {
-    for (dep, task) in degraded {
-        let n = crate::registry::rr3_reg_with(shared, |g| {
-            g.rr3_reg_fanout(
-                rr3_state_frame(&dep, Rr3Phase::Degraded.as_str(), task),
-                rr_bus::RR3_TASK_RRD,
-            )
-        });
-        rr3_log(&format!(
-            "{dep} 依赖断供 → degraded（提供者 {name} 离开 Running）广播到 {n} 个连接"
-        ));
     }
 }
 

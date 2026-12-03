@@ -343,19 +343,11 @@ fn rr3_finish_broadcast(
     // 只置位与广播，不记账不出计划（裁定 4）。Deferred/Silent 两路不在这里传播：
     // 死亡分别由退出码那一路（supervisor）与到期那一路（watchdog）记，各自的
     // 落点负责各自的传播，一次死亡恰好传播一次。
+    // 广播本身三路共用 `daemon::rr3_fan_degraded`（批631）：依赖者自己也必须收到
+    // 自己的 degraded（ADR-0009 实施补裁①）——本路原先把它排掉了，同一转移的听众
+    // 会随死亡路径漂移。
     let degraded = rr3_lock(&ctx.shared).rr3_reg_degrade(&me.name);
-    for (dep, task) in degraded {
-        let n = crate::registry::rr3_reg_with(&ctx.shared, |g| {
-            g.rr3_reg_fanout(
-                rr3_state_frame(&dep, Rr3Phase::Degraded.as_str(), task),
-                task,
-            )
-        });
-        rr3_log(&format!(
-            "{dep} 依赖断供 → degraded（提供者 {} 离开 Running）广播到 {n} 个连接",
-            me.name
-        ));
-    }
+    crate::daemon::rr3_fan_degraded(&ctx.shared, &me.name, degraded);
 }
 
 /// 广播写线程：从有界队列取帧，写失败即置写死标志并退出（连接回收随通道 drop 走

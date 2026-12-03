@@ -213,8 +213,11 @@ fn rr3_expiry_fan(shared: &Arc<Mutex<RrdRegistry>>, sup: &Rr3Supervisor, ex: Rr3
     rr3_fan_degraded(shared, &ex.name, degraded);
 }
 
-/// 降级传播：逐个依赖者广播 degraded（排除项 RR3_TASK_RRD = 不排除，E-9 同一理据）。
-fn rr3_fan_degraded(
+/// 降级传播的**唯一**实现（conn 收尾 / supervisor 收尸 / watchdog 到期三路共用）：
+/// 逐个依赖者广播 degraded。排除项 `RR3_TASK_RRD` = 不排除——依赖者自己也必须收到
+/// 自己的 degraded（ADR-0009 实施补裁①：它没有别的途径查自己的相位）。批631 前
+/// 三路各写一份，conn 那一路误把依赖者自身排掉，同一转移的听众随死亡路径漂移。
+pub(crate) fn rr3_fan_degraded(
     shared: &Arc<Mutex<RrdRegistry>>,
     provider: &str,
     degraded: Vec<(String, u64)>,
