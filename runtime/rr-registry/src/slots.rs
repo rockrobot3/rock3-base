@@ -30,6 +30,8 @@ pub struct Rr3SlotEntry {
     layer: String,
     status: String,
     tier_scope: Vec<String>,
+    /// `tier_scope` 形状缺陷（非数组/含非字符串项的原值渲染）；None = 形状合法
+    tier_shape: Option<String>,
 }
 
 /// 一册格位表（不可变快照）：slot 名 → 登记面
@@ -64,30 +66,47 @@ fn rr3_slot_add(table: &mut Rr3SlotTable, s: &toml::Table) {
     table.slots.insert(name.to_string(), rr3_slot_row(s));
 }
 
-/// 单条 `[[slot]]` 的登记面：缺键按空串/空集收（逐字段次序同旧内联构造）。
+/// 单条 `[[slot]]` 的登记面：缺键按空串/空集收；非字符串值按原值入册，
+/// 交值域门点名（不静默折成"未登记"）。
 fn rr3_slot_row(s: &toml::Table) -> Rr3SlotEntry {
+    let (tier_scope, tier_shape) = rr3_slot_scope(s.get("tier_scope"));
     Rr3SlotEntry {
-        layer: s
-            .get("layer")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        status: s
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        tier_scope: s
-            .get("tier_scope")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default(),
+        layer: rr3_slot_text(s, "layer"),
+        status: rr3_slot_text(s, "status"),
+        tier_scope,
+        tier_shape,
     }
+}
+
+/// 取标量键文本：缺键给空串；非字符串按 TOML 原值渲染（值域门按同一文本点名）。
+fn rr3_slot_text(s: &toml::Table, key: &str) -> String {
+    s.get(key).map(rr3_val_text).unwrap_or_default()
+}
+
+/// 单值文本：字符串直取，其余按 TOML 原值渲染（非字符串因此不会冒充合法值）。
+fn rr3_val_text(v: &Value) -> String {
+    v.as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| v.to_string())
+}
+
+/// `tier_scope` 解析：缺键为空集；数组逐项取文本；非数组整值入册，
+/// 数组内非字符串项单独记形状缺陷（两者都交门点名，不静默丢弃）。
+fn rr3_slot_scope(v: Option<&Value>) -> (Vec<String>, Option<String>) {
+    let Some(v) = v else {
+        return (Vec::new(), None);
+    };
+    let Some(items) = v.as_array() else {
+        return (Vec::new(), Some(v.to_string()));
+    };
+    let good = items.iter().filter_map(Value::as_str).map(str::to_string);
+    let bad = items
+        .iter()
+        .filter(|i| i.as_str().is_none())
+        .map(ToString::to_string);
+    let shape = bad.collect::<Vec<_>>();
+    let shape = (!shape.is_empty()).then(|| shape.join("/"));
+    (good.collect(), shape)
 }
 
 impl Rr3SlotTable {
@@ -169,9 +188,13 @@ fn rr3_slot_status_err(name: &str, entry: &Rr3SlotEntry, errs: &mut Vec<String>)
     }
 }
 
-/// tier_scope 域：空集与逐项越册值分别点名。
+/// tier_scope 域：形状缺陷、空集与逐项越册值分别点名（形状错不冒充"缺登记"）。
 fn rr3_slot_tier_err(name: &str, entry: &Rr3SlotEntry, errs: &mut Vec<String>) {
-    if entry.tier_scope.is_empty() {
+    if let Some(shape) = &entry.tier_shape {
+        errs.push(format!(
+            "slot {name} 的 tier_scope 形状非法: {shape}（只接受档名数组: {RR3_SLOT_TIERS:?}）"
+        ));
+    } else if entry.tier_scope.is_empty() {
         errs.push(format!(
             "slot {name} 缺 tier_scope 登记（至少覆盖一个承载档: {RR3_SLOT_TIERS:?}）"
         ));
@@ -357,6 +380,44 @@ tier_scope = ["host", "quantum"]
             errs.iter()
                 .any(|e| e.contains("act.led 的 tier_scope 含非法档 quantum")),
             "{errs:?}"
+        );
+    }
+
+    /// 批639 类型门：非字符串标量与非数组/含非串项的 tier_scope 都点名，
+    /// 不静默折成缺省、不冒充"缺登记"、也不静默丢弃。
+    #[test]
+    fn scope_typed() {
+        let bad = rr3_slot_parse(
+            r#"
+[[slot]]
+name = "audio.capture"
+layer = "body"
+status = "normal"
+tier_scope = "host"
+[[slot]]
+name = "audio.vad"
+layer = "body"
+status = "normal"
+tier_scope = ["host", 1]
+[[slot]]
+name = "audio.playback"
+layer = 7
+status = 3
+tier_scope = ["host"]
+"#,
+        );
+        let errs = bad.rr3_slot_check();
+        let named = |s: &str| errs.iter().any(|e| e.contains(s));
+        assert!(
+            named("audio.capture 的 tier_scope 形状非法: \"host\""),
+            "{errs:?}"
+        );
+        assert!(named("audio.vad 的 tier_scope 形状非法: 1"), "{errs:?}");
+        assert!(named("audio.playback 的 layer 非法: 7"), "{errs:?}");
+        assert!(named("audio.playback 的 status 非法: 3"), "{errs:?}");
+        assert!(
+            !named("缺 tier_scope 登记") && !named("缺 status 登记"),
+            "类型错不得冒充缺登记: {errs:?}"
         );
     }
 }
