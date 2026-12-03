@@ -184,7 +184,7 @@ fn write_timeout_off() {
 #[test]
 fn write_timeout_cancel_blocks() {
     use std::io::Write as _;
-    let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    let (master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
     conn.rr3_wr_timeout_ms(100);
     let chunk = [0u8; 4096];
     let mut hit = false;
@@ -205,14 +205,13 @@ fn write_timeout_cancel_blocks() {
             .is_err(),
         "取消预算后写必须阻塞（fd 未回阻塞档？）"
     );
-    // 排空一小段即可放行阻塞写（缺省阻塞语义）。
-    let mut drain = [0u8; 4096];
-    let n = master.read(&mut drain).expect("读 master 失败");
-    assert!(n > 0, "队列满时 master 必须可读");
+    // 挂断放行：对端关闭即唤醒阻塞写（错误形状）。不用"读一段排空"放行——
+    // Linux pty 的写唤醒阈值不保证一次 4096 读就够（批659 CI 实锤）。
+    drop(master);
     let r = rx
         .recv_timeout(std::time::Duration::from_secs(2))
-        .expect("排空后写必须醒来");
-    assert_eq!(r.expect("阻塞写应成功"), 1);
+        .expect("挂断后阻塞写必须醒来");
+    assert!(r.is_err(), "对端关闭后阻塞写必须报错: {r:?}");
     let _ = h.join();
 }
 
