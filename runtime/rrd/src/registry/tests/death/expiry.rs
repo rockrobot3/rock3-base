@@ -68,3 +68,45 @@ fn expiry_no_restart() {
     let _ = r.rr3_reg_beat(t, 100);
     assert_eq!(r.rr3_reg_expire(700).remove(0).restart, None);
 }
+
+/// 挂死型失败同样吃崩溃预算（批633）：到期判死与恢复归零在同一拍、同一行上相遇。
+/// 若先归零再判死，连击数会被清 0 后只记 1——watchdog 这一路（挂死的主要死法）
+/// 永远到不了 `RR3_RESTART_FAILURE_CAP`，"停止重启"对该路径失效。
+/// 每一世都被拉长到远超一个窗口（age ≫ watchdog）再挂死，确保归零条件在旧实现下
+/// 必然成立；这是"归零不得抢在判死前"的最强判据。
+#[test]
+fn hang_counts_budget() {
+    let mut r = RrdRegistry::new(1000);
+    for i in 0..RR3_RESTART_FAILURE_CAP {
+        let at = u64::from(i) * 10_000;
+        let t = r
+            .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, at)
+            .unwrap();
+        let _ = r.rr3_reg_beat(t, at + 1); // 唯一一颗心跳后挂死
+        let e = r.rr3_reg_expire(at + 501).remove(0);
+        assert_eq!(
+            r.rr3_reg_crash_streak("rr3-sima"),
+            i + 1,
+            "第 {} 次挂死必须入连击（挂死不是“活满窗口”）",
+            i + 1
+        );
+        assert!(
+            e.restart.is_some(),
+            "第 {} 次挂死仍给计划（上限在第 5 次之后）",
+            i + 1
+        );
+    }
+    // 第 6 次挂死：连击已满，必须停止重启
+    let at = u64::from(RR3_RESTART_FAILURE_CAP) * 10_000;
+    let t = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, at)
+        .unwrap();
+    let _ = r.rr3_reg_beat(t, at + 1);
+    let e = r.rr3_reg_expire(at + 501).remove(0);
+    assert!(e.restart.is_none(), "达上限后不得再给计划");
+    assert_eq!(
+        r.rr3_reg_cap_streak("rr3-sima"),
+        Some(RR3_RESTART_FAILURE_CAP),
+        "5 次挂死必须到上限、停止重启"
+    );
+}

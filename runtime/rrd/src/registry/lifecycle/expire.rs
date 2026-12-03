@@ -41,17 +41,23 @@ impl RrdRegistry {
 
     /// watchdog 扫描（唯一的监视线程调用）：**一趟扫描、两个生命周期决定**——
     /// 1. 判死：超过各自 watchdog_ms 即 failed 并回报（含到期那一路的记账 `restart`，D-8）；
-    /// 2. 恢复归零（D-2）：某条目 `phase == Running` 且 `now_ms - registered_at_ms >= watchdog_ms`
-    ///    （活过一整条自己的窗口 = 这一世真的起来了）即清掉它的 crash_streak。
+    /// 2. 恢复归零（D-2）：某条目 `phase == Running`、`now_ms - registered_at_ms >= watchdog_ms`
+    ///    （活过一整条自己的窗口 = 这一世真的起来了）**且本拍未到期**（`now - last_beat_ms <
+    ///    watchdog_ms`，它不是在判死线上被顺带清账）即清掉它的 crash_streak。
     ///
     /// 为什么复用 expire 而不是新开 `rr3_reg_reconcile`：那需要每拍多锁一次全表，而两件事
     /// 共用同一个 `now_ms`、同一张表、同一个"只有持有全表时钟的线程才能裁定"的前提。
     /// 两颗基准不许混：归零看 **registered_at_ms**（这一世活了多久），判死看 **last_beat_ms**
     /// （多久没喂狗）。
     ///
+    /// "本拍未到期"是归零的**必要**条件（批633）：到期条目必有
+    /// `now - registered_at >= now - last_beat >= watchdog`（last_beat 永远 ≥ registered_at），
+    /// 若先把账清 0 再判死，watchdog 这一路的失败就永远只记 1 次——挂死型故障（不发退出码、
+    /// 只静默）会被无限重启，`RR3_RESTART_FAILURE_CAP` 对该路径完全失效。
+    ///
     /// 段序（不是风格）：`phase == Failed { continue }` 在前（已判死的不重复回报、本拍也不归零），
-    /// 恢复归零段随后，到期段最后。健康模块不受牵连，故每 tick 全表扫是安全的；连接句柄当场
-    /// 丢弃，之后的 `rr3_reg_fanout` 不再往死连接塞。
+    /// 恢复归零段随后（只对未到期行），到期段最后。健康模块不受牵连，故每 tick 全表扫是安全的；
+    /// 连接句柄当场丢弃，之后的 `rr3_reg_fanout` 不再往死连接塞。
     pub fn rr3_reg_expire(&mut self, now_ms: u64) -> Vec<Rr3Expiry> {
         // 先把判定所需的一切按不可变借用读出：`values_mut` 的可变借用会挡住循环体里对
         // `self.crash_streak` 与 `self.rr3_charge(&mut self)` 的借用（两段式借用）。
@@ -75,11 +81,21 @@ impl RrdRegistry {
             if phase == Rr3Phase::Failed {
                 continue;
             }
-            // 段 2：恢复归零——活过一整条自己的窗口 = 上一世的崩溃账到此为止。
-            self.rr3_reg_reset(&name, phase, registered_at_ms, now_ms, watchdog_ms);
-            // 段 3：判死。saturating_sub：调用方的毫秒读数理论上单调，但真出现倒退时宁可判
-            // "未到期"也不回绕成一个巨大差值把健康模块集体判死。差值提成绑定：判据与回报共用它。
+            // 段 3 的判据提前算：归零必须知道"这一行本拍会不会被判死"。saturating_sub：
+            // 调用方的毫秒读数理论上单调，但真出现倒退时宁可判"未到期"也不回绕成一个
+            // 巨大差值把健康模块集体判死。
             let elapsed_ms = now_ms.saturating_sub(last_beat_ms);
+            // 段 2：恢复归零——活过一整条自己的窗口、且本拍**未到期**，才把上一世的账
+            // 清掉。到期行不清：它此刻是"已死未收"，不是"健康活满一窗"。
+            self.rr3_reg_reset(
+                &name,
+                phase,
+                registered_at_ms,
+                now_ms,
+                watchdog_ms,
+                elapsed_ms >= watchdog_ms,
+            );
+            // 段 3：判死（差值不到窗口则本拍无动作）。
             self.rr3_reg_kill(name, src_task, elapsed_ms, watchdog_ms, &mut out);
         }
         out
@@ -117,7 +133,9 @@ impl RrdRegistry {
         }
     }
 
-    /// 段 2 判据：活过一整条自己的窗口（`registered_at_ms` 基准，D-2）即清崩溃账。
+    /// 段 2 判据：活过一整条自己的窗口（`registered_at_ms` 基准，D-2）且本拍未到期
+    /// （`expiring == false`）即清崩溃账。`expiring` 必须在判死**之前**算好传进来：
+    /// 到期行不算健康存活，清了账就等于把这次的失败记成第 1 次。
     fn rr3_reg_reset(
         &mut self,
         name: &str,
@@ -125,8 +143,12 @@ impl RrdRegistry {
         registered_at_ms: u64,
         now_ms: u64,
         watchdog_ms: u64,
+        expiring: bool,
     ) {
-        if phase == Rr3Phase::Running && now_ms.saturating_sub(registered_at_ms) >= watchdog_ms {
+        if phase == Rr3Phase::Running
+            && !expiring
+            && now_ms.saturating_sub(registered_at_ms) >= watchdog_ms
+        {
             self.crash_streak.remove(name);
         }
     }
