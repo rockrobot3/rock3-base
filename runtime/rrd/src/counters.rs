@@ -214,6 +214,27 @@ pub use rr_ipc::persist::rr3_atomic_store;
 #[cfg(unix)]
 pub fn rr3_counters_store(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String> {
     let _one_writer = RR3_COUNTERS_STORE.lock().unwrap_or_else(|p| p.into_inner());
+    rr3_ctr_put(path, table)
+}
+
+/// 运行时落盘（异步轮与关停 flush 共用）：**先拿落盘锁再取快照**。写者串行，
+/// 每个写者落的是"轮到自己时"的当下账——后写者不可能携带比先写者更旧的快照。
+/// 旧实现由调用方在锁外取快照：在飞轮拿着旧快照，可在关停 flush 之后覆盖较新
+/// 的盘面，盘上计数静默回退（优雅关停"最后写者最新"被破坏）。
+#[cfg(unix)]
+pub fn rr3_ctr_store_live(
+    path: &Path,
+    shared: &std::sync::Mutex<crate::registry::RrdRegistry>,
+) -> Result<(), String> {
+    let _one_writer = RR3_COUNTERS_STORE.lock().unwrap_or_else(|p| p.into_inner());
+    let table = crate::rr3_lock(shared).rr3_reg_counters();
+    rr3_ctr_put(path, &table)
+}
+
+/// 落盘本体（调用方持 [`RR3_COUNTERS_STORE`]）：目录就绪 → 序列化 → 原子写；
+/// 错误里的绝对路径折成固定文件名，日志不暴露部署路径。
+#[cfg(unix)]
+fn rr3_ctr_put(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String> {
     rr3_ctr_dir_ensure(path)?;
     let body = json!(table).to_string();
     let tmp = path.with_file_name(COUNTERS_TMP);
@@ -381,10 +402,10 @@ fn rr3_ctr_round_guard<F: FnOnce()>(gate: &std::sync::Mutex<Rr3CountersGate>, ro
     }
 }
 
-/// 单轮落盘：取**当下**快照 → 原子写 → 回执 gate。快照克隆是短内存操作
-/// （≤16 模块 × 键数），fsync 在锁外——这正是把执行面搬出 reader 线程的意义。
-/// 成败同刻进故障面（批610）：成功清零并在恢复时点一行，失败按首败/每 60 次
-/// 节流点名——旧实现每窗口一行，长期写不进去会刷穿日志又说不清持续多久。
+/// 单轮落盘：**锁内取当下快照** → 原子写 → 回执 gate。快照克隆是短内存操作
+/// （≤16 模块 × 键数），fsync 在注册表锁外——这正是把执行面搬出 reader 线程的
+/// 意义。成败同刻进故障面（批610）：成功清零并在恢复时点一行，失败按首败/每
+/// 60 次节流点名——旧实现每窗口一行，长期写不进去会刷穿日志又说不清持续多久。
 #[cfg(unix)]
 fn rr3_ctr_store_round(
     shared: &std::sync::Mutex<crate::registry::RrdRegistry>,
@@ -392,8 +413,7 @@ fn rr3_ctr_store_round(
     path: &Path,
     t0: std::time::Instant,
 ) {
-    let snap = crate::rr3_lock(shared).rr3_reg_counters();
-    match rr3_counters_store(path, &snap) {
+    match rr3_ctr_store_live(path, shared) {
         Ok(()) => {
             let now = t0.elapsed().as_millis() as u64;
             crate::rr3_lock(gate).rr3_on_flushed(now);

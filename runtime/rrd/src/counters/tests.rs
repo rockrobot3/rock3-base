@@ -68,6 +68,30 @@ fn store_load_trips() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 运行时落盘（批624）：快照在落盘锁内取——每轮写的是"轮到自己时"的账。
+/// 旧实现由调用方在锁外取快照，在飞轮可拿旧快照在关停 flush 之后覆盖新盘面。
+#[cfg(unix)]
+#[test]
+fn live_store_sees_now() {
+    let dir = tmpdir("live");
+    let path = dir.join(COUNTERS_FILE);
+    let shared = std::sync::Mutex::new(crate::registry::RrdRegistry::new(100));
+    crate::rr3_lock(&shared).rr3_reg_ctr_bump("k", 1);
+    rr3_ctr_store_live(&path, &shared).expect("首轮应落");
+    let first: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(first["k"], 1);
+    // 两轮之间账继续前进：第二轮落的是新值，不是首轮的旧快照
+    crate::rr3_lock(&shared).rr3_reg_ctr_bump("k", 2);
+    rr3_ctr_store_live(&path, &shared).expect("次轮应落");
+    let second: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(second["k"], 3, "锁内快照 = 当下账");
+    assert!(
+        !dir.join(COUNTERS_TMP).exists(),
+        "原子写序走完不得留 tmp 残留"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 原子写序覆盖旧值：rename 之后读到的是新表，不存在半新半旧
 #[cfg(unix)]
 #[test]

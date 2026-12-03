@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::registry::RrdRegistry;
-use crate::{rr3_lock, rr3_log};
+use crate::rr3_log;
 
 /// ctl socket 的属主组（0.0.6 批F5b R12）：postinst 建系统组，运维用户由
 /// 装机现场入组（deb 不该动用户）——socket 权限位因此成为 ADR-0010 裁定 2
@@ -155,13 +155,14 @@ fn rr3_flush_wait(
     }
 }
 
-/// 关停落盘一段：快照 → 持久化 → 成败留痕（失败不挡关停，运维账不许挡产品路）。
+/// 关停落盘一段：锁内快照 → 持久化 → 成败留痕（失败不挡关停，运维账不许挡产品路）。
+/// 走 [`crate::counters::rr3_ctr_store_live`]：与异步轮共用"持落盘锁再取快照"
+/// 序，关停写不会携带比盘面更旧的账（批624）。
 fn rr3_flush_store(shared: &Mutex<RrdRegistry>, path: Option<&std::path::Path>) {
     // 关停起点先行留痕：若后续 flush 卡在磁盘上，这行是"信号已收到、正在落盘"
     // 与"信号都没到"的分界。
     rr3_log("收到终止信号（SIGTERM/SIGINT），开始关停 flush");
-    let snap = rr3_lock(shared).rr3_reg_counters();
-    match path.map(|p| crate::counters::rr3_counters_store(p, &snap)) {
+    match path.map(|p| crate::counters::rr3_ctr_store_live(p, shared)) {
         Some(Ok(())) => rr3_log("counters 关停 flush 已落盘（SIGTERM/SIGINT）"),
         Some(Err(e)) => rr3_log(&format!("counters 关停 flush 失败（不挡关停）: {e}")),
         None => rr3_log("counters 关停 flush 跳过（未启用持久化）"),
