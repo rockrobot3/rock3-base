@@ -37,6 +37,9 @@ const fn rr3_b64_rev_table() -> [u8; 256] {
     t
 }
 
+/// 反向查表实例（编译期生成）：解码热路径不再每帧重算 256 字节表。
+const RR3_B64_REV: [u8; 256] = rr3_b64_rev_table();
+
 /// base64 编码（带填充）。每组 3 字节 → 4 字符；尾部不足 3 字节以 `=` 补位。
 pub fn rr3_base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -77,7 +80,8 @@ fn rr3_b64_group(
     let mut pad = 0usize;
     for (i, &c) in grp.iter().enumerate() {
         if c == b'=' {
-            // 填充只允许在末组的末两位；`==` 前不得再插数据（i<2 即 `=` 占数据位）
+            // 填充只允许在末组的末两位；`==` 前不得再插数据（i<2 即 `=` 占数据位）。
+            // 位置约束同时给出数量上界：i≥2 使单组至多两位填充。
             if !last || i < 2 {
                 return Err(Rr3Base64Error::BadPadding { at: base + i });
             }
@@ -108,12 +112,12 @@ fn rr3_b64_group(
 pub fn rr3_base64_decode(s: &str) -> Result<Vec<u8>, Rr3Base64Error> {
     let bytes = s.as_bytes();
     rr3_b64_len_ok(bytes)?;
-    let table = rr3_b64_rev_table();
+    let table = &RR3_B64_REV;
     let groups = bytes.len() / 4;
     let mut out = Vec::with_capacity(groups * 3);
     for g in 0..groups {
         let grp = &bytes[g * 4..g * 4 + 4];
-        rr3_b64_decode_one(grp, g + 1 == groups, g * 4, &table, &mut out)?;
+        rr3_b64_decode_one(grp, g + 1 == groups, g * 4, table, &mut out)?;
     }
     Ok(out)
 }
@@ -230,6 +234,12 @@ mod tests {
         assert_eq!(
             rr3_base64_decode("AA=A"),
             Err(Rr3Base64Error::BadPadding { at: 3 })
+        );
+        // 三位填充（`A===`）：首个填充即占数据位（i=1），位置约束使单组填充数
+        // 结构上不可能超过两位
+        assert_eq!(
+            rr3_base64_decode("A==="),
+            Err(Rr3Base64Error::BadPadding { at: 1 })
         );
     }
 }
