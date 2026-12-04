@@ -187,12 +187,22 @@ impl Rr3UartConn {
         if r == 0 {
             return Ok(0); // 超时：此刻无数据（非 EOF）
         }
-        rr3_read_ready(self.fd, buf, pfd.revents)
+        // poll 就绪在 macOS pty 上会谎报（批675 实测：revents=POLLIN 但队列无字节，
+        // 阻塞 read 越过 timeout_ms 无限挂——读手停摆到下一字节到达，现场形同"板面
+        // 静默"）。就绪后的这一读临时切非阻塞，EAGAIN 由 [`rr3_read_ready`] 折叠为
+        // "本拍无数据"；读完无条件恢复阻塞档（与写侧批652 同一纪律：poll 只当提示，
+        // 真值以 read 自身返回为准）。
+        rr3_uart_set_nb(self.fd)?;
+        let out = rr3_read_ready(self.fd, buf, pfd.revents);
+        rr3_uart_clear_nb(self.fd)?;
+        out
     }
 }
 
 /// 就绪后读一次（EINTR 重试；部分读如实上交）。零读一律交 [`rr3_zero_read`]
-/// 归 EOF——本函数只在 poll 报就绪后调用，"无数据"根本走不到 read。
+/// 归 EOF。就绪后的 fd 由调用方临时切非阻塞：`EAGAIN` = poll 谎报（本拍无
+/// 数据），按超时语义上交 `Ok(0)`，不得当成读失败去重连——"无数据"的正当
+/// 形状是 poll 超时（r==0）或谎报后的 EAGAIN，不是阻塞 read 去等。
 fn rr3_read_ready(fd: i32, buf: &mut [u8], revents: i16) -> std::io::Result<usize> {
     loop {
         // SAFETY：buf 活到调用返回，fd 是调用方已验证就绪的描述符。
@@ -201,6 +211,9 @@ fn rr3_read_ready(fd: i32, buf: &mut [u8], revents: i16) -> std::io::Result<usiz
             let e = std::io::Error::last_os_error();
             if e.kind() == std::io::ErrorKind::Interrupted {
                 continue;
+            }
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                return Ok(0);
             }
             return Err(e);
         }
