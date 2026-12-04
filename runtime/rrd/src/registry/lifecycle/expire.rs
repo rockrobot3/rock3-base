@@ -41,19 +41,26 @@ impl RrdRegistry {
 
     /// watchdog 扫描（唯一的监视线程调用）：**一趟扫描、两个生命周期决定**——
     /// 1. 判死：超过各自 watchdog_ms 即 failed 并回报（含到期那一路的记账 `restart`，D-8）；
-    /// 2. 恢复归零（D-2）：某条目 `phase == Running`、`now_ms - registered_at_ms >= watchdog_ms`
-    ///    （活过一整条自己的窗口 = 这一世真的起来了）**且本拍未到期**（`now - last_beat_ms <
-    ///    watchdog_ms`，它不是在判死线上被顺带清账）即清掉它的 crash_streak。
+    /// 2. 恢复归零（D-2）：某条目 `phase == Running`、**窗口之后还有一颗心跳**
+    ///    （`last_beat_ms - registered_at_ms >= watchdog_ms`，这一世真的按点报过活）
+    ///    且本拍未到期（`now - last_beat_ms < watchdog_ms`）即清掉它的 crash_streak。
     ///
     /// 为什么复用 expire 而不是新开 `rr3_reg_reconcile`：那需要每拍多锁一次全表，而两件事
     /// 共用同一个 `now_ms`、同一张表、同一个"只有持有全表时钟的线程才能裁定"的前提。
-    /// 两颗基准不许混：归零看 **registered_at_ms**（这一世活了多久），判死看 **last_beat_ms**
-    /// （多久没喂狗）。
+    /// 两颗基准不许混：归零的**窗口**看 **registered_at_ms**（这一世活了多久），归零的
+    /// **凭据**看 **last_beat_ms**（窗口之后还在喂狗），判死看 **last_beat_ms**。
     ///
     /// "本拍未到期"是归零的**必要**条件（批633）：到期条目必有
-    /// `now - registered_at >= now - last_beat >= watchdog`（last_beat 永远 ≥ registered_at），
-    /// 若先把账清 0 再判死，watchdog 这一路的失败就永远只记 1 次——挂死型故障（不发退出码、
-    /// 只静默）会被无限重启，`RR3_RESTART_FAILURE_CAP` 对该路径完全失效。
+    /// `now - last_beat >= watchdog`，若先把账清 0 再判死，watchdog 这一路的失败就
+    /// 永远只记 1 次——挂死型故障（不发退出码、只静默）会被无限重启，
+    /// `RR3_RESTART_FAILURE_CAP` 对该路径完全失效。
+    ///
+    /// **窗口之后的心跳**同样是必要条件（批677，CI 实测的残留缝）：只看
+    /// `now - registered_at >= watchdog` 时，"活满窗口"由**扫描时刻**证明，而判死看
+    /// 另一颗基准——挂死进程可以在 `[reg+W, last_beat+W)` 这段缝里被扫到"已活满、
+    /// 本拍未到期"，账被清 0，下一拍才判死并只记 1 次，第三世 spawn 行回到
+    /// `attempt=1`（重启预算对挂死循环失效）。心跳时刻才是"这一世活着"的真凭据：
+    /// 挂死的进程不再喂狗，它的 last_beat 永远停在窗口之内。
     ///
     /// 段序（不是风格）：`phase == Failed { continue }` 在前（已判死的不重复回报、本拍也不归零），
     /// 恢复归零段随后（只对未到期行），到期段最后。健康模块不受牵连，故每 tick 全表扫是安全的；
@@ -61,6 +68,7 @@ impl RrdRegistry {
     pub fn rr3_reg_expire(&mut self, now_ms: u64) -> Vec<Rr3Expiry> {
         // 先把判定所需的一切按不可变借用读出：`values_mut` 的可变借用会挡住循环体里对
         // `self.crash_streak` 与 `self.rr3_charge(&mut self)` 的借用（两段式借用）。
+        // `beat_lived_ms` = 最后一颗心跳证明的存活时长；窗口判据用它，扫描时刻不参与。
         let rows: Vec<(String, u64, u64, u64, Rr3Phase, u64)> = self
             .modules
             .values()
@@ -68,7 +76,7 @@ impl RrdRegistry {
                 (
                     e.name.clone(),
                     e.src_task,
-                    e.registered_at_ms,
+                    e.last_beat_ms.saturating_sub(e.registered_at_ms),
                     e.last_beat_ms,
                     e.phase,
                     e.facts.watchdog_ms,
@@ -76,7 +84,7 @@ impl RrdRegistry {
             })
             .collect();
         let mut out = Vec::new();
-        for (name, src_task, registered_at_ms, last_beat_ms, phase, watchdog_ms) in rows {
+        for (name, src_task, beat_lived_ms, last_beat_ms, phase, watchdog_ms) in rows {
             // 段 1：已 failed 的直接跳过——既不重复回报，也不在本拍归零。
             if phase == Rr3Phase::Failed {
                 continue;
@@ -85,13 +93,12 @@ impl RrdRegistry {
             // 调用方的毫秒读数理论上单调，但真出现倒退时宁可判"未到期"也不回绕成一个
             // 巨大差值把健康模块集体判死。
             let elapsed_ms = now_ms.saturating_sub(last_beat_ms);
-            // 段 2：恢复归零——活过一整条自己的窗口、且本拍**未到期**，才把上一世的账
+            // 段 2：恢复归零——窗口之后还有心跳、且本拍**未到期**，才把上一世的账
             // 清掉。到期行不清：它此刻是"已死未收"，不是"健康活满一窗"。
             self.rr3_reg_reset(
                 &name,
                 phase,
-                registered_at_ms,
-                now_ms,
+                beat_lived_ms,
                 watchdog_ms,
                 elapsed_ms >= watchdog_ms,
             );
@@ -133,22 +140,20 @@ impl RrdRegistry {
         }
     }
 
-    /// 段 2 判据：活过一整条自己的窗口（`registered_at_ms` 基准，D-2）且本拍未到期
-    /// （`expiring == false`）即清崩溃账。`expiring` 必须在判死**之前**算好传进来：
-    /// 到期行不算健康存活，清了账就等于把这次的失败记成第 1 次。
+    /// 段 2 判据：**窗口之后还有一颗心跳**（`beat_lived_ms >= watchdog_ms`，凭据是
+    /// `last_beat_ms - registered_at_ms`）且本拍未到期（`expiring == false`）即清崩溃账。
+    /// `expiring` 必须在判死**之前**算好传进来：到期行不算健康存活，清了账就等于把
+    /// 这次的失败记成第 1 次。判据不用扫描时刻——那会给挂死进程留一条"已活满窗口、
+    /// 本拍未到期"的缝（批677 根因，见 [`Self::rr3_reg_expire`] 的注记）。
     fn rr3_reg_reset(
         &mut self,
         name: &str,
         phase: Rr3Phase,
-        registered_at_ms: u64,
-        now_ms: u64,
+        beat_lived_ms: u64,
         watchdog_ms: u64,
         expiring: bool,
     ) {
-        if phase == Rr3Phase::Running
-            && !expiring
-            && now_ms.saturating_sub(registered_at_ms) >= watchdog_ms
-        {
+        if phase == Rr3Phase::Running && !expiring && beat_lived_ms >= watchdog_ms {
             self.crash_streak.remove(name);
         }
     }

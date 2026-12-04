@@ -105,18 +105,27 @@ fn survive_second_life(r: &mut RrdRegistry, t2: u64) {
             );
         }
     }
-    // 注册于 100 + watchdog 500 → 归零时刻是 now_ms >= 600；620 那颗心跳之后第一次扫描到点
+    // 批677：归零的凭据是"窗口之后的一颗心跳"，不是扫描时刻——520 那颗只证明活了
+    // 420ms（< 500ms），601 扫描虽 age=501 ≥ 500 也不许清账。
+    assert!(r.rr3_reg_expire(601).is_empty(), "健康模块不该被扫死");
+    assert_eq!(
+        r.rr3_reg_crash_streak("rr3-sima"),
+        1,
+        "窗口之后还没有心跳，账不许清（批677）"
+    );
+    // 注册于 100 + watchdog 500 → 620 那颗心跳（活着 520ms）才是窗口凭据；621 扫描归零。
+    assert_eq!(r.rr3_reg_beat(t2, 620), Rr3Beat::Kept);
     assert!(r.rr3_reg_expire(621).is_empty(), "健康模块不该被扫死");
     assert_eq!(
         r.rr3_reg_crash_streak("rr3-sima"),
         0,
-        "第 2 世已活满 521ms ≥ 500ms 窗口"
+        "第 2 世的心跳已证明活满 520ms ≥ 500ms 窗口"
     );
 }
 
 /// 活过一整条窗口 = 上一世的账到此为止（spec"仍在 watchdog 超时内死亡"的正向写法）。
-/// 两颗基准不许混：归零看 **registered_at_ms**（这一世活了多久），判死看 **last_beat_ms**
-/// （多久没喂狗）。所以本条一直喂狗（永不判死），只在"注册后第 521ms"那一刻等归零。
+/// 两颗基准不许混：归零的窗口看 **registered_at_ms**（这一世活了多久），凭据看
+/// **last_beat_ms**（窗口之后还在喂狗），判死看 **last_beat_ms**。
 #[test]
 fn surviving_crash_budg() {
     let mut r = RrdRegistry::new(1000);
@@ -141,6 +150,37 @@ fn surviving_crash_budg() {
         "归零之后第 3 世从零重计（不是从 2 起步 = 4 秒退避）"
     );
     let _ = (t, t2, t3);
+}
+
+/// 挂死循环的账不得被"扫描时刻活满窗口"清掉（批677，CI 实测缝）：第二世注册于
+/// 100、只在 150 喂过一颗心跳就挂死。620 扫描时 `age=520 ≥ 500` 但心跳停在 470ms
+/// 前——用例要求这一拍**不归零**（旧判据会清账），651 判死时连击从 1 记到 2。
+/// 这条缝在 CI 上表现为第三世 spawn 行 `attempt=1`（应为 2），重启预算对挂死路径失效。
+#[test]
+fn hang_keeps_streak() {
+    let mut r = RrdRegistry::new(1000);
+    let f = || facts("rr3-sima", 100, 500, "always");
+    let _t = r.rr3_reg_add(&f(), chan().0, 0).unwrap();
+    charge_first_crash(&mut r);
+    let t2 = r.rr3_reg_add(&f(), chan().0, 100).unwrap();
+    assert_eq!(r.rr3_reg_beat(t2, 150), Rr3Beat::Promoted);
+    assert!(
+        r.rr3_reg_expire(620).is_empty(),
+        "距心跳 470ms < 500ms，本拍还不到判死线"
+    );
+    assert_eq!(
+        r.rr3_reg_crash_streak("rr3-sima"),
+        1,
+        "挂死进程不得靠扫描时刻清账（窗口之后没有心跳）"
+    );
+    let e = r.rr3_reg_expire(651);
+    assert_eq!(e.len(), 1, "距心跳 501ms ≥ 500ms，这一拍判死");
+    assert_eq!(
+        e[0].restart.as_ref().map(|p| p.attempt),
+        Some(2),
+        "判死记账必须接着上一世：attempt=2"
+    );
+    assert_eq!(r.rr3_reg_crash_streak("rr3-sima"), 2);
 }
 
 /// 显式 unregister 之后，子进程退出码不得变成一次崩溃
