@@ -4,6 +4,17 @@
 
 use super::*;
 
+/// 打点限流判据（批679）：前 3 次全打、第 30/60… 次留摘要，其余静默——
+/// 低电期"拒绝 spawn"每 5s 一拍，没有这条时每个被扣模块 3.5 万行/天。
+#[test]
+fn log_gate() {
+    assert!(rr3_log_gate(0) && rr3_log_gate(1) && rr3_log_gate(2));
+    assert!(!rr3_log_gate(3) && !rr3_log_gate(28));
+    assert!(rr3_log_gate(29), "第 30 次留一条摘要");
+    assert!(!rr3_log_gate(30));
+    assert!(rr3_log_gate(59), "第 60 次留一条摘要");
+}
+
 /// 环形裁剪语义（批N5 件二）：满则丢最旧、尾部恒是新行；容量调小时环一次性
 /// 收敛到容量以内（批N5 件二笔1 的 while 循环是钉这条的——只丢一个的写法
 /// 会让"cap 从 512 改 8"之后环永远缩不回 8）

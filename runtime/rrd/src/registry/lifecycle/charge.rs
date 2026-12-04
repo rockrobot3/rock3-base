@@ -40,6 +40,7 @@ impl RrdRegistry {
             // （`cli.rs::parse_restart_base`，提交 f69eda8：拒 0、拒超上界），本表不替它裁定语义。
             delay_ms: RR3_RESTART_BACKOFF[idx].saturating_mul(self.restart_base_ms),
             entry: facts.entry.clone(),
+            holds: 0,
         }
     }
 

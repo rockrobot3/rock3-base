@@ -110,6 +110,7 @@ pub(super) fn rr3_fire_due(
             due,
             &job,
             plan.attempt,
+            plan.holds,
             bus_path,
             boot_role,
         );

@@ -54,6 +54,15 @@ pub fn rr3_log(msg: &str) {
     rr3_ring_push(&mut ring, line, rr3_log_ring_cap());
 }
 
+/// 打点限流判据（批679）：连续前 3 次全打，其后每 30 次留一条摘要。
+/// `n` = 本轮之前的连续次数（0 起）。低电期"拒绝 spawn"这类稳态等待
+/// 每 5s 一拍，无限流时每个被扣模块 3.5 万行/天；限流只压日志，
+/// 拒绝/保留计划的动作照走。与桥侧同名判据同形——两个交付物各自独立，
+/// 判据在各自 crate 内单点（本函数即 rrd 侧唯一实现）。
+pub fn rr3_log_gate(n: u32) -> bool {
+    n < 3 || (n + 1) % 30 == 0
+}
+
 /// 单行写出（含换行与 flush，**一次 write 落整行**——见 [`rr3_line_bytes`]）：
 /// 返回 false = 观测通道写失败，调用方降级不 panic。
 fn rr3_log_emit(out: &mut dyn Write, line: &str) -> bool {

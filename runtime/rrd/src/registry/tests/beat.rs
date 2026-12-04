@@ -66,6 +66,7 @@ fn expire_uses_millis() {
                 attempt: 1,
                 delay_ms: 1000,
                 entry: "/usr/bin/rr3-sima".into(),
+                holds: 0,
             }),
         }]
     );

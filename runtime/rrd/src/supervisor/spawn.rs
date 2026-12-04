@@ -14,7 +14,7 @@ use super::unit_log::rr3_open_unit_log;
 use super::RR3_LOW_POWER_RETRY_MS;
 use crate::daemon::rr3_now_ms;
 use crate::registry::{Rr3RestartPlan, RrdRegistry};
-use crate::{rr3_lock, rr3_log};
+use crate::{rr3_lock, rr3_log, rr3_log_gate};
 
 /// 起进程的唯一漏斗：boot 与到期重启都过这里（Task 10 的 D-7 同一条教训——
 /// 护栏长在唯一的入口上，比在每个调用点各写一遍强）。
@@ -35,6 +35,7 @@ pub(super) fn rr3_boot_spawn(
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
     job: &Rr3SpawnJob,
     attempt: u32,
+    holds: u32,
     bus_path: &Path,
     boot_role: &str,
 ) {
@@ -42,7 +43,7 @@ pub(super) fn rr3_boot_spawn(
     // 低电兜底（0.0.2 方案 Q4 裁定）：全局低电旗生效后**停止一切新 spawn**——boot 与
     // 重启共用本漏斗（D-7：护栏长在唯一入口上），一问全挡。挂死的旧进程不在此杀：
     // "杀而不重启"属关机策略，归 rr3-power 演进与 M6；本面只保证不再起新的。
-    if rr3_boot_lp_hold(shared, due, job, &name, attempt) {
+    if rr3_boot_lp_hold(shared, due, job, &name, attempt, holds) {
         return;
     }
     rr3_boot_kill_old(children, &name);
@@ -77,25 +78,33 @@ fn rr3_boot_launch(
 }
 
 /// 低电旗门：置位时留痕并把计划延后重试（返回 true = 本拍不起进程）。
+/// 留痕按 [`rr3_log_gate`] 限流：连续前 3 次逐条、其后每 30 次一条摘要——
+/// 低电段每 5s 一拍，没有这条时一个被扣模块约 3.5 万行/天（批679 审计面）。
+/// 限流只压日志：计划照常保留、重试间隔照走。
 fn rr3_boot_lp_hold(
     shared: &Arc<Mutex<RrdRegistry>>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
     job: &Rr3SpawnJob,
     name: &str,
     attempt: u32,
+    holds: u32,
 ) -> bool {
     if !rr3_lock(shared).rr3_reg_lp_is_set() {
         return false;
     }
-    rr3_log(&format!(
-        "低电兜底：拒绝 spawn {name}（全局低电旗已置位，停止新 spawn）"
-    ));
     // 计划不丢：旗解除后模块必须回得来。丢了就是"一次低电段永久少一个模块"，
     // rr3-power 自己死掉更会锁死解除路径（只有它能发 battery/ok）。
-    rr3_log(&format!(
-        "低电兜底：{name} 的启动计划保留，{RR3_LOW_POWER_RETRY_MS}ms 后重试（旗解除即放行）"
-    ));
-    rr3_schedule_due(due, rr3_low_power_retry(name, attempt, &job.facts.entry));
+    if rr3_log_gate(holds) {
+        rr3_log(&format!(
+            "低电兜底：拒绝 spawn {name}（全局低电旗已置位，停止新 spawn）；计划保留，{}ms 后重试（连续第 {} 次被拒，旗解除即放行）",
+            RR3_LOW_POWER_RETRY_MS,
+            holds.saturating_add(1)
+        ));
+    }
+    rr3_schedule_due(
+        due,
+        rr3_low_power_retry(name, attempt, &job.facts.entry, holds),
+    );
     true
 }
 

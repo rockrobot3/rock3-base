@@ -22,14 +22,21 @@ pub(super) fn rr3_schedule_due(due: &mut Vec<(Instant, Rr3RestartPlan)>, plan: R
     due.push((at, plan));
 }
 
-/// 低电拒绝时重建的到期计划：名字/第几次/入口原样，延迟换成固定重试间隔。
-/// 只改"什么时候再问"，不动重启预算（被拒的一次不记账）。
-pub(super) fn rr3_low_power_retry(name: &str, attempt: u32, entry: &str) -> Rr3RestartPlan {
+/// 低电拒绝时重建的到期计划：名字/第几次/入口原样，延迟换成固定重试间隔，
+/// `holds` 记被拒次数（打点限流用）。只改"什么时候再问"，不动重启预算
+/// （被拒的一次不记账）。
+pub(super) fn rr3_low_power_retry(
+    name: &str,
+    attempt: u32,
+    entry: &str,
+    holds: u32,
+) -> Rr3RestartPlan {
     Rr3RestartPlan {
         name: name.to_string(),
         attempt,
         delay_ms: RR3_LOW_POWER_RETRY_MS,
         entry: entry.to_string(),
+        holds: holds.saturating_add(1),
     }
 }
 
@@ -176,6 +183,7 @@ mod tests {
             attempt: 2,
             delay_ms: 40,
             entry: "/bin/true".into(),
+            holds: 0,
         };
         let s = rr3_restart_note(&Some(p));
         assert!(s.contains("第 2 次"), "{s}");
@@ -195,6 +203,7 @@ mod tests {
                 attempt: 5,
                 delay_ms: u64::MAX,
                 entry: "/bin/true".into(),
+                holds: 0,
             },
         );
         if let Some((at, _)) = due.first() {
@@ -211,6 +220,7 @@ mod tests {
                 attempt: 1,
                 delay_ms: 1,
                 entry: "/bin/true".into(),
+                holds: 0,
             },
         );
         assert_eq!(due.len(), kept + 1, "小延迟必须正常入表");
