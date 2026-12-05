@@ -25,11 +25,9 @@ use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 use serde_json::{json, Value};
 
-/// 进程级落盘互斥：心跳闸门（conn）与 SIGTERM flush 线程可并发写同一固定 tmp
-/// 名——无互斥时 create/truncate/rename 交错会写出半截 JSON，下次 boot 起空账。
-/// 原子写的"单写者"前提由本锁补上（其它写口各用独立 tmp，不受影响）。
-#[cfg(unix)]
-static RR3_COUNTERS_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod store;
+
+pub use store::*;
 
 /// 异步落盘线程状态（`ctl.status.ctr_store`，续轮二十一）。三态词形与
 /// `log_sink` 对齐：`off` = 未启用持久化或已随关停收场、`on` = 线程在位、
@@ -112,136 +110,6 @@ pub const RR3_COUNTERS_REFUSED_KEY: &str = "conn_refused";
 const COUNTERS_FILE: &str = "counters.json";
 /// 原子写序的临时文件名（同目录，rename 原子覆盖）
 const COUNTERS_TMP: &str = "counters.json.tmp";
-
-/// 线上入口：读 env（cfg(linux) 缺省 `/data/rr3`），判定结果只有"路径"与"不持久化"两态
-pub fn rr3_counters_path() -> Option<PathBuf> {
-    let env = std::env::var("RR3_DATA_DIR").ok();
-    #[cfg(target_os = "linux")]
-    let default: Option<&str> = Some("/data/rr3");
-    #[cfg(not(target_os = "linux"))]
-    let default: Option<&str> = None;
-    rr3_path_with(env.as_deref(), default).map(PathBuf::from)
-}
-
-/// 路径判定的纯函数核心（env 与平台缺省都显式传入，测试不碰进程 env）。
-/// 空串 env 视同未设置（与线上入口 `rr3_counters_path` 的 filter 同一口径）。
-pub fn rr3_path_with(env: Option<&str>, linux_default: Option<&str>) -> Option<String> {
-    match env.filter(|s| !s.is_empty()) {
-        Some(dir) => Some(rr3_ctr_path(dir)),
-        // 非 linux（macOS sim 直跑）无 env 即不持久化；linux 缺省吃 rr_data 分区挂载点
-        None => linux_default.map(rr3_ctr_path),
-    }
-}
-
-/// `dir/counters.json`（lossy、owned）。
-fn rr3_ctr_path(dir: &str) -> String {
-    Path::new(dir)
-        .join(COUNTERS_FILE)
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// 计数档父目录就绪（机制）：缺席即建。出厂镜像的 rr_data 分区出厂为空
-/// （genimage `empty = true`），`/data/rr3` 无人预建——不建则首启每次落盘
-/// ENOENT、boots 恒 1（与发行版轨 `RR3_DATA_DIR` 缺目录同病形，0.0.6 批E' 已修
-/// 一侧）。失败交回调用方点名，不 panic 不吞错。
-pub fn rr3_ctr_dir_ensure(path: &Path) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("计数档路径无父目录: {}", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("建数据目录 {} 失败: {e}", dir.display()))
-}
-
-/// 启动加载：读全表。文件不存在 = 首启（空表）；坏文件按空表处理并回显原因
-/// （计数账丢了不致命，守护必须照常起来——运维账不许挡产品路）。
-pub fn rr3_counters_load(path: &Path) -> (BTreeMap<String, u64>, Option<String>) {
-    let text = match rr3_counters_text(path) {
-        Ok(t) => t,
-        Err(reason) => return (BTreeMap::new(), reason),
-    };
-    rr3_counters_parse(&text)
-}
-
-/// 读计数档：不存在 = 首启（无原因），其余读错带回显原因。
-fn rr3_counters_text(path: &Path) -> Result<String, Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(t) => Ok(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(None),
-        Err(e) => Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}"))),
-    }
-}
-
-/// 解析计数档：非对象/坏 JSON 按空表起账并回显原因。
-fn rr3_counters_parse(text: &str) -> (BTreeMap<String, u64>, Option<String>) {
-    match serde_json::from_str::<Value>(text) {
-        Ok(Value::Object(map)) => (rr3_ctr_rows(map), None),
-        other => (
-            BTreeMap::new(),
-            Some(format!(
-                "{COUNTERS_FILE} 不是 JSON 对象，按空表起账（读到 {} 字节）",
-                {
-                    let _ = other;
-                    text.len()
-                }
-            )),
-        ),
-    }
-}
-
-fn rr3_ctr_rows(map: serde_json::Map<String, Value>) -> BTreeMap<String, u64> {
-    let mut out = BTreeMap::new();
-    for (k, v) in map {
-        if let Some(n) = v.as_u64() {
-            out.insert(k, n);
-        }
-    }
-    out
-}
-
-/// 原子写序共享件（批N4 件四 I-20 下沉）：实现原样迁 `rr-ipc/src/persist.rs`
-/// （凭据面 modules/rr3-interact 不依赖 daemon crate，共享件须住双方公共最低层）。
-/// 本 re-export 保持 axis.rs 既有 `use crate::counters::rr3_atomic_store` 路径
-/// 零改动；全仓仍只有这一份实现——任何落盘写路径出现第二条同形序即红（I-20）。
-/// `#[cfg(unix)]` 随 rr-ipc persist 模块门同径（批N9 件一 Windows 复跑时补钉：
-/// 此前漏门被 rr-bus 红以"依赖失败 skip 不自报"掩盖，承载面契约化后浮出）。
-#[cfg(unix)]
-pub use rr_ipc::persist::rr3_atomic_store;
-
-/// write-through 落盘：tmp 写全量 → fsync → rename（同目录原子覆盖），序本体见
-/// [`rr3_atomic_store`]。调用面（conn/daemon flush 路径）整体 `#[cfg(unix)]`，
-/// 本函数随写盘面同门。
-#[cfg(unix)]
-pub fn rr3_counters_store(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String> {
-    let _one_writer = RR3_COUNTERS_STORE.lock().unwrap_or_else(|p| p.into_inner());
-    rr3_ctr_put(path, table)
-}
-
-/// 运行时落盘（异步轮与关停 flush 共用）：**先拿落盘锁再取快照**。写者串行，
-/// 每个写者落的是"轮到自己时"的当下账——后写者不可能携带比先写者更旧的快照。
-/// 旧实现由调用方在锁外取快照：在飞轮拿着旧快照，可在关停 flush 之后覆盖较新
-/// 的盘面，盘上计数静默回退（优雅关停"最后写者最新"被破坏）。
-#[cfg(unix)]
-pub fn rr3_ctr_store_live(
-    path: &Path,
-    shared: &std::sync::Mutex<crate::registry::RrdRegistry>,
-) -> Result<(), String> {
-    let _one_writer = RR3_COUNTERS_STORE.lock().unwrap_or_else(|p| p.into_inner());
-    let table = crate::rr3_lock(shared).rr3_reg_counters();
-    rr3_ctr_put(path, &table)
-}
-
-/// 落盘本体（调用方持 [`RR3_COUNTERS_STORE`]）：目录就绪 → 序列化 → 原子写；
-/// 错误里的绝对路径折成固定文件名，日志不暴露部署路径。
-#[cfg(unix)]
-fn rr3_ctr_put(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String> {
-    rr3_ctr_dir_ensure(path)?;
-    let body = json!(table).to_string();
-    let tmp = path.with_file_name(COUNTERS_TMP);
-    rr3_atomic_store(path, &tmp, body.as_bytes())
-        .map_err(|e| e.replace(&tmp.display().to_string(), COUNTERS_TMP))
-        .map_err(|e| e.replace(&path.display().to_string(), COUNTERS_FILE))
-}
 
 // ── R26 心跳合并写（0.0.5 增补轮四 批W3）────────────────────────────────────
 
