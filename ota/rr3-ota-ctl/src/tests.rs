@@ -108,7 +108,7 @@ fn rollback_ok_env_file() {
         msg.contains("upgrade_available=1"),
         "成功文案须点名上膛: {msg}"
     );
-    let dev = rr3_env_dev(&cfg).unwrap().0;
+    let dev = rr3_env_dev(&cfg).unwrap();
     let env = bootenv::rr3_env_read(&dev).unwrap();
     assert_eq!(env.rr3_env_get("upgrade_available"), Some("1"));
     assert_eq!(env.rr3_env_get("bootcount"), Some("0"));
@@ -124,6 +124,23 @@ fn rollback_ok_env_file() {
     assert_eq!(env.rr3_env_get("altbootcmd"), Some("run rr3_alt"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 冗余双份 env（config 两条）必须 fail-closed 拒绝：单份写会假绿（批692）。
+#[cfg(unix)]
+#[test]
+fn rb_two_copies_refused() {
+    let (cfg, dir) = rb_fixture("two");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, format!("{text}{text}")).unwrap();
+    let (err, code) = rr3_env_dev(&cfg).unwrap_err();
+    assert!(
+        err.contains("冗余双份") && err.contains("假绿"),
+        "多副本必须点名拒绝理由: {err}"
+    );
+    assert_eq!(code, ExitCode::from(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 三条业务拒（altcmd 空 / limit=0 / env 缺位）+ 两条用法错（缺参 / 非数）
 /// 各自独立成立：文案点名对象，退出码分 1（业务）与 2（用法）。
 #[cfg(unix)]

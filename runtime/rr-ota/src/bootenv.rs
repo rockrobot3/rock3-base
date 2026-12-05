@@ -307,14 +307,15 @@ fn rr3_env_open_r(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
 /// 把 env 整区写回 config 指明的设备位置（仅 linux）。
 ///
 /// 单份整区覆盖（不碰冗余副本——见模块头"不做"）；先渲染成功再落盘，渲染失败
-/// （容量不够）时设备一个字节都不动。
+/// （容量不够）时设备一个字节都不动；落盘后 fsync（断电持久化的唯一保证）。
 #[cfg(unix)]
 pub fn rr3_env_write(dev: &Rr3EnvDev, env: &Rr3BootEnv) -> Result<(), String> {
     let image = env.rr3_env_render(dev.rr3_dev_size())?;
     rr3_env_put(dev, &image)
 }
 
-/// 整区写到设备偏移处：写全量 + flush（失败点名路径与字节数）。
+/// 整区写到设备偏移处：写全量 + fsync（`File::flush` 是空操作，断电持久化必须
+/// fsync——上膛/解除返回成功后断电不得丢这笔 env 更新）。
 #[cfg(unix)]
 fn rr3_env_put(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
     use std::io::Write;
@@ -326,8 +327,8 @@ fn rr3_env_put(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
             image.len()
         )
     })?;
-    f.flush()
-        .map_err(|e| format!("flush {} 失败：{e}", dev.rr3_dev_path()))
+    f.sync_all()
+        .map_err(|e| format!("fsync {} 失败（env 可能未落盘）：{e}", dev.rr3_dev_path()))
 }
 
 /// 以写打开设备区并按偏移定位（失败点名路径与偏移）。

@@ -124,12 +124,11 @@ pub(crate) fn rr3_cmd_rb_arm(args: &[String]) -> Result<String, (String, ExitCod
         "rollback arm 必须显式传 --altcmd <备援命令>",
     )
     .map_err(rr3_use)?;
-    let (dev, copies) = rr3_env_mutate(&rr3_env_arg(args)?, "上膛", |env| {
+    let dev = rr3_env_mutate(&rr3_env_arg(args)?, "上膛", |env| {
         env.rr3_rollback_arm(limit, &altcmd)
     })?;
     Ok(format!(
-        "回滚链已上膛{}：upgrade_available=1 bootcount=0 bootlimit={limit} altbootcmd={altcmd:?}（{} offset=0x{:x}）",
-        rr3_copies_note(copies),
+        "回滚链已上膛：upgrade_available=1 bootcount=0 bootlimit={limit} altbootcmd={altcmd:?}（{} offset=0x{:x}）",
         dev.rr3_dev_path(),
         dev.rr3_dev_offset()
     ))
@@ -137,10 +136,9 @@ pub(crate) fn rr3_cmd_rb_arm(args: &[String]) -> Result<String, (String, ExitCod
 
 /// rollback ok：解除两变量；`bootlimit` / `altbootcmd` 保留给人工排障。
 pub(crate) fn rr3_cmd_rb_ok(args: &[String]) -> Result<String, (String, ExitCode)> {
-    let (dev, copies) = rr3_env_mutate(&rr3_env_arg(args)?, "解除", |env| env.rr3_rollback_ok())?;
+    let dev = rr3_env_mutate(&rr3_env_arg(args)?, "解除", |env| env.rr3_rollback_ok())?;
     Ok(format!(
-        "回滚链已解除{}：upgrade_available=0 bootcount=0（{} offset=0x{:x}）",
-        rr3_copies_note(copies),
+        "回滚链已解除：upgrade_available=0 bootcount=0（{} offset=0x{:x}）",
         dev.rr3_dev_path(),
         dev.rr3_dev_offset()
     ))
@@ -162,32 +160,36 @@ fn rr3_env_mutate(
     cfg: &Path,
     act: &str,
     f: impl FnOnce(&mut bootenv::Rr3BootEnv) -> Result<(), String>,
-) -> Result<(bootenv::Rr3EnvDev, usize), (String, ExitCode)> {
-    let (dev, copies) = rr3_env_dev(cfg)?;
+) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
+    let dev = rr3_env_dev(cfg)?;
     let mut env = bootenv::rr3_env_read(&dev)
         .map_err(|e| (format!("{act}：读 env 区失败：{e}"), ExitCode::from(1)))?;
     f(&mut env).map_err(|e| (format!("拒绝{act}：{e}"), ExitCode::from(1)))?;
     bootenv::rr3_env_write(&dev, &env)
         .map_err(|e| (format!("{act}：写回 env 区失败：{e}"), ExitCode::from(1)))?;
-    Ok((dev, copies))
+    Ok(dev)
 }
 
-/// 读 fw_env.config 取主副本：首条即主副本，多副本的同步写不在本工具范围
-/// （见 rr-ota::bootenv 模块头"不做"）；返回设备与 config 条数（供注记）。
-pub(crate) fn rr3_env_dev(cfg: &Path) -> Result<(bootenv::Rr3EnvDev, usize), (String, ExitCode)> {
+/// 读 fw_env.config 取唯一 env 区（批692：多副本布局 fail-closed）。
+///
+/// U-Boot 的冗余双份 env 在 config 里是**两条**；本工具的写侧只做单份整区
+/// 覆盖，写首份而 U-Boot 读另一份时"已上膛/已解除"就是假绿。多副本写未实现
+/// 前一律拒绝并点名，不静默只写首条。
+pub(crate) fn rr3_env_dev(cfg: &Path) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
     let text = std::fs::read_to_string(cfg)
         .map_err(|e| (format!("读 env 配置 {cfg:?} 失败: {e}"), ExitCode::from(1)))?;
     let mut devs = bootenv::rr3_env_cfg_parse(&text)
         .map_err(|e| (format!("拒绝 env 配置 {cfg:?}：{e}"), ExitCode::from(1)))?;
-    let copies = devs.len();
-    Ok((devs.remove(0), copies))
-}
-
-/// 多副本注记：config 多于一条时明说只写首条主副本（不静默丢副本）。
-fn rr3_copies_note(copies: usize) -> String {
-    if copies > 1 {
-        format!("（config 共 {copies} 条，只写首条主副本）")
-    } else {
-        String::new()
+    if devs.len() > 1 {
+        return Err((
+            format!(
+                "拒绝 env 配置 {cfg:?}：共 {} 条（冗余双份 env 布局），本工具只实现单份整区写——\
+                 多副本写未落地前继续会假绿（U-Boot 可能读另一份）；请改用 U-Boot 的 \
+                 fw_setenv/fw_printenv，或核对/改为单份布局后再试",
+                devs.len()
+            ),
+            ExitCode::from(1),
+        ));
     }
+    Ok(devs.remove(0))
 }
