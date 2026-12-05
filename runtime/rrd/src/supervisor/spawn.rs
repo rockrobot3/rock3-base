@@ -16,6 +16,16 @@ use crate::daemon::rr3_now_ms;
 use crate::registry::{Rr3RestartPlan, RrdRegistry};
 use crate::{rr3_lock, rr3_log, rr3_log_gate};
 
+/// 启动现场的只读上下文（一次 supervisor 生命内不变）：注册表、时钟基点、系统
+/// 总线路径与 boot role。收成结构后 spawn 链各函数不再逐项传四个常量，参数面只
+/// 留"这次启动的可变输入"（作业、次序、子进程表、到期堆）——机制与现场分离。
+pub(super) struct Rr3SpawnCtx<'a> {
+    pub(super) shared: &'a Arc<Mutex<RrdRegistry>>,
+    pub(super) t0: Instant,
+    pub(super) bus_path: &'a Path,
+    pub(super) boot_role: &'a str,
+}
+
 /// 起进程的唯一漏斗：boot 与到期重启都过这里（Task 10 的 D-7 同一条教训——
 /// 护栏长在唯一的入口上，比在每个调用点各写一遍强）。
 ///
@@ -25,55 +35,46 @@ use crate::{rr3_lock, rr3_log, rr3_log_gate};
 /// **为什么 own 在前**：子进程可能在同一毫秒内注册完并死掉，晚一步 own 会让 conn 那一路
 /// 先看到 EOF 并按"非 owned"处理 → 广播 `unregistered`，把退出码能给出的 `failed` 抢掉。
 /// 这是本设计里唯一一处"次序决定语义"的地方，故测试里有对应判据（S1 的相位断言）。
-// 参数是"启动一次所需的全部现场"（registry/子进程表/到期堆/任务单各司其职），
-// 收拢成结构体只为让 clippy 闭嘴反而增加一层无谓的打包拆包——显式豁免。
-#[allow(clippy::too_many_arguments)]
+///
+/// 批688：只读现场（注册表/时钟基点/总线路径/boot role）收进 [`Rr3SpawnCtx`]，
+/// 参数面只留本次启动的可变输入（6 参）；不再需要 too_many_arguments 豁免。
 pub(super) fn rr3_boot_spawn(
-    shared: &Arc<Mutex<RrdRegistry>>,
-    t0: Instant,
+    ctx: &Rr3SpawnCtx<'_>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
     job: &Rr3SpawnJob,
     attempt: u32,
     holds: u32,
-    bus_path: &Path,
-    boot_role: &str,
 ) {
     let name = job.facts.name.clone();
     // 低电兜底（0.0.2 方案 Q4 裁定）：全局低电旗生效后**停止一切新 spawn**——boot 与
     // 重启共用本漏斗（D-7：护栏长在唯一入口上），一问全挡。挂死的旧进程不在此杀：
     // "杀而不重启"属关机策略，归 rr3-power 演进与 M6；本面只保证不再起新的。
-    if rr3_boot_lp_hold(shared, due, job, &name, attempt, holds) {
+    if rr3_boot_lp_hold(ctx.shared, due, job, &name, attempt, holds) {
         return;
     }
     rr3_boot_kill_old(children, &name);
-    rr3_boot_launch(
-        shared, t0, children, due, job, &name, attempt, bus_path, boot_role,
-    );
+    rr3_boot_launch(ctx, children, due, job, &name, attempt);
 }
 
 /// own → spawn → 成功入表 / 失败记账（own 必须在前：子进程可能同毫秒内注册并死掉）。
-#[allow(clippy::too_many_arguments)]
 fn rr3_boot_launch(
-    shared: &Arc<Mutex<RrdRegistry>>,
-    t0: Instant,
+    ctx: &Rr3SpawnCtx<'_>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
     job: &Rr3SpawnJob,
     name: &str,
     attempt: u32,
-    bus_path: &Path,
-    boot_role: &str,
 ) {
-    rr3_lock(shared).rr3_reg_own(name);
-    match rr3_spawn_build(job, bus_path, boot_role, attempt).spawn() {
+    rr3_lock(ctx.shared).rr3_reg_own(name);
+    match rr3_spawn_build(job, ctx.bus_path, ctx.boot_role, attempt).spawn() {
         Ok(child) => {
             // 世次标记（批527）：新一轮已起、尚未注册；若它在注册前退出，收尸不得把
             // 上一世留下的 Failed 当成"本世已记过"而不再拉起。
-            rr3_lock(shared).rr3_reg_reborn(name);
+            rr3_lock(ctx.shared).rr3_reg_reborn(name);
             rr3_spawn_ok(children, name, child, job, attempt);
         }
-        Err(e) => rr3_spawn_err(shared, t0, due, job, name, e),
+        Err(e) => rr3_spawn_err(ctx.shared, ctx.t0, due, job, name, e),
     }
 }
 

@@ -11,7 +11,7 @@
 //! `<socket>.log/<unit>.log`；`spawn ` 只用于成功起进程，失败一律 `起进程失败`。
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Child;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ use crate::rr3_log;
 
 use reap::{rr3_fire_due, rr3_reap};
 use schedule::rr3_schedule_due;
-use spawn::rr3_boot_spawn;
+use spawn::{rr3_boot_spawn, Rr3SpawnCtx};
 
 mod job;
 mod reap;
@@ -54,17 +54,15 @@ pub fn rr3_spawn_supervisor(
         let mut jobs: BTreeMap<String, Rr3SpawnJob> = BTreeMap::new();
         let mut children: BTreeMap<String, Child> = BTreeMap::new();
         let mut due: Vec<(Instant, Rr3RestartPlan)> = Vec::new();
-        while rr3_super_tick(
-            &rx,
-            sweep,
-            &shared,
+        // 只读现场一份（批688）：注册表/时钟基点/总线路径/boot role 在整条 supervisor
+        // 生命内不变，收进 ctx 后 tick 与 spawn 链的参数面只留可变输入。
+        let ctx = Rr3SpawnCtx {
+            shared: &shared,
             t0,
-            &mut jobs,
-            &mut children,
-            &mut due,
-            &bus_path,
-            &boot_role,
-        ) {}
+            bus_path: &bus_path,
+            boot_role: &boot_role,
+        };
+        while rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due) {}
     })
 }
 
@@ -83,17 +81,13 @@ fn rr3_sweep_wait(due: &[(Instant, Rr3RestartPlan)], sweep: Duration) -> Duratio
 }
 
 /// supervisor 一拍：收件 → 扫尸 → 到期执行。返回 false = 投递方已断，收摊退出。
-#[allow(clippy::too_many_arguments)]
 fn rr3_super_tick(
     rx: &Receiver<Rr3SuperMsg>,
     sweep: Duration,
-    shared: &Arc<Mutex<RrdRegistry>>,
-    t0: Instant,
+    ctx: &Rr3SpawnCtx<'_>,
     jobs: &mut BTreeMap<String, Rr3SpawnJob>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
-    bus_path: &Path,
-    boot_role: &str,
 ) -> bool {
     let wait = rr3_sweep_wait(due, sweep);
     // 一次收件即一拍：`Timeout` 就是"这一拍没信"（节拍本身）。
@@ -107,9 +101,7 @@ fn rr3_super_tick(
             let job = *job;
             let for_spawn = job.clone();
             jobs.insert(job.facts.name.clone(), job);
-            rr3_boot_spawn(
-                shared, t0, children, due, &for_spawn, 0, 0, bus_path, boot_role,
-            );
+            rr3_boot_spawn(ctx, children, due, &for_spawn, 0, 0);
         }
         Ok(Rr3SuperMsg::Restart(plan)) => rr3_schedule_due(due, plan),
         Err(RecvTimeoutError::Timeout) => {}
@@ -126,8 +118,8 @@ fn rr3_super_tick(
             keep_running = false;
         }
     }
-    rr3_reap(shared, t0, jobs, children, due);
-    rr3_fire_due(shared, t0, jobs, children, due, bus_path, boot_role);
+    rr3_reap(ctx.shared, ctx.t0, jobs, children, due);
+    rr3_fire_due(ctx, jobs, children, due);
     keep_running
 }
 
@@ -138,6 +130,7 @@ mod tests {
     use super::*;
     use crate::rr3_lock;
     use std::io::Write;
+    use std::path::Path;
 
     /// 门 r 机制面（批N4 件八）：per-unit 日志三断言——打开即建、append 不截断
     /// （"一次重启后仍能取到崩溃前的行"的载体语义）、socket 无父段时 fail-closed
@@ -240,15 +233,13 @@ mod tests {
         // 第一拍：低电旗置位 → 拒绝 + 计划回表（被拒不记账）。
         rr3_lock(&shared).rr3_reg_lp_raise();
         let mut due = vec![(Instant::now(), plan)];
-        rr3_fire_due(
-            &shared,
-            Instant::now(),
-            &jobs,
-            &mut children,
-            &mut due,
-            &sock,
-            "e2e",
-        );
+        let ctx = Rr3SpawnCtx {
+            shared: &shared,
+            t0: Instant::now(),
+            bus_path: &sock,
+            boot_role: "e2e",
+        };
+        rr3_fire_due(&ctx, &jobs, &mut children, &mut due);
         assert!(children.is_empty(), "低电旗置位时不得起进程");
         assert_eq!(due.len(), 1, "计划必须保留");
         assert_eq!(due[0].1.holds, 1, "被拒次数用于打点限流");
@@ -256,15 +247,7 @@ mod tests {
         // 第二拍：清旗 + 把到期点拨到现在（5s 重试间隔属策略面）→ 同一计划执行。
         rr3_lock(&shared).rr3_reg_lp_lower();
         due[0].0 = Instant::now();
-        rr3_fire_due(
-            &shared,
-            Instant::now(),
-            &jobs,
-            &mut children,
-            &mut due,
-            &sock,
-            "e2e",
-        );
+        rr3_fire_due(&ctx, &jobs, &mut children, &mut due);
         assert!(
             children.contains_key("rr3-sima"),
             "旗解除后同一计划必须照常执行"

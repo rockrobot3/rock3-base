@@ -9,7 +9,7 @@ use rr_registry::{rr3_plat_parse, Rr3DeviceTable, Rr3PlatformTable, Rr3RoleTable
 use super::super::model::*;
 use super::super::parse::{rr3_profile_abs, rr3_profile_parse};
 use super::plan::rr3_platform_file;
-use super::reject::rr3_boot_checks;
+use super::reject::{rr3_boot_checks, Rr3BootInput};
 use crate::profile_checks::{
     rr3_axis_load, rr3_hal_bindings, rr3_manifests, rr3_role_gaps, rr3_slot_gaps,
 };
@@ -142,9 +142,17 @@ fn rr3_boot_gate(
 ) -> Result<Rr3BootGate, String> {
     let pin_ids: BTreeSet<String> = profile.pins.iter().map(|p| p.rr3_pin_id()).collect();
     let root = rr3_profile_root(abs)?.to_path_buf();
-    let (errs, derived, assemble_broken) = rr3_boot_checks(
-        profile, table, roles, devices, platform, wiring, &root, &pin_ids,
-    );
+    let inp = Rr3BootInput {
+        profile,
+        table,
+        roles,
+        devices,
+        platform,
+        wiring,
+        root: &root,
+        pin_ids: &pin_ids,
+    };
+    let (errs, derived, assemble_broken) = rr3_boot_checks(&inp);
     if !errs.is_empty() {
         return Err(errs.join("; "));
     }

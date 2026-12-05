@@ -2,14 +2,13 @@
 //! 扫尸与到期执行：try_wait 收集、终态记账与到期计划重起。
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::process::{Child, ExitStatus};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::job::Rr3SpawnJob;
 use super::schedule::{rr3_absorb_exit, Rr3ExitCause};
-use super::spawn::rr3_boot_spawn;
+use super::spawn::{rr3_boot_spawn, Rr3SpawnCtx};
 use crate::daemon::rr3_now_ms;
 use crate::registry::{Rr3RestartPlan, RrdRegistry};
 use crate::{rr3_lock, rr3_log};
@@ -75,13 +74,10 @@ fn rr3_due_ready(due: &mut Vec<(Instant, Rr3RestartPlan)>) -> Vec<Rr3RestartPlan
 
 /// 到期执行。**退避不是睡眠**：这里只问"到点了没有"，从不 sleep（E-4）。
 pub(super) fn rr3_fire_due(
-    shared: &Arc<Mutex<RrdRegistry>>,
-    t0: Instant,
+    ctx: &Rr3SpawnCtx<'_>,
     jobs: &BTreeMap<String, Rr3SpawnJob>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
-    bus_path: &Path,
-    boot_role: &str,
 ) {
     if due.is_empty() {
         return;
@@ -91,7 +87,7 @@ pub(super) fn rr3_fire_due(
         // 硬规矩：`rr3_reg_live` 先 `let` 绑，绝不写进被匹配表达式/守卫（文件头那段）。
         // 这一问挡住的是"外来模块自己回来了"那一格（A-5② 的同名窗口）：判死到到期之间它若
         // 重新注册并喂了狗，再起一份就是拿同名注册去撞 EBUSY。
-        let live = rr3_lock(shared).rr3_reg_live(&plan.name);
+        let live = rr3_lock(ctx.shared).rr3_reg_live(&plan.name);
         if live {
             rr3_log(&format!("取消重启 {}：已有在册实例", plan.name));
             continue;
@@ -103,16 +99,6 @@ pub(super) fn rr3_fire_due(
             rr3_log(&format!("跳过重启 {}：不是本守护起的进程", plan.name));
             continue;
         };
-        rr3_boot_spawn(
-            shared,
-            t0,
-            children,
-            due,
-            &job,
-            plan.attempt,
-            plan.holds,
-            bus_path,
-            boot_role,
-        );
+        rr3_boot_spawn(ctx, children, due, &job, plan.attempt, plan.holds);
     }
 }
