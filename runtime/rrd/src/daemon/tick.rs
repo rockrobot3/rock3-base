@@ -10,15 +10,18 @@ use rr_bus::{RR3_BROADCAST_DST_TASK, RR3_TASK_RRD};
 use rr_ipc::{opcode, rr3_body_encode, Rr3Frame, Rr3Header};
 use serde_json::json;
 
-use crate::period::Rr3Win;
 use crate::registry::{rr3_cap_note, Rr3Expiry, Rr3Phase, RrdRegistry};
 use crate::supervisor::Rr3Supervisor;
 use crate::{rr3_lock, rr3_log};
 
 use super::notify::{rr3_notify_watchdog, NOTIFY_MS};
 
+mod wd_note;
+
+use wd_note::{rr3_wd_over_note, Rr3WdNote};
+
 /// 看门狗拍超时累计（进程级）：health 读回，避免"只有日志、没有数字"。
-static WD_OVERRUNS: AtomicU64 = AtomicU64::new(0);
+pub(super) static WD_OVERRUNS: AtomicU64 = AtomicU64::new(0);
 
 /// 时钟早于 UNIX_EPOCH 的一次性告警闸（避免每拍刷屏）。
 static PRE_EPOCH_WARNED: AtomicBool = AtomicBool::new(false);
@@ -173,86 +176,6 @@ fn rr3_watchdog_loop(
     }
 }
 
-/// 拍超时点名（批713 前身的限流口径不变）：超时累计全局加一，连续第 1 拍与
-/// 其后每 60 拍各打一行；返回本拍是否超时（摘要计数要用）。
-fn rr3_wd_over_note(
-    started: Instant,
-    done: Instant,
-    tick: Duration,
-    over_streak: &mut u32,
-) -> bool {
-    if !rr3_tick_over(started, done, tick) {
-        *over_streak = 0;
-        return false;
-    }
-    let total = WD_OVERRUNS.fetch_add(1, Ordering::Relaxed) + 1;
-    if *over_streak % 60 == 0 {
-        rr3_log(&format!(
-            "watchdog 拍超时：本拍扫描耗时 {}ms > tick={}ms——判死按实际扫描时刻，下一拍按固定栅格重排（累计 {total} 次）",
-            done.saturating_duration_since(started).as_millis(),
-            tick.as_millis()
-        ));
-    }
-    *over_streak = over_streak.saturating_add(1);
-    true
-}
-
-/// 稳态摘要累加器（批715）：窗口与计数归它，循环只喂"这拍扫了多久/判死几条/是否超时"；
-/// 每窗口末交出一行（None = 未到期）。只在扫描拍末判窗口——长 tick 下"只喂狗"的
-/// 唤醒不产出摘要（否则每 10s 一条"扫描=0"的刷屏），扫描与摘要节奏因此天然同源。
-struct Rr3WdNote {
-    win: Rr3Win,
-    tick: Duration,
-    scans: u64,
-    over: u64,
-    expired: u64,
-    worst: Duration,
-}
-
-impl Rr3WdNote {
-    fn rr3_wd_note_new(tick: Duration, at: Instant) -> Self {
-        Self {
-            win: Rr3Win::rr3_win_new(Duration::from_millis(crate::period::rr3_note_ms()), at),
-            tick,
-            scans: 0,
-            over: 0,
-            expired: 0,
-            worst: Duration::ZERO,
-        }
-    }
-
-    fn rr3_wd_tick(
-        &mut self,
-        now: Instant,
-        scan: Duration,
-        expired: u64,
-        over: bool,
-    ) -> Option<String> {
-        self.scans += 1;
-        self.expired += expired;
-        self.worst = self.worst.max(scan);
-        if over {
-            self.over += 1;
-        }
-        if !self.win.rr3_win_due(now) {
-            return None;
-        }
-        let line = rr3_wd_note(
-            self.win.rr3_win_span(),
-            self.tick,
-            self.scans,
-            self.over,
-            self.expired,
-            self.worst,
-        );
-        self.scans = 0;
-        self.over = 0;
-        self.expired = 0;
-        self.worst = Duration::ZERO;
-        Some(line)
-    }
-}
-
 /// 下一次醒来：扫描死线与"下一次喂狗"取小者——喂狗节奏不随 tick 放宽
 /// （tick > `NOTIFY_MS` 时每 `NOTIFY_MS` 醒一次，只喂狗不扫描）。
 fn rr3_next_wake(deadline: Instant, notify_at: Instant) -> Instant {
@@ -260,26 +183,8 @@ fn rr3_next_wake(deadline: Instant, notify_at: Instant) -> Instant {
 }
 
 /// 单拍扫描是否超过一个 tick（判死周期被本拍吃穿）。
-fn rr3_tick_over(started: Instant, done: Instant, tick: Duration) -> bool {
+pub(super) fn rr3_tick_over(started: Instant, done: Instant, tick: Duration) -> bool {
     done.saturating_duration_since(started) > tick
-}
-
-/// 稳态摘要行（批715，纯格式化）：一行答"还在扫吗、本窗口判死了几条、最慢一次扫描"。
-/// 与 supervisor 的摘要同一窗口口径（[`crate::period`]），但计数全归本线程。
-fn rr3_wd_note(
-    window: Duration,
-    tick: Duration,
-    scans: u64,
-    over: u64,
-    expired: u64,
-    worst: Duration,
-) -> String {
-    format!(
-        "watchdog 稳态 窗口={}s 节拍={}ms 扫描={scans} 超时={over} 判死={expired} 最慢扫描={}us",
-        window.as_secs(),
-        tick.as_millis(),
-        worst.as_micros()
-    )
 }
 
 /// 下一拍死线：按固定栅格推进（`deadline + tick`）；本拍收尾已越过下一拍
@@ -405,30 +310,6 @@ pub fn rr3_power_frame(reason: &str, percent: u64, voltage_mv: u64) -> Rr3Frame 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 摘要行形（批715）：窗口/节拍/扫描/超时/判死/最慢扫描六项齐全，单位固定。
-    #[test]
-    fn wd_note_shape() {
-        let s = rr3_wd_note(
-            Duration::from_secs(600),
-            Duration::from_millis(200),
-            3000,
-            2,
-            1,
-            Duration::from_micros(187),
-        );
-        assert!(s.starts_with("watchdog 稳态 "), "行首须可 grep: {s}");
-        for needle in [
-            "窗口=600s",
-            "节拍=200ms",
-            "扫描=3000",
-            "超时=2",
-            "判死=1",
-            "最慢扫描=187us",
-        ] {
-            assert!(s.contains(needle), "缺 {needle}: {s}");
-        }
-    }
 
     /// 单拍扫描判据：恰一个 tick 不算超时，超过 1ms 即点名；扫描耗时不含等待。
     #[test]
