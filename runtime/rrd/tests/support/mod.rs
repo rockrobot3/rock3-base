@@ -43,6 +43,24 @@ mod fixture;
 mod frames;
 mod inst;
 
+/// 用例套接字路径：pid+tag 唯一名（Global Constraints 8）。九个起法入口共用本函数，
+/// 派生规则不再各抄一份。
+///
+/// 落盘目录由它派生（[`rr3_test_log_dir`]），所以**同名即同取证面**：pid 被复用
+/// （2026-12-06 实测 pid 43143 与 12-03 旧轮撞号，旧 `rrd.log` 里的启动摘要把 P6
+/// 的"恰一行"判据顶成 2）时，上一轮的文件会混进本批判据。要判文件内容的用例，
+/// 必须先用 [`rr3_test_log_dir`] 清残根——append 不 truncate。
+pub fn rr3_test_sock(tag: &str) -> PathBuf {
+    PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()))
+}
+
+/// `<socket>.log` 派生单点：与 rrd 落盘目录（socket 路径串后接 `.log`）同形。
+pub fn rr3_test_log_dir(socket: &Path) -> PathBuf {
+    let mut dir = socket.to_path_buf().into_os_string();
+    dir.push(".log");
+    PathBuf::from(dir)
+}
+
 // 各组各自是独立子模块，重导出即 support 的对外面：某个测试二进制只消费其中
 // 一两组时，其余组的 glob 重导出会被判"未用导入"——那是按测试二进制分别算的
 // 口径产物，不是漏用，统一在本行放行（组内符号仍受拆件前同款 dead_code 纪律）。

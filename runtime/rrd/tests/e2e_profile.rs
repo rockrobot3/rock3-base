@@ -218,10 +218,7 @@ fn unreg_no_residue() {
         "rr3-pc = [\"cognition.llm\"]",
         "rr3-pc = [\"cognition.llm\", \"sensor.wifi\"]",
     ));
-    let socket = PathBuf::from(format!(
-        "/tmp/rr3-m2-{}-prof-unknown.sock",
-        std::process::id()
-    ));
+    let socket = rr3_test_sock("prof-unknown");
     let _ = std::fs::remove_file(&socket);
 
     let out = Command::new(env!("CARGO_BIN_EXE_rrd"))
@@ -304,6 +301,11 @@ fn bind_exclusive_log_owner() {
         root.write_module(name);
     }
     let profile = root.write_profile(GOOD);
+    // 落盘目录残根：append 不 truncate，pid 复用（实测 12-03 旧轮与本轮同号 43143）
+    // 会把上一轮的启动块带进判据面——本用例判"共享日志里恰一行启动摘要"，必须从
+    // 空取证面起步（与 P5 `stage_sink` 同一条清理纪律；清在起第一实例之前，
+    // 不影响"活实例的日志跨实例保留"这一被测语义）。
+    let _ = std::fs::remove_dir_all(rr3_test_log_dir(&rr3_test_sock("prof-excl")));
     let mut rrd =
         RrdTest::rr3_start_profile_env("prof-excl", &profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
     // `rr3_log` 的落盘臂先于 stdout：这一行可见时，第一实例的摘要已在文件里。
@@ -347,10 +349,8 @@ fn bind_exclusive_log_owner() {
     );
 }
 
-/// `<socket>.log/rrd.log`：与 sink 的派生单点同形（socket 路径后接 `.log` 目录）。
+/// `<socket>.log/rrd.log`：派生走 support 的单一真值（与 rrd 落盘同形）。
 fn rrd_log_text(socket: &Path) -> String {
-    let mut dir = socket.to_path_buf().into_os_string();
-    dir.push(".log");
-    let p = PathBuf::from(dir).join("rrd.log");
+    let p = rr3_test_log_dir(socket).join("rrd.log");
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("读 {} 失败: {e}", p.display()))
 }

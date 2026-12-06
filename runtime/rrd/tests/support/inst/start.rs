@@ -12,7 +12,7 @@ impl RrdTest {
     /// 起 rrd：套接字用 pid+tag 唯一名（Global Constraints 8），退避基数压到 20ms
     /// （Task 11 要跑完 1..60 档），注册前读超时 300ms（本任务测试 8 用它）。
     pub fn rr3_start(tag: &str) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         // 就绪判据用日志而非 connect：connect 探测会留下一条"首帧读取失败"噪声日志
         RrdTest::rr3_spawn_with_overlay(
             &socket,
@@ -29,7 +29,7 @@ impl RrdTest {
     /// 套接字名与 `rr3_start` 同一套 pid+tag 唯一名规则（Global Constraints 8）。
     /// 基-23 起与 `rr3_start` 共用同一份缺格跳过装配单（装载面正交于叠加层面）。
     pub fn rr3_start_no_overlay(tag: &str) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         RrdTest::rr3_spawn_with_overlay(&socket, None, &socket, None, RR3_QUIET_WATCHDOG_TICK_MS)
     }
 
@@ -44,7 +44,7 @@ impl RrdTest {
     /// （窗口判定在每拍末），安静档 1h 节拍下永远等不到第一行——等摘要的用例
     /// 必须自己给小节拍，与 `rr3_start_with_tick` 同一理由。
     pub fn rr3_start_env_tick(tag: &str, tick_ms: u64, envs: &[(&str, &str)]) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         // 基-23：与 rr3_spawn_with_overlay 同一条缺格跳过装配门口径（它不走 overlay 形参、
         // 直接铺 rr3_spawn_inner，所以单独补装配面——两个入口都不许裸起）。
         let (profile, fixture_root) = rr3_listen_profile(&socket);
@@ -70,7 +70,7 @@ impl RrdTest {
     /// 后门无装配快照，如实回 available:false）——监听面主口径（rr3_start 一族）走的是
     /// 缺格跳过装配单正门，两形状的可观察面同为零 spawn。
     pub fn rr3_start_manifest_stub(tag: &str) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         let stub = std::env::temp_dir().join(format!(
             "rr3-no-such-manifest-{}-{tag}.toml",
             std::process::id()
@@ -91,7 +91,7 @@ impl RrdTest {
     /// watchdog 线级用例的唯一入口。**没有默认值**是刻意的：到期判死必须是用例自己声明的
     /// 条件，不能是"忘了传参数"传出来的。
     pub fn rr3_start_with_tick(tag: &str, tick_ms: u64) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         RrdTest::rr3_spawn_with_overlay(
             &socket,
             None,
@@ -128,7 +128,7 @@ impl RrdTest {
         tick_ms: u64,
         envs: &[(&str, &str)],
     ) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         RrdTest::rr3_spawn_inner(
             &socket,
             None,
@@ -158,7 +158,7 @@ impl RrdTest {
         tick_ms: u64,
         envs: &[(&str, &str)],
     ) -> RrdTest {
-        let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
+        let socket = rr3_test_sock(tag);
         RrdTest::rr3_spawn_inner(
             &socket,
             None,

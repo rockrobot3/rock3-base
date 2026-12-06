@@ -43,10 +43,7 @@ fn stage_sink(root: &Root) -> PathBuf {
     }
     // 落盘目录残根清掉（append 不 truncate：同 pid 同 tag 重跑时上一世的文件
     // 会混进判据面——本用例的独有行必须来自本世的第一世）
-    let sink_dir = PathBuf::from(format!(
-        "/tmp/rr3-m2-{}-prof-sink.sock.log",
-        std::process::id()
-    ));
+    let sink_dir = rr3_test_log_dir(&rr3_test_sock("prof-sink"));
     let _ = std::fs::remove_dir_all(&sink_dir);
 
     // 环容量 256 而不是 64：本用例靠"回填行仍在环里"取证，慢 runner 上
