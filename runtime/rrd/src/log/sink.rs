@@ -42,8 +42,12 @@ const RR3_SINK_RETRY_MS: u64 = 10_000;
 /// 冷却比较用的进程内单调时钟（懒定格；零点与 daemon 起点无关，只做间隔比较）。
 static RR3_SINK_T0: OnceLock<Instant> = OnceLock::new();
 
-fn rr3_sink_now_ms() -> u64 {
-    RR3_SINK_T0.get_or_init(Instant::now).elapsed().as_millis() as u64
+/// 冷却比较与写耗时共用的一次取钟（批745）：每行原先取两次 `Instant::now`
+/// （冷却基准 + 写耗时起点），第二次没有独立用途。返回 (进程内毫秒, 起点)。
+fn rr3_sink_clock() -> (u64, Instant) {
+    let t0 = Instant::now();
+    let base = *RR3_SINK_T0.get_or_init(Instant::now);
+    (t0.saturating_duration_since(base).as_millis() as u64, t0)
 }
 
 /// 单次落盘耗时窗口（续轮二十五）：日志写发生在模块线程与 registry 调用链上，
@@ -236,11 +240,12 @@ pub fn rr3_log_sink_info() -> Rr3LogSinkInfo {
 /// `rr3_log` 的落盘臂：一行一次 `write_all`，不缓冲不批写——"崩溃前最后 N 行"的
 /// 判据要求打过的行当场就在文件里（无用户态缓冲，写即入内核）。写失败进入冷却：
 /// 冷却期内静默退纯内存（不逐行撞盘），到点先重开再试一行，成功即恢复。
+/// 健康路径每行只有行字节一次分配：路径串只在确实要点名时格式化（批745）。
 pub(super) fn rr3_log_sink_append(line: &str) {
     let Some(sink) = RR3_LOG_SINK_FILE.get() else {
         return;
     };
-    let now = rr3_sink_now_ms();
+    let (now, t0) = rr3_sink_clock();
     let mut sink = rr3_lock(sink);
     if !sink.gate.due(now) {
         return;
@@ -248,15 +253,13 @@ pub(super) fn rr3_log_sink_append(line: &str) {
     if sink.gate.down() {
         let _ = sink.rr3_reopen();
     }
-    let path = sink.path.display().to_string();
     let mut note = None;
-    let t0 = Instant::now();
     let res = sink.rr3_append(line);
     sink.lat.observe(t0.elapsed().as_micros() as u64);
     match res {
         Ok(()) => {
             if sink.gate.on_ok() {
-                note = Some(format!("日志落盘恢复（{path}）"));
+                note = Some(format!("日志落盘恢复（{}）", sink.path.display()));
             }
         }
         Err(e) => {
@@ -264,7 +267,8 @@ pub(super) fn rr3_log_sink_append(line: &str) {
                 // 先记账再点名：rr3_log 会再进本函数，此刻已在冷却窗内 → 只走
                 // stdout 与日志环，不会再碰出错的落盘路径（无递归、无重入锁）。
                 note = Some(format!(
-                    "日志落盘写失败（{path}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复"
+                    "日志落盘写失败（{}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复",
+                    sink.path.display()
                 ));
             }
         }
