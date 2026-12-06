@@ -12,6 +12,9 @@
 //! （续轮二十三：瞬时故障不再永久关掉落盘，成功即回 `on`，只在转入/恢复时点名）。
 //! 外部删除已打开文件时本进程继续写旧 inode
 //! （句柄语义的已知边界）：轮转仍按累计字节发生，重启后回到新文件。
+//! 回填只读当前文件（[`crate::rr3_log_backfill`] 的有界尾块）：崩溃恰好发生在
+//! 轮转后的前几行时，上一代尾部留在 `<名>.1`（运维可读）而不进环——有界回填的
+//! 已知边界，不用整代回扫换取几行历史。
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -159,8 +162,10 @@ impl Rr3LogSink {
         Ok(())
     }
 
-    /// 单代轮转：rename 到 `<名>.1`（旧 `.1` 被覆盖）后重开新文件、预算清零。
-    /// rename 失败不阻断（观测通道不打断业务主路）：照旧重开同名文件继续写；
+    /// 单代轮转：rename 到 `<名>.1`（旧 `.1` 被覆盖）后重开新文件、预算按重开后的
+    /// 实际大小重记。rename 失败不阻断（观测通道不打断业务主路）：重开的是**原
+    /// 文件**，预算必须保留实际大小——旧实现无条件清零，会让下一轮再写满 2MiB
+    /// 才重试，容量上限在"rename 持续失败"的故障期失效（SD 卡耗尽炸弹）。
     /// 重开失败才向上抛（调用方置降级位）。
     fn rr3_rotate(&mut self) -> std::io::Result<()> {
         if let Some(name) = self.path.file_name().and_then(|s| s.to_str()) {
@@ -170,7 +175,8 @@ impl Rr3LogSink {
             .create(true)
             .append(true)
             .open(&self.path)?;
-        self.written = 0;
+        // 成功时新文件为 0；失败时是原文件实际大小，下一次 append 立即再试轮转。
+        self.written = self.file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(())
     }
 }
@@ -387,6 +393,24 @@ mod tests {
             "rrd: 第二行\n",
             "常持句柄逐行追加"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 轮转失败预算不许清零（批733）：用同名目录占住 `.1` 制造 rename 失败，
+    /// 重开后预算必须按原文件实际大小重记，下一次 append 立即再试轮转。
+    #[test]
+    fn sink_rotate_fail_keeps_budget() {
+        let dir = tmpdir("rotfail");
+        let path = dir.join("rrd.log");
+        std::fs::write(&path, vec![b'z'; (RR3_LOG_MAX_BYTES + 1) as usize]).unwrap();
+        std::fs::create_dir(dir.join("rrd.log.1")).unwrap();
+        let mut sink = Rr3LogSink::rr3_open(path.clone()).expect("应能打开");
+        sink.rr3_append("rrd: 行").expect("轮转失败不阻断本行");
+        assert!(
+            sink.written > RR3_LOG_MAX_BYTES,
+            "rename 失败后预算必须按实际大小重记（清零会让上限在故障期失效）"
+        );
+        assert!(dir.join("rrd.log.1").is_dir(), "占位目录未被 rename 顶掉");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
