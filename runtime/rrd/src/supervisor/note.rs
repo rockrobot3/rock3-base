@@ -3,8 +3,8 @@
 //!
 //! 稳态下 supervisor 只会打状态变化行（spawn / 收尸 / 停止重启）；一旦现场卡住，
 //! 读日志的人无法回答"它还在转吗、现在欠着什么"。本文件只做一件事：每窗口末打
-//! 一行快照——计划 / 存活 / 待启 + 模块三态计数 + 窗口内最慢一拍；窗口默认 10min，
-//! env `RR3_SUPER_NOTE_MS` 可调（0 = 关闭，供取证时收紧）。
+//! 一行快照——计划 / 存活 / 待启 + 模块三态计数 + 窗口内最慢一拍；窗口由
+//! `crate::period` 单点提供（env `RR3_NOTE_MS`，0 = 关闭，供取证时收紧）。
 //!
 //! 边界：节拍与收件归 supervisor.rs（机制），窗口与文案归本文件（策略）；摘要行
 //! **绝不**逐拍打——稳态无输出是特性，不是缺陷。注册表快照只在窗口末取一次，锁
@@ -14,20 +14,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::period::Rr3Win;
 use crate::registry::{Rr3Phase, RrdRegistry};
 use crate::{rr3_lock, rr3_log};
-
-/// 摘要窗口缺省 10min：一次整机启动加少量重启远短于此；稳态每 10min 一行不构成
-/// 噪声，而出事时这行正是"距上次摘要多久没动静"的时间锚。
-pub const RR3_SUPER_NOTE_MS_DEFAULT: u64 = 600_000;
-
-/// 窗口毫秒数（env `RR3_SUPER_NOTE_MS`，非法值/未设回缺省，0 = 关闭）。
-pub fn rr3_note_ms() -> u64 {
-    std::env::var("RR3_SUPER_NOTE_MS")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(RR3_SUPER_NOTE_MS_DEFAULT)
-}
 
 /// 注册表三态计数：`up` = registered + running（尚未收到心跳的 registered 仍算在场，
 /// 判活归心跳超时那条路），`degraded` / `failed` 各自点名。纯函数，供摘要与测试共用。
@@ -71,18 +60,16 @@ pub fn rr3_super_note(
 /// 窗口计时器：挂在 supervisor 循环里，每拍喂一次耗时，窗口末落一行。
 /// `worst` 只记窗口内的最慢一拍（窗口末清零），避免历史尖峰永久污染读数。
 pub struct Rr3NoteWin {
-    window: Duration,
+    win: Rr3Win,
     beat: Duration,
-    last: Instant,
     worst: Duration,
 }
 
 impl Rr3NoteWin {
     pub fn rr3_note_new(window: Duration, beat: Duration, at: Instant) -> Self {
         Self {
-            window,
+            win: Rr3Win::rr3_win_new(window, at),
             beat,
-            last: at,
             worst: Duration::ZERO,
         }
     }
@@ -99,19 +86,18 @@ impl Rr3NoteWin {
         t0: Instant,
     ) -> bool {
         self.worst = self.worst.max(elapsed);
-        if self.window.is_zero() || now.saturating_duration_since(self.last) < self.window {
+        if !self.win.rr3_win_due(now) {
             return false;
         }
         let snap = rr3_lock(shared).rr3_reg_snapshot();
         rr3_log(&rr3_super_note(
-            self.window,
+            self.win.rr3_win_span(),
             self.beat,
             now.saturating_duration_since(t0),
             sizes,
             rr3_phase_tally(&snap),
             self.worst,
         ));
-        self.last = now;
         self.worst = Duration::ZERO;
         true
     }

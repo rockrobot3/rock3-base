@@ -35,6 +35,8 @@ pub mod conn;
 #[cfg(unix)]
 pub mod daemon;
 #[cfg(unix)]
+mod period;
+#[cfg(unix)]
 pub mod supervisor;
 
 mod log;

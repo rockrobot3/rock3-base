@@ -14,8 +14,7 @@ use support::*;
 
 #[test]
 fn super_note_line() {
-    let mut rrd =
-        RrdTest::rr3_start_env_tick("note", E2E_TICK_MS, &[("RR3_SUPER_NOTE_MS", "1000")]);
+    let mut rrd = RrdTest::rr3_start_env_tick("note", E2E_TICK_MS, &[("RR3_NOTE_MS", "1000")]);
     let line = rrd.rr3_wait_log("supervisor 稳态");
     for needle in [
         "窗口=1s",
@@ -27,5 +26,11 @@ fn super_note_line() {
         "最慢一拍=",
     ] {
         assert!(line.contains(needle), "摘要行缺 {needle}: {line}");
+    }
+    // watchdog 同一窗口口径（批715）：判死线程停摆时没有任何周期证据，
+    // 这一行是"还在扫"的唯一回答——接线断了必须在这一条上红。
+    let wd = rrd.rr3_wait_log("watchdog 稳态");
+    for needle in ["窗口=1s", "节拍=20ms", "扫描=", "判死=0", "最慢扫描="] {
+        assert!(wd.contains(needle), "watchdog 摘要缺 {needle}: {wd}");
     }
 }

@@ -64,7 +64,7 @@ pub fn rr3_spawn_supervisor(
             boot_role: &boot_role,
         };
         let mut note = note::Rr3NoteWin::rr3_note_new(
-            Duration::from_millis(note::rr3_note_ms()),
+            Duration::from_millis(crate::period::rr3_note_ms()),
             sweep,
             Instant::now(),
         );
