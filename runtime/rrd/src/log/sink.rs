@@ -214,11 +214,14 @@ pub(super) fn rr3_log_sink_path() -> Option<&'static Path> {
 
 /// 落盘读面（`ctl.status`）：状态 + 单次写阻塞窗（`max_us` 行长）与超阈次数。
 /// 写失败进入冷却（续轮二十三），`dead` 是"此刻不可用"而非终态。
+/// `path`（批747）是远程取证位：`ctl.status` 回显文件路径，运维不必按 socket
+/// 规则自己推；未定格 = None，与 `off` 同源。
 #[derive(Debug, Clone, Copy)]
 pub struct Rr3LogSinkInfo {
     pub state: &'static str,
     pub max_us: u64,
     pub slow: u64,
+    pub path: Option<&'static Path>,
 }
 
 pub fn rr3_log_sink_info() -> Rr3LogSinkInfo {
@@ -227,6 +230,7 @@ pub fn rr3_log_sink_info() -> Rr3LogSinkInfo {
             state: "off",
             max_us: 0,
             slow: 0,
+            path: None,
         };
     };
     let g = rr3_lock(sink);
@@ -234,6 +238,7 @@ pub fn rr3_log_sink_info() -> Rr3LogSinkInfo {
         state: g.gate.state(),
         max_us: g.lat.max_us,
         slow: g.lat.slow,
+        path: RR3_LOG_SINK.get().map(PathBuf::as_path),
     }
 }
 
@@ -317,6 +322,11 @@ mod tests {
     fn sink_off_until_fixed() {
         assert_eq!(rr3_log_sink_info().state, "off");
         assert_eq!(rr3_log_sink_info().max_us, 0, "未定格无写耗时");
+        assert_eq!(
+            rr3_log_sink_info().path,
+            None,
+            "未定格无路径（off 与无路径同源）"
+        );
     }
 
     /// 写阻塞窗（续轮二十五）：max 只记峰值、不在窗口内回落；≥50ms 才计一次慢写。

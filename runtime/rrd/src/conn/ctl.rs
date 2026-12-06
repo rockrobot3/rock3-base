@@ -153,6 +153,7 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
         "fan_dropped": fan_dropped,
         "fan_write_timeout": super::rr3_wr_timeouts(),
         "log_sink": sink.state,
+        "log_sink_path": sink.path.map(|p| p.display().to_string()),
         "log_sink_max_us": sink.max_us,
         "log_sink_slow": sink.slow,
         "ctr_store": crate::counters::rr3_ctr_store_state(),

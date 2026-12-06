@@ -57,6 +57,19 @@ fn assert_status_cols(v: &serde_json::Value) {
         ),
         "log_sink 落盘状态必须可读（on/off/dead）: {v}"
     );
+    // 路径与状态同源（批747）：off ⇒ 无路径；在位 ⇒ 文件名恒为 rrd.log——
+    // 远程取证位不得靠调用方按 socket 规则自推。
+    let sink_state = v["result"]["log_sink"].as_str().unwrap_or("");
+    match v["result"]["log_sink_path"].as_str() {
+        Some(p) => {
+            assert_ne!(sink_state, "off", "off 态不得给路径: {v}");
+            assert!(
+                p.ends_with("rrd.log") && p.contains(".log/"),
+                "落盘路径应位于 <socket>.log/rrd.log: {p}"
+            );
+        }
+        None => assert_eq!(sink_state, "off", "在位落盘必须回显路径: {v}"),
+    }
     assert!(
         matches!(
             v["result"]["ctr_store"].as_str(),
@@ -99,6 +112,7 @@ fn assert_status_cols(v: &serde_json::Value) {
             "fan_write_timeout",
             "log_sink",
             "log_sink_max_us",
+            "log_sink_path",
             "log_sink_slow",
             "modules",
         ],
