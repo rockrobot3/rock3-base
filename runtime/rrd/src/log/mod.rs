@@ -177,18 +177,40 @@ pub fn rr3_log_backfill() {
     let Some(path) = sink::rr3_log_sink_path() else {
         return;
     };
-    let Some((text, partial)) = rr3_backfill_tail(path) else {
-        return;
-    };
     let cap = rr3_log_ring_cap();
-    let lines = rr3_backfill_lines(&text, partial, cap);
+    let mut order = rr3_backfill_order(path, cap);
+    if order.len() < cap {
+        // 轮转边界（批740）：崩溃恰在轮转后时，上一代尾部在 `<名>.1`——当前
+        // 文件不足 cap 行才补读；两个文件各限 64KiB 尾块，总读取仍有界。
+        if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+            let old = path.with_file_name(format!("{name}.1"));
+            let need = cap - order.len();
+            order = rr3_backfill_merged(order, rr3_backfill_order(&old, need), cap);
+        }
+    }
     let mut ring = rr3_lock(rr3_log_ring());
-    for line in lines {
+    for line in order {
         ring.push_front(line);
     }
     while ring.len() > cap {
         ring.pop_front();
     }
+}
+
+/// 一个文件的回填序（最新在前，最多 cap 行）；读不到/空文件回空。
+fn rr3_backfill_order(path: &std::path::Path, cap: usize) -> Vec<String> {
+    let Some((text, partial)) = rr3_backfill_tail(path) else {
+        return Vec::new();
+    };
+    rr3_backfill_lines(&text, partial, cap)
+}
+
+/// 两代合并（纯函数）：`new`/`old` 都是"最新在前"，合并后截到 cap。
+/// push_front 的消费序 = 当前代新→旧、再上一代新→旧；环里最终是旧代在前。
+fn rr3_backfill_merged(mut new: Vec<String>, old: Vec<String>, cap: usize) -> Vec<String> {
+    new.extend(old);
+    new.truncate(cap);
+    new
 }
 
 /// 读日志尾块（有界 64KB）：返回（有损解码文本，块首是否残行）；任何 IO 失败

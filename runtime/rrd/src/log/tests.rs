@@ -194,3 +194,29 @@ fn log_line_write() {
     assert_eq!(c.calls, 1, "整行须一次 write: {:?}", c.bytes);
     assert_eq!(c.bytes, "rrd: 一行日志\n".as_bytes());
 }
+
+/// 回填跨轮转（批740）：当前文件不足 cap 时补读 `.1` 尾部；合并序 = 当前代
+/// 新→旧、再上一代新→旧，push_front 后旧代在前、当前代在后。
+#[test]
+fn backfill_rotated_order() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let dir = std::env::temp_dir().join(format!("rr3-rrd-backfill-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cur = dir.join("rrd.log");
+    let old = dir.join("rrd.log.1");
+    std::fs::write(&cur, "n1\nn2\n").unwrap();
+    std::fs::write(&old, "o1\no2\n").unwrap();
+    let new = rr3_backfill_order(&cur, 8);
+    let prev = rr3_backfill_order(&old, 8 - new.len());
+    assert_eq!(new, vec!["n2", "n1"], "当前代最新在前");
+    assert_eq!(prev, vec!["o2", "o1"], "上一代最新在前");
+    assert_eq!(
+        rr3_backfill_merged(new, prev, 8),
+        vec!["n2", "n1", "o2", "o1"],
+        "合并序：当前代新→旧，再上一代新→旧"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
