@@ -113,8 +113,9 @@ fn rr3_super_tick(
     let mut keep_running = true;
     match rx.recv_timeout(wait) {
         Ok(Rr3SuperMsg::Boot(job)) => {
-            // 先登记"我能起谁"再起第一世：`rr3_reap` 里那句 `expect("children 里的 name
-            // 必有 job")` 就建立在这个顺序上（`children` 的键只可能来自这里）。
+            // 先登记"我能起谁"再起第一世：`rr3_reap` 假定"children 有句柄时 jobs 必已有
+            // 记录"就建立在这个顺序上（`children` 的键只可能来自这里）；万一不一致，
+            // 收尸只点名跳过、不 panic（reap.rs 的防御分支，`reap_orphan_handle` 钉住）。
             // 这里不打日志：可见证据是 `rr3_boot_spawn` 的 `spawn …` 那一行，
             // 多打一条"登记了"只是把同一件事说两遍（日志面每多一行就要多审一次 needle）。
             let job = *job;
@@ -186,6 +187,31 @@ mod tests {
         assert!(
             rr3_open_unit_log(Path::new(""), "rr3-x").is_err(),
             "空 socket 路径应 fail-closed"
+        );
+    }
+
+    /// 内部账不一致（children 有句柄、jobs 无记录）只点名跳过（批713 审计补盲）：
+    /// 句柄必须当场交出——留着就"同名进程再也起不来、退出码永远收不到"；也不得
+    /// 排队重启（没有 job 就没有可起的入口）。这条防御分支此前零测试。
+    #[cfg(unix)]
+    #[test]
+    fn reap_orphan_handle() {
+        let shared = Arc::new(Mutex::new(RrdRegistry::new(1000)));
+        let name = format!("rr3-ghost-{}", std::process::id());
+        let mut child = std::process::Command::new("/usr/bin/true")
+            .spawn()
+            .expect("起 /usr/bin/true");
+        let _ = child.wait(); // 状态进 Child；此后 try_wait 仍回 Some
+        let mut children = BTreeMap::new();
+        children.insert(name.clone(), child);
+        let jobs = BTreeMap::new();
+        let mut due = Vec::new();
+        rr3_reap(&shared, Instant::now(), &jobs, &mut children, &mut due);
+        assert!(children.is_empty(), "句柄必须当场交出");
+        assert!(due.is_empty(), "账不一致不得排队重启");
+        assert!(
+            !crate::rr3_log_query(&format!("收尸跳过 {name}"), 8).is_empty(),
+            "必须点名跳过，不许静默"
         );
     }
 
