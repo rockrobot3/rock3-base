@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use rr_ipc::{rr3_frame_read_cap, Rr3FrameError, RR3_FRAMING_PLEN_CAP_DEFAULT};
 
-use super::{rr3_serve_frame, Rr3ConnCtx, Rr3Flow, Rr3Peer};
+use super::{rr3_peer_gone, rr3_serve_frame, Rr3ConnCtx, Rr3Flow, Rr3Peer};
 use crate::registry::RrdRegistry;
 use crate::{rr3_lock, rr3_log};
 
@@ -40,26 +40,37 @@ pub(super) fn rr3_conn_idle_set(
 }
 
 /// 按上界落位：有窗口即设读超时，无窗口走无上界分支。
+///
+/// 设超时失败但对端已走（macOS 对已断开的 UNIX socket 设 `SO_RCVTIMEO` 返回 EINVAL，
+/// 与连接建立窗口同一根因）：不必再设上界，读循环会立刻读到 EOF 并按**干净收尾**
+/// 记账——不能把这当成故障，否则一次正常断开会被记成崩溃（非 owned 连接会多记
+/// 一次失败并广播 failed）。其余失败照旧点名。
 fn rr3_idle_arm(stream: &UnixStream, name: &str, idle_ms: u64) -> Result<(), String> {
     if idle_ms > 0 {
-        stream
-            .set_read_timeout(Some(Duration::from_millis(idle_ms)))
-            .map_err(|e| format!("set_read_timeout 失败: {e}"))?;
+        if let Err(e) = stream.set_read_timeout(Some(Duration::from_millis(idle_ms))) {
+            if !rr3_peer_gone(stream) {
+                return Err(format!("set_read_timeout 失败: {e}"));
+            }
+        }
         Ok(())
     } else {
         rr3_idle_unbounded(stream, name)
     }
 }
 
-/// 无上界分支：留痕并清掉读超时（退化依赖对端断开）。
+/// 无上界分支：留痕并清掉读超时（退化依赖对端断开）。清超时失败同 [`rr3_idle_arm`]：
+/// 对端已走即放行，读循环的 EOF 会给出干净收尾。
 fn rr3_idle_unbounded(stream: &UnixStream, name: &str) -> Result<(), String> {
     rr3_log(&format!(
         "{name} 无可用看门狗窗口（在册事实缺失或为 0），读侧不设静默上界——\
          连接回收退化为依赖对端断开"
     ));
-    stream
-        .set_read_timeout(None)
-        .map_err(|e| format!("清读超时失败: {e}"))
+    if let Err(e) = stream.set_read_timeout(None) {
+        if !rr3_peer_gone(stream) {
+            return Err(format!("清读超时失败: {e}"));
+        }
+    }
+    Ok(())
 }
 
 /// 注册后的读循环：逐帧读、逐帧处理，直到干净收尾或带原因断开。
@@ -129,5 +140,28 @@ fn rr3_read_err(e: &Rr3FrameError, last_frame: Instant, idle_ms: u64) -> String 
         )
     } else {
         format!("帧读取失败: {e:?}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 对端已走时设读上界失败（macOS EINVAL）不得判故障：放行让读循环拿 EOF，
+    /// 收尾按干净断开记账。活对端与无上界分支同样 Ok。
+    #[test]
+    fn idle_arm_peer_gone_ok() {
+        let (live, peer) = UnixStream::pair().expect("pair");
+        drop(peer);
+        assert!(
+            rr3_idle_arm(&live, "m", 1000).is_ok(),
+            "对端已走时设上界失败不得判故障"
+        );
+        assert!(
+            rr3_idle_unbounded(&live, "m").is_ok(),
+            "对端已走时清上界失败不得判故障"
+        );
+        let (live2, _peer2) = UnixStream::pair().expect("pair");
+        assert!(rr3_idle_arm(&live2, "m", 1000).is_ok());
     }
 }
