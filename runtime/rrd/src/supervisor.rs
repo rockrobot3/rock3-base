@@ -26,6 +26,7 @@ use schedule::rr3_schedule_due;
 use spawn::{rr3_boot_spawn, Rr3SpawnCtx};
 
 mod job;
+mod note;
 mod reap;
 mod schedule;
 mod spawn;
@@ -62,7 +63,24 @@ pub fn rr3_spawn_supervisor(
             bus_path: &bus_path,
             boot_role: &boot_role,
         };
-        while rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due) {}
+        let mut note = note::Rr3NoteWin::rr3_note_new(
+            Duration::from_millis(note::rr3_note_ms()),
+            Instant::now(),
+        );
+        loop {
+            let at = Instant::now();
+            let keep = rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due);
+            note.rr3_note_feed(
+                at,
+                at.elapsed(),
+                (jobs.len(), children.len(), due.len()),
+                &shared,
+                t0,
+            );
+            if !keep {
+                break;
+            }
+        }
     })
 }
 
