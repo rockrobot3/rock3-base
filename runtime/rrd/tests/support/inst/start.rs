@@ -37,6 +37,13 @@ impl RrdTest {
     /// rrd 进程注入 `RR3_DATA_DIR`。不 `std::env::set_var`（与 `rr3_start_profile_env`
     /// 同一纪律：测试进程的 env 是共享的，改自己会串别的用例）。
     pub fn rr3_start_env(tag: &str, envs: &[(&str, &str)]) -> RrdTest {
+        RrdTest::rr3_start_env_tick(tag, RR3_QUIET_WATCHDOG_TICK_MS, envs)
+    }
+
+    /// `rr3_start_env` 的显式节拍版（批705 补）：supervisor 的稳态摘要按拍检查
+    /// （窗口判定在每拍末），安静档 1h 节拍下永远等不到第一行——等摘要的用例
+    /// 必须自己给小节拍，与 `rr3_start_with_tick` 同一理由。
+    pub fn rr3_start_env_tick(tag: &str, tick_ms: u64, envs: &[(&str, &str)]) -> RrdTest {
         let socket = PathBuf::from(format!("/tmp/rr3-m2-{}-{tag}.sock", std::process::id()));
         // 基-23：与 rr3_spawn_with_overlay 同一条缺格跳过装配门口径（它不走 overlay 形参、
         // 直接铺 rr3_spawn_inner，所以单独补装配面——两个入口都不许裸起）。
@@ -46,7 +53,7 @@ impl RrdTest {
             None,
             &socket,
             None,
-            RR3_QUIET_WATCHDOG_TICK_MS,
+            tick_ms,
             &[],
             None,
             Some(&profile),
