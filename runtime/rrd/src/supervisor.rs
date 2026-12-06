@@ -190,6 +190,35 @@ mod tests {
         );
     }
 
+    /// per-unit 轮转在打开前做（批746）：超上界文件 rename 到 `.1`，新代从零开始。
+    /// 长跑期间子进程持 fd 直写，rrd 只能在 spawn 窗口收口体量——这条判据把
+    /// "打开前轮转"钉成契约，防止有人把轮转挪到运行期（挪了也拦不住直写 fd）。
+    #[test]
+    fn unit_log_rotates_at_open() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("时钟在 UNIX_EPOCH 之前")
+            .as_nanos();
+        let sock =
+            std::env::temp_dir().join(format!("rr3-unit-rot-{}-{nanos}.sock", std::process::id()));
+        let dir = crate::rr3_unit_log_dir(&sock);
+        std::fs::create_dir_all(&dir).expect("建日志目录");
+        let path = dir.join("rr3-r.log");
+        // 3 MiB 稳超 2 MiB 上界（`RR3_LOG_MAX_BYTES`，sink.rs）；阈值若上调到
+        // 3 MiB 以上，本用例会红——那正是"轮转契约变了"该被看见的时刻。
+        let over = vec![b'x'; 3 * 1024 * 1024];
+        std::fs::write(&path, &over).expect("写超界日志");
+        let f = rr3_open_unit_log(&sock, "rr3-r").expect("打开即轮转");
+        drop(f);
+        assert!(dir.join("rr3-r.log.1").exists(), "超界文件应让位到 .1");
+        assert_eq!(
+            std::fs::metadata(&path).expect("新代存在").len(),
+            0,
+            "新代从零开始"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 内部账不一致（children 有句柄、jobs 无记录）只点名跳过（批713 审计补盲）：
     /// 句柄必须当场交出——留着就"同名进程再也起不来、退出码永远收不到"；也不得
     /// 排队重启（没有 job 就没有可起的入口）。这条防御分支此前零测试。
