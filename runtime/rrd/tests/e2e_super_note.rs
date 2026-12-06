@@ -19,6 +19,7 @@ fn super_note_line() {
     let line = rrd.rr3_wait_log("supervisor 稳态");
     for needle in [
         "窗口=1s",
+        "节拍=20ms",
         "计划=0",
         "活=0",
         "待启=0",

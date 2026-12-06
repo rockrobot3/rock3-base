@@ -65,6 +65,7 @@ pub fn rr3_spawn_supervisor(
         };
         let mut note = note::Rr3NoteWin::rr3_note_new(
             Duration::from_millis(note::rr3_note_ms()),
+            sweep,
             Instant::now(),
         );
         loop {

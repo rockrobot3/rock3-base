@@ -46,9 +46,12 @@ pub fn rr3_phase_tally(snap: &[(String, u64, Rr3Phase)]) -> (usize, usize, usize
 }
 
 /// 摘要行（纯格式化）：一行里给出"跑了多久、欠什么、有几个、刚才最慢多久"。
-/// `uptime` 是守护启动至今（区分"刚重启"与"稳定数小时"），`worst` 只含本窗口。
+/// `uptime` 是守护启动至今（区分"刚重启"与"稳定数小时"），`worst` 只含本窗口；
+/// `beat` 是扫尸节拍——它同时是每拍耗时的基线（稳态下一拍≈节拍），不印出来，
+/// "最慢一拍=200000us"就无从判断是闲等还是真卡。
 pub fn rr3_super_note(
     window: Duration,
+    beat: Duration,
     uptime: Duration,
     sizes: (usize, usize, usize),
     phases: (usize, usize, usize),
@@ -57,8 +60,9 @@ pub fn rr3_super_note(
     let (jobs, alive, due) = sizes;
     let (up, degraded, failed) = phases;
     format!(
-        "supervisor 稳态 窗口={}s 运行={}s 计划={jobs} 活={alive} 待启={due} 模块 up={up} degraded={degraded} failed={failed} 最慢一拍={}us",
+        "supervisor 稳态 窗口={}s 节拍={}ms 运行={}s 计划={jobs} 活={alive} 待启={due} 模块 up={up} degraded={degraded} failed={failed} 最慢一拍={}us",
         window.as_secs(),
+        beat.as_millis(),
         uptime.as_secs(),
         worst.as_micros()
     )
@@ -68,14 +72,16 @@ pub fn rr3_super_note(
 /// `worst` 只记窗口内的最慢一拍（窗口末清零），避免历史尖峰永久污染读数。
 pub struct Rr3NoteWin {
     window: Duration,
+    beat: Duration,
     last: Instant,
     worst: Duration,
 }
 
 impl Rr3NoteWin {
-    pub fn rr3_note_new(window: Duration, at: Instant) -> Self {
+    pub fn rr3_note_new(window: Duration, beat: Duration, at: Instant) -> Self {
         Self {
             window,
+            beat,
             last: at,
             worst: Duration::ZERO,
         }
@@ -99,6 +105,7 @@ impl Rr3NoteWin {
         let snap = rr3_lock(shared).rr3_reg_snapshot();
         rr3_log(&rr3_super_note(
             self.window,
+            self.beat,
             now.saturating_duration_since(t0),
             sizes,
             rr3_phase_tally(&snap),
@@ -120,6 +127,7 @@ mod tests {
     fn note_line_shape() {
         let s = rr3_super_note(
             Duration::from_secs(600),
+            Duration::from_millis(200),
             Duration::from_secs(8432),
             (4, 3, 1),
             (3, 1, 0),
@@ -128,6 +136,7 @@ mod tests {
         assert!(s.starts_with("supervisor 稳态 "), "行首须可 grep: {s}");
         for needle in [
             "窗口=600s",
+            "节拍=200ms",
             "运行=8432s",
             "计划=4",
             "活=3",
@@ -161,7 +170,8 @@ mod tests {
     fn feed_window_bounds() {
         let shared = Arc::new(Mutex::new(RrdRegistry::new(1000)));
         let t0 = Instant::now();
-        let mut w = Rr3NoteWin::rr3_note_new(Duration::from_secs(10), t0);
+        let beat = Duration::from_millis(200);
+        let mut w = Rr3NoteWin::rr3_note_new(Duration::from_secs(10), beat, t0);
         let feed = |w: &mut Rr3NoteWin, at: Duration, ms: u64| {
             w.rr3_note_feed(t0 + at, Duration::from_millis(ms), (1, 1, 0), &shared, t0)
         };
@@ -173,7 +183,7 @@ mod tests {
             "同一窗口只许一行"
         );
         assert!(feed(&mut w, Duration::from_secs(21), 9), "下一窗口再落");
-        let mut off = Rr3NoteWin::rr3_note_new(Duration::ZERO, t0);
+        let mut off = Rr3NoteWin::rr3_note_new(Duration::ZERO, beat, t0);
         assert!(
             !off.rr3_note_feed(
                 t0 + Duration::from_secs(60),
