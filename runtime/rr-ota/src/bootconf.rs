@@ -174,8 +174,30 @@ fn rr3_bootconf_tmp(path: &Path) -> std::path::PathBuf {
 /// 文件 fsync → rename → 父目录 fsync）。引导配置与其它落盘面同一原子序，不再
 /// 自持一份"读改写"实现。注：vfat（boot 分区）rename 原子性弱于 unix 文件系统的
 /// 残余风险仍列 分区布局与OTA槽位.md 板上核对项。
+///
+/// 写后回读（批726）：rename+fsync 只证明目录项换代，vfat 的部分落盘/缓存丢失
+/// 仍可能让"已切换"变假绿（与 `rr3_env_verify` 同一理由，批701 先例）。逐字节
+/// 比对并把首个差异偏移点名，不一致不报成功。
 pub fn rr3_bootconf_store(path: &Path, text: &str) -> Result<(), String> {
-    rr_ipc::persist::rr3_store_perm(path, &rr3_bootconf_tmp(path), text.as_bytes(), 0o644)
+    rr_ipc::persist::rr3_store_perm(path, &rr3_bootconf_tmp(path), text.as_bytes(), 0o644)?;
+    rr3_bootconf_verify(path, text.as_bytes())
+}
+
+/// 回读核对：整文件读回与期望逐字节比对；首个差异偏移进错误串。
+fn rr3_bootconf_verify(path: &Path, want: &[u8]) -> Result<(), String> {
+    let got = std::fs::read(path).map_err(|e| format!("回读 {} 失败: {e}", path.display()))?;
+    if got == want {
+        return Ok(());
+    }
+    let off = got
+        .iter()
+        .zip(want.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or_else(|| got.len().min(want.len()));
+    Err(format!(
+        "回读不一致：{} 在 +{off}B 处与期望文本不符——引导配置未按预期落盘，不报成功",
+        path.display()
+    ))
 }
 
 /// 从内核 cmdline 文本解析运行槽（板上"当前槽"的权威来源——extlinux.conf
@@ -336,6 +358,21 @@ mod tests {
         );
     }
 
+    /// 写后回读（批726）：内容一致放行；被篡改即点名首个差异偏移——rename 成功
+    /// 不等于设备上就是这笔字节（vfat 部分落盘/缓存丢失会让"已切换"假绿）。
+    #[test]
+    fn verify_readback() {
+        let tmp = TmpDir::new("verify");
+        let path = tmp.0.join("extlinux.conf");
+        fs::write(&path, "root=LABEL=rr_a").expect("写初版");
+        assert!(rr3_bootconf_verify(&path, b"root=LABEL=rr_a").is_ok());
+        let e = rr3_bootconf_verify(&path, b"root=LABEL=rr_b").unwrap_err();
+        assert!(
+            e.contains("回读不一致") && e.contains("+14B"),
+            "差异偏移要点名: {e}"
+        );
+    }
+
     /// 并发落盘（B46）：两个写方各自持一份完整文本同时落盘，最终文件只许是
     /// **其中一份完整文本**——固定 tmp 名时后建者会截断前者、前者的 rename 把
     /// 后者半截文本提成正式引导配置（设备起不来）。
@@ -348,14 +385,26 @@ mod tests {
         let b = rr3_bootconf_factory(&fs::read_to_string(&path).unwrap()).unwrap();
         let (p1, a2) = (path.clone(), a.clone());
         let h = std::thread::spawn(move || {
+            let mut ok = 0;
             for _ in 0..64 {
-                rr3_bootconf_store(&p1, &a2).expect("并发写 A");
+                match rr3_bootconf_store(&p1, &a2) {
+                    Ok(()) => ok += 1,
+                    // 批726：写后回读把"被对方抢先后自己这笔没落地"暴露成回读不一致，
+                    // 而不是假成功；并发失败只许是这一种（撕裂/IO 错仍要炸）。
+                    Err(e) => assert!(e.contains("回读不一致"), "并发写 A 失败形态: {e}"),
+                }
             }
+            ok
         });
+        let mut ok_b = 0;
         for _ in 0..64 {
-            rr3_bootconf_store(&path, &b).expect("并发写 B");
+            match rr3_bootconf_store(&path, &b) {
+                Ok(()) => ok_b += 1,
+                Err(e) => assert!(e.contains("回读不一致"), "并发写 B 失败形态: {e}"),
+            }
         }
-        h.join().expect("并发写线程");
+        let ok_a = h.join().expect("并发写线程");
+        assert!(ok_a + ok_b > 0, "并发落盘双方全失败（回读判据过严）");
         let got = fs::read_to_string(&path).unwrap();
         assert!(
             got == a || got == b,
