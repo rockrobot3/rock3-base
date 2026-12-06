@@ -68,11 +68,29 @@ static RR3_CTR_STORE_ERR: std::sync::Mutex<Option<String>> = std::sync::Mutex::n
 const RR3_CTR_FAIL_LOG_EVERY: u64 = 60;
 
 /// 故障快照：（连续失败次数, 最近错误）。无失败 = `(0, None)`。
+///
+/// 读面归一（批734）：`fails = 0` 时错误原因必为 None。计数与原因分属两个同步点
+/// （AtomicU64 与 Mutex），恢复瞬间读者可能读到"0 失败 + 上一条旧错误"；`fails`
+/// 是判据真值，0 即"确认无失败"，旧串不外泄（读面是"此刻"，历史在日志）。
 #[cfg(unix)]
 pub fn rr3_ctr_fault() -> (u64, Option<String>) {
     let fails = RR3_CTR_STORE_FAILS.load(Ordering::Relaxed);
-    let err = crate::rr3_lock(&RR3_CTR_STORE_ERR).clone();
-    (fails, err)
+    let err = if fails == 0 {
+        None
+    } else {
+        crate::rr3_lock(&RR3_CTR_STORE_ERR).clone()
+    };
+    rr3_fault_norm(fails, err)
+}
+
+/// 读面归一的纯判据（可单测）：0 失败一律不带原因。
+#[cfg(unix)]
+fn rr3_fault_norm(fails: u64, err: Option<String>) -> (u64, Option<String>) {
+    if fails == 0 {
+        (0, None)
+    } else {
+        (fails, err)
+    }
 }
 
 /// 记一轮失败：连续计数 +1、记下原因，返回累计连续次数（调用方按它节流点名）。

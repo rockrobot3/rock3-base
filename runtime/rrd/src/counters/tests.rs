@@ -337,3 +337,32 @@ fn async_marks_gate() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 故障读面归一（批734）：0 失败不得带出恢复前的旧错误串；有失败时原样。
+#[cfg(unix)]
+#[test]
+fn fault_read_no_stale_err() {
+    assert_eq!(rr3_fault_norm(0, Some("旧错误".into())), (0, None));
+    assert_eq!(
+        rr3_fault_norm(2, Some("e".into())),
+        (2, Some("e".to_string()))
+    );
+}
+
+/// 建目录失败的错误也不得带绝对路径（批734）：用同名文件占住父目录制造
+/// `create_dir_all` 失败，错误串必须折成 `<data-dir>`。
+#[cfg(unix)]
+#[test]
+fn dir_err_folds_path() {
+    let dir = tmpdir("direrr");
+    let blocker = dir.join("blocked");
+    std::fs::write(&blocker, b"x").unwrap();
+    let path = blocker.join(COUNTERS_FILE);
+    let err = rr3_counters_store(&path, &BTreeMap::new()).unwrap_err();
+    assert!(
+        !err.contains(&blocker.display().to_string()),
+        "建目录错误不得暴露绝对路径: {err}"
+    );
+    assert!(err.contains("<data-dir>"), "路径应折成固定占位: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

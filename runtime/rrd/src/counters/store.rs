@@ -137,10 +137,22 @@ pub fn rr3_ctr_store_live(
 }
 
 /// 落盘本体（调用方持 [`RR3_COUNTERS_STORE`]）：目录就绪 → 序列化 → 原子写；
-/// 错误里的绝对路径折成固定文件名，日志不暴露部署路径。
+/// 错误里的绝对路径折成固定文件名，日志不暴露部署路径（批734：建目录失败
+/// 同样折成 `<data-dir>`——此前只有原子写的 tmp/目标路径被折，建目录错误
+/// 会把 `RR3_DATA_DIR` 的绝对路径带进 `ctr_store_err` 与日志）。
 #[cfg(unix)]
 fn rr3_ctr_put(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String> {
-    rr3_ctr_dir_ensure(path)?;
+    let dir = path
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    rr3_ctr_dir_ensure(path).map_err(|e| {
+        if dir.is_empty() {
+            e
+        } else {
+            e.replace(&dir, "<data-dir>")
+        }
+    })?;
     let body = json!(table).to_string();
     let tmp = path.with_file_name(COUNTERS_TMP);
     rr3_atomic_store(path, &tmp, body.as_bytes())
