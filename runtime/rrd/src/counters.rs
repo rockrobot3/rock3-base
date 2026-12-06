@@ -9,10 +9,13 @@
 //! 排在磁盘后面，慢过看门狗即误判死。reader 只 `try_send` 投递"该落盘了"（非阻塞），
 //! 快照与 fsync 全在 `rrd-ctr-store` 单线程；`Rr3CountersGate` 的 `in_flight` 防重复排程。
 //!
-//! 存亡可读：`ctl.status.ctr_store` 三态 `off`/`on`/`dead`——线程 panic 或起不来都记 `dead`。
+//! 存亡可读：`ctl.status.ctr_store` 三态 `off`/`on`/`dead`——起不来或线程外层展开记
+//! `dead`；**单轮 panic 被 `rr3_ctr_round_guard` 隔离**（线程续跑、计入失败面，状态仍
+//! `on`），不当作"执行面消失"。
 //! 失败可读（批610）：`ctl.status.ctr_store_fails` / `ctr_store_err` 给连续失败次数与
 //! 最近错误——三态只说线程在不在位，写盘长期失败时它照报 `on`，失败本身只有一行
-//! 日志（还会被单代轮转掉）；成功一轮即清零（读面是"此刻"的健康面，历史在日志）。
+//! 日志（还会被单代轮转掉）；成功一轮即清零。读面归一（批734）：`fails=0` 不带旧
+//! 错误串；错误串里的数据目录折成 `<data-dir>`，不暴露部署路径。
 //! 旋钮（env，parse-or-default）：`RR3_COUNTERS_FLUSH_MS` 合并窗口（缺省 10_000）、
 //! `RR3_COUNTERS_FLUSH_MAX` 拍数兜底（缺省 64）。路径 [`rr3_path_with`]（纯函数）：
 //! `RR3_DATA_DIR` 有值 → `$RR3_DATA_DIR/counters.json`；linux 无 env → `/data/rr3/counters.json`。

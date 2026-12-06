@@ -78,6 +78,32 @@ fn assert_status_cols(v: &serde_json::Value) {
             .is_some_and(|s| s.contains("启动摘要")),
         "boot 装配摘要必须在场（远程诊断不翻日志）: {v}"
     );
+    // 字段集合与 reference §3 对表（批735）：读面加字段必须同批改文档与这里——
+    // 否则"文档漏列"或"字段悄悄上线"两种漂移都不会红。
+    let mut keys: Vec<&str> = v["result"]
+        .as_object()
+        .expect("status 应答须是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "boot",
+            "ctr_store",
+            "ctr_store_err",
+            "ctr_store_fails",
+            "denied_publish",
+            "fan_dropped",
+            "fan_write_timeout",
+            "log_sink",
+            "log_sink_max_us",
+            "log_sink_slow",
+            "modules",
+        ],
+        "ctl.status 字段集合必须与 reference 对表: {v}"
+    );
 }
 
 #[test]
@@ -135,6 +161,24 @@ fn ctl_echoes_numbers() {
     assert_eq!(
         v["result"]["watchdog_overruns"], 0,
         "新起守护的拍超时累计必须为 0: {v}"
+    );
+    // health 顶层字段与 reference 对表（批735）。
+    let mut keys: Vec<&str> = v["result"]
+        .as_object()
+        .expect("health 应答须是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "degraded",
+            "modules",
+            "restart_exhausted",
+            "watchdog_overruns"
+        ],
+        "ctl.health 字段集合必须与 reference 对表: {v}"
     );
     assert_eq!(r["phase"], "registered");
     rr3_assert_ctl_closed(&mut ctl);
