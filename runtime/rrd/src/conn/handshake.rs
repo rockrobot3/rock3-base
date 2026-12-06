@@ -28,14 +28,10 @@ pub(super) fn rr3_handshake(
     write_dead: Arc<AtomicBool>,
 ) -> Result<Rr3Peer, Rr3End> {
     let (reported_task, req) = rr3_hs_first(reader, out)?;
-    // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断
+    // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断。
+    // 正常完成回 `Quiet`：应答行（已应答/写失败）是唯一审计行，不再重复收尾行。
     if req.method.is_ctl() {
-        return Err(Rr3End::Note(super::ctl::rr3_serve_ctl(
-            out,
-            ctx,
-            reported_task,
-            req,
-        )));
+        return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req));
     }
     let facts = rr3_hs_facts(&req, out, reported_task, ctx).map_err(Rr3End::Note)?;
     rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead).map_err(Rr3End::Note)
@@ -67,7 +63,7 @@ fn rr3_hs_read(
     let frame = match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
         Ok(f) => f,
         // 首帧之前干净关闭（bind 独占探测/一次性客户端早退）：静默，不写日志。
-        Err(Rr3FrameError::Closed) => return Err(Rr3End::Gone),
+        Err(Rr3FrameError::Closed) => return Err(Rr3End::Quiet),
         Err(e) => return Err(Rr3End::Note(format!("首帧读取失败: {e:?}"))),
     };
     let reported_task = frame.header.src_task;

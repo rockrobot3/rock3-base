@@ -73,15 +73,15 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
 /// 控制旁支（ADR-0010 裁定 2/4）：一次性查询连接，一问一答即断。
 ///
 /// 不注册、不进在册表、不受 watchdog 管——在册表是"活的业务模块"的账本，运维探针
-/// 不记账。返回值作为握手 `Err` 的理由交回 `rr3_conn_serve`：握手失败路径不做死亡记账
-/// （`me` 尚不存在），daemon 侧按既有"连接收尾"落一行日志，连接随之关闭。
+/// 不记账。返回值是握手收尾结论：正常完成回 `Rr3End::Quiet`（应答行是唯一审计行，
+/// 不再多打一行"连接收尾"）；本路径不做死亡记账（`me` 尚不存在），连接随之关闭。
 /// 应答按对端**自报**的 `src_task` 回（与注册期 `rr3_refuse` 同一口径——rrd 尚未分配 task）。
 pub(super) fn rr3_serve_ctl(
     out: &Arc<Mutex<UnixStream>>,
     ctx: &Rr3ConnCtx,
     reported_task: u64,
     req: Rr3RpcRequest,
-) -> String {
+) -> Rr3End {
     // 先在锁内取数、锁外应答：与握手主路的锁纪律一致（持 shared 锁时不碰 out 锁）
     // 分派表键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
     let result = rr3_ctl_call(ctx, &req);
@@ -103,7 +103,8 @@ pub(super) fn rr3_serve_ctl(
             req.method.as_str()
         ));
     }
-    "ctl 查询完成，一次性控制连接按 ADR-0010 收尾".to_string()
+    // 正常完成不再另写收尾行：上面的"已应答/写失败"是唯一审计行（批732）。
+    Rr3End::Quiet
 }
 
 /// 分派表查表 + 调用：未命中即拒（ctl 白名单外的请求到不了这里）。

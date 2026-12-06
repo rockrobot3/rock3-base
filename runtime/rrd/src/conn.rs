@@ -382,11 +382,12 @@ fn rr3_conn_after(
     read::rr3_read_loop(out, ctx, me, reader, idle_ms)
 }
 
-/// 连接收尾结论（批730）：`Gone` = 对端在服务前/首帧前已走（探针连接、早退客户端，
-/// 正常形状）——静默，不写日志；`Note` = 其它收尾原因，daemon 落一行。
-/// 类型化而非字符串前缀匹配：静默面只能由"干净 EOF/对端已断开"触发。
+/// 连接收尾结论（批730/732）：`Quiet` = 无需点名的收尾（对端在服务前已走，
+/// 或一次性 ctl 查询正常完成——应答行已是唯一审计行）；`Note` = 其它收尾原因，
+/// daemon 落一行。类型化而非字符串前缀匹配：静默面只能由"干净 EOF/对端已断开/
+/// ctl 正常完成"触发。
 pub enum Rr3End {
-    Gone,
+    Quiet,
     Note(String),
 }
 
@@ -410,10 +411,10 @@ fn rr3_conn_arm(
     Ok(())
 }
 
-/// 设超时失败时的分类：对端已走 = `Gone`（静默），否则点名原错误。
+/// 设超时失败时的分类：对端已走 = `Quiet`（静默），否则点名原错误。
 fn rr3_arm_err(stream: &UnixStream, what: &str, e: std::io::Error) -> Rr3End {
     if rr3_peer_gone(stream) {
-        Rr3End::Gone
+        Rr3End::Quiet
     } else {
         Rr3End::Note(format!("{what}: {e}"))
     }

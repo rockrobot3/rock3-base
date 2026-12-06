@@ -374,7 +374,7 @@ fn rr3_spawn_conn(stream: UnixStream, conn: Rr3ConnCtx, slot: Rr3ConnSlot) {
 /// 对端在服务前/首帧前已走（探针、早退客户端）是正常形状：静默，不写日志。
 fn rr3_conn_thread(stream: UnixStream, conn: Rr3ConnCtx) {
     match rr3_conn_serve(stream, conn) {
-        Ok(()) | Err(Rr3End::Gone) => {}
+        Ok(()) | Err(Rr3End::Quiet) => {}
         Err(Rr3End::Note(e)) => rr3_log(&format!("连接收尾: {e}")),
     }
 }
