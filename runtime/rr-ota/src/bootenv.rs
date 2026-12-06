@@ -304,14 +304,47 @@ fn rr3_env_open_r(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
         })
 }
 
-/// 把 env 整区写回 config 指明的设备位置（仅 linux）。
+/// 把 env 整区写回 config 指明的设备位置（仅 unix）。
 ///
 /// 单份整区覆盖（不碰冗余副本——见模块头"不做"）；先渲染成功再落盘，渲染失败
-/// （容量不够）时设备一个字节都不动；落盘后 fsync（断电持久化的唯一保证）。
+/// （容量不够）时设备一个字节都不动；落盘后 fsync（断电持久化的唯一保证），
+/// **再整段回读核对**（批701：fsync 只证明内核接受了写，不证明设备上就是这笔
+/// 字节——短写/掉电窗口的部分落盘/闪存缓存静默丢失都会让"已上膛"变成假绿）。
 #[cfg(unix)]
 pub fn rr3_env_write(dev: &Rr3EnvDev, env: &Rr3BootEnv) -> Result<(), String> {
     let image = env.rr3_env_render(dev.rr3_dev_size())?;
-    rr3_env_put(dev, &image)
+    rr3_env_put(dev, &image)?;
+    rr3_env_verify(dev, &image)
+}
+
+/// 写入后回读核对：把区内容整段读回，与期望镜像逐字节比对；不一致即点名首个
+/// 差异偏移。回滚链是"坏 slot 能不能回来"的唯一凭据，假绿代价是变砖，故这里
+/// 宁多一次读——它同时也是"写偏移落对地方"的独立证据（不靠写路径自证）。
+#[cfg(unix)]
+pub fn rr3_env_verify(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
+    use std::io::Read;
+    let mut f = rr3_env_open_r(dev)?;
+    let mut got = vec![0u8; image.len()];
+    f.read_exact(&mut got).map_err(|e| {
+        format!(
+            "回读 {} 的 {}B env 区失败：{e}",
+            dev.rr3_dev_path(),
+            image.len()
+        )
+    })?;
+    if got == image {
+        return Ok(());
+    }
+    let off = got
+        .iter()
+        .zip(image.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(0);
+    Err(format!(
+        "回读不一致：{}（区偏移 0x{:x}）在 +{off}B 处与期望镜像不符——env 未按预期落盘，不报成功",
+        dev.rr3_dev_path(),
+        dev.rr3_dev_offset()
+    ))
 }
 
 /// 整区写到设备偏移处：写全量 + fsync（`File::flush` 是空操作，断电持久化必须

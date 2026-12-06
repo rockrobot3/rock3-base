@@ -108,6 +108,12 @@ fn rollback_ok_env_file() {
         msg.contains("upgrade_available=1"),
         "成功文案须点名上膛: {msg}"
     );
+    // 时序契约（批701）：成功行必须带上"先 arm 后 switch"的顺序，反序时断电
+    // 会失去回滚保护——这句话是操作面的唯一提示，不许在改文案时丢掉。
+    assert!(
+        msg.contains("先 arm 后 switch") && msg.contains("switch <目标槽> → reboot"),
+        "成功文案须带有序后续步骤: {msg}"
+    );
     let dev = rr3_env_dev(&cfg).unwrap();
     let env = bootenv::rr3_env_read(&dev).unwrap();
     assert_eq!(env.rr3_env_get("upgrade_available"), Some("1"));

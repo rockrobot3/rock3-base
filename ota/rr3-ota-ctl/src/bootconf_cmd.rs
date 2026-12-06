@@ -116,6 +116,10 @@ fn rr3_limit_arg(args: &[String]) -> Result<u32, String> {
 }
 
 /// rollback arm：上膛四变量（判据在 rr-ota::bootenv，本层只做参数形制）。
+///
+/// 输出带**有序后续步骤**（批701）：上膛必须发生在翻引导标志之前——反序时
+/// "已 switch、未 arm"这段断电窗里板子会带着未保护的新槽启动，坏槽即无回滚。
+/// 这不是提醒而是时序契约，故打在成功行里，不另设检查（检查不知道操作到哪一步）。
 pub(crate) fn rr3_cmd_rb_arm(args: &[String]) -> Result<String, (String, ExitCode)> {
     let limit = rr3_limit_arg(args).map_err(rr3_use)?;
     let altcmd = rr3_val_arg(
@@ -124,14 +128,26 @@ pub(crate) fn rr3_cmd_rb_arm(args: &[String]) -> Result<String, (String, ExitCod
         "rollback arm 必须显式传 --altcmd <备援命令>",
     )
     .map_err(rr3_use)?;
+    let mut prev = None;
     let dev = rr3_env_mutate(&rr3_env_arg(args)?, "上膛", |env| {
+        prev = env.rr3_env_get("upgrade_available").map(str::to_string);
         env.rr3_rollback_arm(limit, &altcmd)
     })?;
-    Ok(format!(
-        "回滚链已上膛：upgrade_available=1 bootcount=0 bootlimit={limit} altbootcmd={altcmd:?}（{} offset=0x{:x}）",
+    Ok(rr3_arm_msg(&dev, limit, &altcmd, prev.as_deref()))
+}
+
+/// 上膛成功文案（单点）：四变量 + **有序后续步骤**；重上膛时点明 bootcount 已归零。
+fn rr3_arm_msg(dev: &bootenv::Rr3EnvDev, limit: u32, altcmd: &str, prev: Option<&str>) -> String {
+    let mut msg = format!(
+        "回滚链已上膛：upgrade_available=1 bootcount=0 bootlimit={limit} altbootcmd={altcmd:?}（{} offset=0x{:x}）；\
+         接着按序执行 switch <目标槽> → reboot（先 arm 后 switch：反序时两拍之间的断电会失去回滚保护）",
         dev.rr3_dev_path(),
         dev.rr3_dev_offset()
-    ))
+    );
+    if prev == Some("1") {
+        msg.push_str("；注意上膛前 upgrade_available=1，本次重上膛已把 bootcount 归零（正在回滚的板子会重新获得一轮尝试）");
+    }
+    msg
 }
 
 /// rollback ok：解除两变量；`bootlimit` / `altbootcmd` 保留给人工排障。

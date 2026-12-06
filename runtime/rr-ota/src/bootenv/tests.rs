@@ -180,3 +180,46 @@ fn cfg_rej_bad_lines() {
     assert!(rr3_env_cfg_parse("/dev/x zz 0x10\n").is_err(), "非数");
     assert!(rr3_env_cfg_parse("/dev/x 0 4\n").is_err(), "容量过小");
 }
+
+/// 写入后回读核对（批701）：正常落盘回 Ok；把区里一个字节改坏，核对必须点名
+/// 首个差异偏移——fsync 只证明"内核接受了写"，这条才证明"设备上是这笔字节"。
+#[cfg(unix)]
+#[test]
+fn env_write_verify_catches_tamper() {
+    use std::io::{Seek, SeekFrom, Write};
+    let path = rr3_tmp_bin("verify");
+    {
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.write_all(&[0u8; 128]).unwrap();
+    }
+    let dev = Rr3EnvDev {
+        device: path.to_string_lossy().into_owned(),
+        offset: 0,
+        size: 128,
+    };
+    let mut env = Rr3BootEnv::default();
+    env.rr3_rollback_arm(3, "run alt").unwrap();
+    rr3_env_write(&dev, &env).unwrap();
+    let image = env.rr3_env_render(128).unwrap();
+    rr3_env_verify(&dev, &image).expect("刚写完的区必须核对通过");
+
+    {
+        let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        f.seek(SeekFrom::Start(37)).unwrap();
+        f.write_all(&[0x5Au8]).unwrap();
+    }
+    let err = rr3_env_verify(&dev, &image).expect_err("被改坏的区必须核对失败");
+    assert!(err.contains("回读不一致"), "{err}");
+    assert!(err.contains("+37B"), "差异偏移未点名：{err}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// 临时文件路径单点（并发用例各自独立：pid + 纳秒 + 标签）。
+#[cfg(unix)]
+fn rr3_tmp_bin(tag: &str) -> std::path::PathBuf {
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("rr3-env-{}-{ns}-{tag}.bin", std::process::id()))
+}
