@@ -27,23 +27,45 @@ use crate::support::*;
 #[test]
 fn rrd_run_lines_disk() {
     let root = Root::new("sink");
-    let profile = stage_sink(&root);
+    let profile = stage_sink(&root, "prof-sink");
     // —— 第一世：boot → rr3-pb running → kill -9 → 收尸行 → kill rrd ——
-    first_life(&profile);
+    first_life(&profile, "prof-sink");
     // —— 第二世：同 tag = 同 socket；ctl.logs 应含第一世崩溃前的行 ——
-    let (rrd2, mut ctl) = second_life(&profile);
+    let (rrd2, mut ctl) = second_life(&profile, "prof-sink");
     let joined = await_rejoin(&rrd2, &mut ctl);
     assert_recall(&joined);
 }
 
+/// 轮转 + 重启（批741）：第一世崩溃行经单代轮转让位到 `.1`，第二世回填只能
+/// 从上一代尾部取回——当前文件里没有它。轮转机制本身由 sink 单测钉住，这里
+/// 用 rename 造"重启时当前文件为空、上一代有崩溃行"的断电现场（不刷 2MiB 日志）。
+#[test]
+fn rrd_run_rotated_recall() {
+    const TAG: &str = "prof-sink-rot";
+    let root = Root::new("sinkrot");
+    let profile = stage_sink(&root, TAG);
+    first_life(&profile, TAG);
+    let dir = rr3_test_log_dir(&rr3_test_sock(TAG));
+    std::fs::rename(dir.join("rrd.log"), dir.join("rrd.log.1")).expect("第一世日志让位");
+    assert!(!dir.join("rrd.log").exists(), "当前代应为空位");
+    let (rrd2, mut ctl) = second_life(&profile, TAG);
+    let joined = await_rejoin(&rrd2, &mut ctl);
+    assert_recall(&joined);
+    let cur = std::fs::read_to_string(dir.join("rrd.log")).expect("读第二世日志");
+    assert!(
+        !cur.contains("rr3-pb 子进程退出"),
+        "当前代不得含第一世收尸行（能进环只能来自 .1 回填）: {cur}"
+    );
+}
+
 /// 落 sink 夹具：三件模块 + 清落盘目录残根 + 环容量 256 的装配单变形。
-fn stage_sink(root: &Root) -> PathBuf {
+fn stage_sink(root: &Root, tag: &str) -> PathBuf {
     for name in ["rr3-pa", "rr3-pb", "rr3-pc"] {
         root.write_module(name);
     }
     // 落盘目录残根清掉（append 不 truncate：同 pid 同 tag 重跑时上一世的文件
     // 会混进判据面——本用例的独有行必须来自本世的第一世）
-    let sink_dir = rr3_test_log_dir(&rr3_test_sock("prof-sink"));
+    let sink_dir = rr3_test_log_dir(&rr3_test_sock(tag));
     let _ = std::fs::remove_dir_all(&sink_dir);
 
     // 环容量 256 而不是 64：本用例靠"回填行仍在环里"取证，慢 runner 上
@@ -53,9 +75,9 @@ fn stage_sink(root: &Root) -> PathBuf {
 }
 
 /// 第一世：boot → rr3-pb running → kill -9 → 收尸行 → kill rrd；rrd1 于末尾 drop。
-fn first_life(profile: &Path) {
+fn first_life(profile: &Path, tag: &str) {
     let mut rrd1 =
-        RrdTest::rr3_start_profile_env("prof-sink", profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
+        RrdTest::rr3_start_profile_env(tag, profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
     let spawn_pb = rrd1.rr3_wait_log("spawn rr3-pb pid=");
     let pb_running = rr3_wait_until(
         || {
@@ -82,9 +104,9 @@ fn first_life(profile: &Path) {
 }
 
 /// 第二世：同 tag = 同 socket；等 rr3-pa spawn 行回显并建立 ctl 连接。
-fn second_life(profile: &Path) -> (RrdTest, RrdClient) {
+fn second_life(profile: &Path, tag: &str) -> (RrdTest, RrdClient) {
     let mut rrd2 =
-        RrdTest::rr3_start_profile_env("prof-sink", profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
+        RrdTest::rr3_start_profile_env(tag, profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
     rrd2.rr3_wait_log("spawn rr3-pa pid=");
     let ctl = rrd2.rr3_connect();
     (rrd2, ctl)
