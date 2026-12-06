@@ -12,44 +12,50 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
-use rr_ipc::{rr3_frame_read_cap, RR3_FRAMING_PLEN_CAP_DEFAULT};
+use rr_ipc::{rr3_frame_read_cap, Rr3FrameError, RR3_FRAMING_PLEN_CAP_DEFAULT};
 
 use super::*;
 
 /// 注册握手的唯一入口：读首帧 → 过门 → 入册，失败一律回错误帧并回原因。
 ///
 /// 重复名与超额 = `Busy`；保留名 = `Permission`（映射只在 `rr3_rpc_reg_status` 一处）。
+/// 首帧前对端已走（探针/早退）返回 [`Rr3End::Gone`]：由 `rr3_conn_serve` 静默收尾。
 pub(super) fn rr3_handshake(
     reader: &mut UnixStream,
     out: &Arc<Mutex<UnixStream>>,
     ctx: &Rr3ConnCtx,
     fan_tx: SyncSender<Rr3FanFrame>,
     write_dead: Arc<AtomicBool>,
-) -> Result<Rr3Peer, String> {
+) -> Result<Rr3Peer, Rr3End> {
     let (reported_task, req) = rr3_hs_first(reader, out)?;
     // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断
     if req.method.is_ctl() {
-        return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req));
+        return Err(Rr3End::Note(super::ctl::rr3_serve_ctl(
+            out,
+            ctx,
+            reported_task,
+            req,
+        )));
     }
-    let facts = rr3_hs_facts(&req, out, reported_task, ctx)?;
-    rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead)
+    let facts = rr3_hs_facts(&req, out, reported_task, ctx).map_err(Rr3End::Note)?;
+    rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead).map_err(Rr3End::Note)
 }
 
 /// 首帧读取 + 解析；畸形按对端自报 task 回错误帧并交回原因。
 fn rr3_hs_first(
     reader: &mut UnixStream,
     out: &Arc<Mutex<UnixStream>>,
-) -> Result<(u64, Rr3RpcRequest), String> {
+) -> Result<(u64, Rr3RpcRequest), Rr3End> {
     let (reported_task, body) = rr3_hs_read(reader, out)?;
     match rr3_rpc_parse(&body) {
         Ok(r) => Ok((reported_task, r)),
-        Err((_, msg)) => Err(rr3_refuse(
+        Err((_, msg)) => Err(Rr3End::Note(rr3_refuse(
             out,
             reported_task,
             rr3_best_effort_id(&body),
             Rr3StatusCode::Invalid,
             &format!("首帧 RPC 畸形: {msg}"),
-        )),
+        ))),
     }
 }
 
@@ -57,26 +63,27 @@ fn rr3_hs_first(
 fn rr3_hs_read(
     reader: &mut UnixStream,
     out: &Arc<Mutex<UnixStream>>,
-) -> Result<(u64, Vec<u8>), String> {
+) -> Result<(u64, Vec<u8>), Rr3End> {
     let frame = match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
         Ok(f) => f,
-        // 连首帧都没读到：无从应答，只把原因交回上层记一条
-        Err(e) => return Err(format!("首帧读取失败: {e:?}")),
+        // 首帧之前干净关闭（bind 独占探测/一次性客户端早退）：静默，不写日志。
+        Err(Rr3FrameError::Closed) => return Err(Rr3End::Gone),
+        Err(e) => return Err(Rr3End::Note(format!("首帧读取失败: {e:?}"))),
     };
     let reported_task = frame.header.src_task;
     let (ty, body) = match rr3_body_split(&frame.payload) {
         Ok(v) => v,
         Err(e) => {
-            return Err(rr3_refuse(
+            return Err(Rr3End::Note(rr3_refuse(
                 out,
                 reported_task,
                 0,
                 Rr3StatusCode::Invalid,
                 &format!("首帧 payload 前缀非法: {e:?}"),
-            ))
+            )))
         }
     };
-    rr3_hs_gates(&frame, &body, ty, reported_task, out)?;
+    rr3_hs_gates(&frame, &body, ty, reported_task, out).map_err(Rr3End::Note)?;
     Ok((reported_task, body))
 }
 

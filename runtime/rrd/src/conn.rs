@@ -382,19 +382,74 @@ fn rr3_conn_after(
     read::rr3_read_loop(out, ctx, me, reader, idle_ms)
 }
 
+/// 连接收尾结论（批730）：`Gone` = 对端在服务前/首帧前已走（探针连接、早退客户端，
+/// 正常形状）——静默，不写日志；`Note` = 其它收尾原因，daemon 落一行。
+/// 类型化而非字符串前缀匹配：静默面只能由"干净 EOF/对端已断开"触发。
+pub enum Rr3End {
+    Gone,
+    Note(String),
+}
+
+/// 连接建立窗口的套接字配置：写超时 + 注册前读超时。
+///
+/// macOS 对**已断开**的 UNIX socket 设 `SO_SNDTIMEO`/`SO_RCVTIMEO` 返回 EINVAL
+/// （Linux 允许，随后读首帧得 EOF）——bind 独占探测与一次性客户端早退都是正常形状，
+/// 不能写成连接故障；`rr3_arm_err` 先探对端再决定静默还是点名。
+fn rr3_conn_arm(
+    stream: &UnixStream,
+    out: &Arc<Mutex<UnixStream>>,
+    ctx: &Rr3ConnCtx,
+) -> Result<(), Rr3End> {
+    if let Err(e) = rr3_lock(out).set_write_timeout(Some(RR3_FAN_WRITE_TIMEOUT)) {
+        return Err(rr3_arm_err(stream, "set_write_timeout 失败", e));
+    }
+    let ms = ctx.pre_register_timeout_ms.max(1);
+    if let Err(e) = stream.set_read_timeout(Some(Duration::from_millis(ms))) {
+        return Err(rr3_arm_err(stream, "set_read_timeout 失败", e));
+    }
+    Ok(())
+}
+
+/// 设超时失败时的分类：对端已走 = `Gone`（静默），否则点名原错误。
+fn rr3_arm_err(stream: &UnixStream, what: &str, e: std::io::Error) -> Rr3End {
+    if rr3_peer_gone(stream) {
+        Rr3End::Gone
+    } else {
+        Rr3End::Note(format!("{what}: {e}"))
+    }
+}
+
+/// 对端是否在服务开始前已经走掉（探针连接/早退客户端）：非阻塞 peek 见 EOF 即真。
+///
+/// macOS 对**已断开**的 UNIX socket 设 `SO_SNDTIMEO` 返回 EINVAL（Linux 允许，随后
+/// 读首帧得 EOF）——bind 独占探测与一次性客户端早退都是正常形状，不能写成连接故障。
+/// 只在"设超时失败"这条错误路径调用。peek 到在途数据（返回值 1）**不算走**：客户端
+/// 可能发完请求立刻关闭，请求仍应被读完并应答/记账（应答写失败由写路径单独点名）。
+fn rr3_peer_gone(stream: &UnixStream) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let mut b = [0u8; 1];
+    // SAFETY: fd 来自存活的本函数参数（UnixStream 持有），缓冲区长度为 1 且栈上有效；
+    // MSG_PEEK 不消费字节、MSG_DONTWAIT 不改 fd 的阻塞态，调用不引入别名或生命周期问题。
+    let n = unsafe {
+        libc::recv(
+            stream.as_raw_fd(),
+            b.as_mut_ptr().cast(),
+            b.len(),
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    n == 0
+}
+
 /// 服务一条连接。返回 `Err` 只描述**这一条**连接的断开原因；守护进程与别的连接不受影响。
-pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String> {
+pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), Rr3End> {
     let out: Arc<Mutex<UnixStream>> = Arc::new(Mutex::new(
         stream
             .try_clone()
-            .map_err(|e| format!("try_clone 失败: {e}"))?,
+            .map_err(|e| Rr3End::Note(format!("try_clone 失败: {e}")))?,
     ));
-    // 写超时（0.0.8b 审计 B-5）：对端不收时 write 不得无限期占着 writer 线程与
-    // out 锁——5s 写不进 = 对端判死，writer 退出、通道 drop、fanout 走 Disconnected
-    // 回收。缺了它，一个卡死的订阅者能永久占一条 writer 线程。
-    rr3_lock(&out)
-        .set_write_timeout(Some(RR3_FAN_WRITE_TIMEOUT))
-        .map_err(|e| format!("set_write_timeout 失败: {e}"))?;
+    rr3_conn_arm(&stream, &out, &ctx)?;
+    // 写超时与注册前读超时在 `rr3_conn_arm`（含"对端已走"静默分类）。
     // 有界收件队列（RR3_FAN_CAP）：满侧策略见 registry.rs fanout doc——僵尸订阅者
     // 的积压被封顶在"上界 × 帧大小"，不再无界吃到 rrd 被 OOM 杀。
     let (fan_tx, fan_rx) = mpsc::sync_channel::<Rr3FanFrame>(RR3_FAN_CAP);
@@ -402,13 +457,6 @@ pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String>
     // 都不许在残帧流上继续。
     let write_dead = Arc::new(AtomicBool::new(false));
     let writer: JoinHandle<()> = rr3_conn_writer(&out, fan_rx, Arc::clone(&write_dead));
-
-    // 注册前设读超时：连上却不注册的客户端不能永久占着线程（spec §5.0）
-    stream
-        .set_read_timeout(Some(Duration::from_millis(
-            ctx.pre_register_timeout_ms.max(1),
-        )))
-        .map_err(|e| format!("set_read_timeout 失败: {e}"))?;
     let mut reader = stream;
     let me = handshake::rr3_handshake(&mut reader, &out, &ctx, fan_tx, write_dead)?;
     let outcome = rr3_conn_after(&out, &ctx, &mut reader, &me);
@@ -427,7 +475,7 @@ pub fn rr3_conn_serve(stream: UnixStream, ctx: Rr3ConnCtx) -> Result<(), String>
     // fanout 走 Disconnected 才置 tx=None。两条路都不再无界吃内存。
     let _ = writer.join();
     let _ = reader.shutdown(std::net::Shutdown::Both);
-    outcome.map(|_| ())
+    outcome.map(|_| ()).map_err(Rr3End::Note)
 }
 
 #[cfg(test)]

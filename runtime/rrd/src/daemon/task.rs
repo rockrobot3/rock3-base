@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rr_ipc::{Rr3TransportListener, Rr3UdsListener};
 use rr_registry::{rr3_plan_boot, Rr3BootPlan, Rr3DependsFacts, Rr3TopicSet};
 
-use crate::conn::{rr3_conn_serve, Rr3ConnCtx};
+use crate::conn::{rr3_conn_serve, Rr3ConnCtx, Rr3End};
 use crate::registry::RrdRegistry;
 use crate::supervisor::{rr3_boot_job_parse, Rr3SpawnJob, Rr3Supervisor};
 use crate::{rr3_lock, rr3_log};
@@ -371,9 +371,11 @@ fn rr3_spawn_conn(stream: UnixStream, conn: Rr3ConnCtx, slot: Rr3ConnSlot) {
 }
 
 /// 连接线程本体：服务一条连接，退出（含 panic）由槽守卫归还并发位。
+/// 对端在服务前/首帧前已走（探针、早退客户端）是正常形状：静默，不写日志。
 fn rr3_conn_thread(stream: UnixStream, conn: Rr3ConnCtx) {
-    if let Err(e) = rr3_conn_serve(stream, conn) {
-        rr3_log(&format!("连接收尾: {e}"));
+    match rr3_conn_serve(stream, conn) {
+        Ok(()) | Err(Rr3End::Gone) => {}
+        Err(Rr3End::Note(e)) => rr3_log(&format!("连接收尾: {e}")),
     }
 }
 

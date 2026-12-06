@@ -5,6 +5,21 @@
 
 use super::*;
 
+/// 对端已走判定（批730）：macOS 对已断开的 UNIX socket 设 `SO_SNDTIMEO` 返回 EINVAL，
+/// 连接建立窗口里的探针/早退客户端不能因此写成连接故障。三分支：活对端不判走、
+/// 干净关闭判走、有在途数据不判走（发完即关的请求仍要读完，不得静默丢弃）。
+#[test]
+fn peer_gone_probe() {
+    let (live, peer) = UnixStream::pair().expect("pair");
+    assert!(!rr3_peer_gone(&live), "活对端不得判走");
+    drop(peer);
+    assert!(rr3_peer_gone(&live), "对端干净关闭必须判走");
+    let (live2, peer2) = UnixStream::pair().expect("pair");
+    use std::io::Write;
+    (&peer2).write_all(b"x").expect("写入在途数据");
+    assert!(!rr3_peer_gone(&live2), "有在途数据不得判走");
+}
+
 /// 写超时分类（续轮二十五）：对端不收 + 短写超时 → `WouldBlock`，计数必须 +1
 /// （与"通道坏了"分开点名）。对端缓冲可能很大，故连续写若干帧直到失败，
 /// 不用单帧大小赌缓冲上限。

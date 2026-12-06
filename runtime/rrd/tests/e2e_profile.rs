@@ -347,6 +347,15 @@ fn bind_exclusive_log_owner() {
         1,
         "第二实例不得把自己的启动播报写进活实例日志:\n{log}"
     );
+    // 独占探测本身也是一条连接：客户端 connect 后立即退出，macOS 对已断开的
+    // UNIX socket 设写超时返回 EINVAL、Linux 读首帧得 EOF——两种都必须按
+    // "对端已走"静默收尾，不能把正常形状写成连接故障（批730）。
+    for noise in ["set_write_timeout 失败", "首帧读取失败"] {
+        assert!(
+            !log.contains(noise),
+            "探测连接是正常形状，活实例日志不得出现连接错误 {noise}:\n{log}"
+        );
+    }
 }
 
 /// `<socket>.log/rrd.log`：派生走 support 的单一真值（与 rrd 落盘同形）。
