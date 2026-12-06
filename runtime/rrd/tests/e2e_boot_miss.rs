@@ -73,10 +73,11 @@ fn boot_manifest(tag: &str, script: &Path, policy: &str) -> PathBuf {
 
 /// 本文件统一的注册宽限（毫秒）：核对时刻 ＝ daemon 起点 ＋ 本值 ＋
 /// `RR3_BOOT_MISS_EXTRA_MS`(2s)。夹具默认 300ms 只够空载注册；并行负载下
-/// sim_peer 的 exec→连总线→注册实测越过默认 2.3s 窗口，核对抢在注册之前会把
-/// "还在路上"误报成"未完成注册"（批533 实测）。5s 窗口是实测最坏值的 2 倍以上，
-/// 且仍短于 `boot_miss_named` 脚本的 6s 寿命（脚本须晚于核对点退出）。
-const BOOT_GRACE_MS: u64 = 3_000;
+/// sim_peer 的 exec→连总线→注册实测两度越界：批533 越过 2.3s，2026-12-06 全
+/// workspace 并行负载下越过 5s（ready/dead/left 三条同拍红）。10s 窗口是今天
+/// 最坏值的 2 倍；脚本寿命不再用 sleep 猜——`boot_miss_named` 用 stop 文件
+/// 收尾（零泄漏），故本值只影响"核对点"，不再是脚本寿命的约束。
+const BOOT_GRACE_MS: u64 = 8_000;
 
 /// 用例起点调用：放宽本线程起的 rrd 的注册宽限（见 `BOOT_GRACE_MS`）。
 fn boot_grace() {
@@ -86,7 +87,14 @@ fn boot_grace() {
 #[test]
 fn boot_miss_named() {
     boot_grace();
-    let script = boot_script("miss", "#!/bin/sh\nsleep 6\n");
+    // 进程必须活到核对点：寿命由 stop 文件控制（批720），不再用 `sleep 6` 猜——
+    // 宽限点一改，sleep 就得跟着改；猜错的两种后果（提前退场/泄漏）都难发现。
+    // 上限 20s 兜底：用例异常中断时不把脚本永久留下。
+    let script = boot_script(
+        "miss",
+        "#!/bin/sh\ni=0\nwhile [ ! -f \"$0.stop\" ] && [ \"$i\" -lt 100 ]; do\n\
+         \tsleep 0.2\n\ti=$((i + 1))\ndone\n",
+    );
     let manifest = boot_manifest("miss", &script, "never");
     let mut rrd = RrdTest::rr3_start_boot("miss", &[&manifest], "abort", E2E_TICK_MS);
     // spawn 先行：确认走到了"进程起来了但没注册"的分支，而不是根本没收 boot 队列。
@@ -100,6 +108,9 @@ fn boot_miss_named() {
         line.contains("未完成注册"),
         "点名行必须说明形态（连不上总线或握手失败）: {line}"
     );
+    let mut stop = script.clone().into_os_string();
+    stop.push(".stop");
+    let _ = std::fs::write(PathBuf::from(stop), "");
     let _ = std::fs::remove_file(&script);
     let _ = std::fs::remove_file(&manifest);
 }
