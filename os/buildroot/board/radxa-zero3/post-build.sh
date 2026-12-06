@@ -4,7 +4,7 @@
 # 运行环境由 Buildroot 提供：${TARGET_DIR}（目标根）、${BINARIES_DIR}（镜像产物目录）、
 # ${HOST_DIR}（宿主工具）。档位：脚本就绪；实测=板上（串口出 shell + rrd 自启）。
 #
-# 五件事（对应 base/os/README.md 的交付物清单）：
+# 六件事（对应 base/os/README.md 的交付物清单）：
 #   1. rrd 开机自启（BusyBox init 的 /etc/init.d/S99rrd）+ 守护壳 rrd-supervise
 #      （崩溃后 Restart=always/RestartSec=2 与发行版同源，批469）；
 #   2. /var/run tmpfs（rrd 默认 UDS 路径 /var/run/rock3-ipc.sock 落在易失区，
@@ -111,6 +111,18 @@ cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 # 等所有内核驱动与基础服务就位后再起 rrd。
 # 批469：起的是 rrd-supervise（Restart=always/RestartSec=2 与发行版同源）——
 # rrd 崩溃/panic 后自动回来；壳不判活，退出码即判据（rrd 自身 watchdog 语义不变）。
+# PID 身份核对（批724）：/var/run 是 tmpfs，pid 文件只可能来自同一次开机；壳被
+# OOM/kill -9 带走后 pid 号可被无关进程复用，只按 kill -0 认人会在 stop 时误杀、
+# 或让 start 误判"已有守护壳/孤儿"而拒绝启动。按 /proc/<pid>/cmdline 认人：壳的
+# 命令行含 rrd-supervise，子进程含 /usr/bin/rrd 且不含 rrd-supervise；cmdline
+# 读不到时按"是"处理（fail-closed：宁可拒绝启动，也不起第二个壳/杀错人）。
+rr3_pid_is() { # <pid> <固定子串>
+	[ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+	[ -r "/proc/$1/cmdline" ] || return 0
+	tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q -- "$2"
+}
+rr3_is_shell() { rr3_pid_is "$1" rrd-supervise; }
+rr3_is_rrd() { rr3_pid_is "$1" "/usr/bin/rrd" && ! rr3_pid_is "$1" rrd-supervise; }
 case "$1" in
 	start)
 		[ -x /usr/bin/rrd ] || exit 0
@@ -122,7 +134,7 @@ case "$1" in
 		# （bind 失败后每 2s 刷一行日志）。已有存活壳即拒绝，运维按 restart 走。
 		if [ -f /var/run/rrd.pid ]; then
 			oldpid=$(cat /var/run/rrd.pid 2>/dev/null)
-			if [ -n "${oldpid}" ] && kill -0 "${oldpid}" 2>/dev/null; then
+			if rr3_is_shell "${oldpid}"; then
 				echo "S99rrd: 已有守护壳在跑（pid=${oldpid}），拒绝重复启动"
 				exit 0
 			fi
@@ -131,7 +143,7 @@ case "$1" in
 		# 直接再起会 bind 失败并每 2s 刷日志。此时拒绝启动并给出清理动作（stop 会
 		# 按子 pid 兜底收尾），不静默带病起。
 		cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
-		if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+		if rr3_is_rrd "${cpid}"; then
 			echo "S99rrd: 发现孤儿 rrd（pid=${cpid}，守护壳已不在却仍占 /var/run/rock3-ipc.sock）——先执行 $0 stop 清理，再 start"
 			exit 1
 		fi
@@ -168,7 +180,7 @@ case "$1" in
 		(
 			sleep 2
 			cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
-			if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+			if rr3_is_rrd "${cpid}"; then
 				echo "S99rrd: rrd 运行中（pid=${cpid}）"
 			else
 				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；rrd 控制台见 /var/log/rrd-console.log；手工复现："
@@ -181,11 +193,11 @@ case "$1" in
 		# （OOM / kill -9）→ 按子 pid 兜底，否则孤儿 rrd 继续占 socket、下次
 		# start 会被拒（批476）。两条路都点名，现场能分辨是"正常停"还是"兜底停"。
 		spid=$(cat /var/run/rrd.pid 2>/dev/null)
-		if [ -n "${spid}" ] && kill -0 "${spid}" 2>/dev/null; then
+		if rr3_is_shell "${spid}"; then
 			start-stop-daemon -K -p /var/run/rrd.pid
 		else
 			cpid=$(cat /var/run/rrd-child.pid 2>/dev/null)
-			if [ -n "${cpid}" ] && kill -0 "${cpid}" 2>/dev/null; then
+			if rr3_is_rrd "${cpid}"; then
 				kill -TERM "${cpid}" 2>/dev/null
 				echo "S99rrd: 守护壳已不在，已向孤儿 rrd（pid=${cpid}）发 TERM"
 			else
@@ -199,7 +211,7 @@ case "$1" in
 		"$0" stop
 		i=0
 		while [ "$i" -lt 10 ] && [ -f /var/run/rrd.pid ]; do
-			kill -0 "$(cat /var/run/rrd.pid 2>/dev/null)" 2>/dev/null || break
+			rr3_is_shell "$(cat /var/run/rrd.pid 2>/dev/null)" || break
 			sleep 1
 			i=$((i + 1))
 		done
