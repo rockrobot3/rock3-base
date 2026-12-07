@@ -131,6 +131,10 @@ pub const RR3_COUNTERS_REFUSED_KEY: &str = "conn_refused";
 const COUNTERS_FILE: &str = "counters.json";
 /// 原子写序的临时文件名（同目录，rename 原子覆盖）
 const COUNTERS_TMP: &str = "counters.json.tmp";
+/// 计数档体量上界（256 KiB，批813）：键集是代码内有限的计数器名（数十键），
+/// 合法文件 KB 级；超过即坏档或误指（日志/镜像被指成计数档）——boot 读取不得
+/// 由文件体量决定内存峰值，超界按坏档起空账（计数丢失不挡产品路，现行容错口径）。
+const RR3_CTR_FILE_MAX: u64 = 256 * 1024;
 
 // ── R26 心跳合并写（0.0.5 增补轮四 批W3）────────────────────────────────────
 

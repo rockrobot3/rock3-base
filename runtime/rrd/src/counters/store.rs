@@ -10,6 +10,8 @@
 //! `counters/tests.rs` 经 `use super::*` 直接引用，挪进来就得为测试把私有常量抬成
 //! `pub(crate)`——结构性拆分不改可见性。
 
+use std::io::Read;
+
 use super::*;
 
 /// 进程级落盘互斥：心跳闸门（conn）与 SIGTERM flush 线程可并发写同一固定 tmp
@@ -68,13 +70,24 @@ pub fn rr3_counters_load(path: &Path) -> (BTreeMap<String, u64>, Option<String>)
     rr3_counters_parse(&text)
 }
 
-/// 读计数档：不存在 = 首启（无原因），其余读错带回显原因。
+/// 读计数档：不存在 = 首启（无原因），其余读错/超上界带回显原因。
+/// 批813：`take(max+1)` 带帽读尽——文件体量不得决定 boot 内存峰值。
 fn rr3_counters_text(path: &Path) -> Result<String, Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(t) => Ok(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(None),
-        Err(e) => Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}"))),
+    let f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(None),
+        Err(e) => return Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}"))),
+    };
+    let mut bytes = Vec::new();
+    if let Err(e) = f.take(RR3_CTR_FILE_MAX + 1).read_to_end(&mut bytes) {
+        return Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}")));
     }
+    if bytes.len() as u64 > RR3_CTR_FILE_MAX {
+        return Err(Some(format!(
+            "{COUNTERS_FILE} 过大（> 上限 {RR3_CTR_FILE_MAX} 字节），按坏档起空账"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|e| Some(format!("读 {COUNTERS_FILE} 失败（非 UTF-8）: {e}")))
 }
 
 /// 解析计数档：非对象/坏 JSON 按空表起账并回显原因；对象里有非 u64 值时

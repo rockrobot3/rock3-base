@@ -107,9 +107,16 @@ impl Rr3LinuxProbe {
     /// 文件内容非空（ALSA 卡表有内容 = 至少注册了一张卡）。**按内容不按 stat
     /// 尺寸**：procfs 文件 stat 尺寸恒 0（真板实测 `/proc/asound/cards` size=0
     /// 而 cat 有三卡），按 metadata.len() 判会让真板音频格恒判"探测不到"。
+    /// 批813：只读 1 字节判非空——整文件读对判据没有增益，路径异常时还会把
+    /// 文件体量带进 boot 内存峰值。
     fn rr3_file_nonempty(path: &Path) -> bool {
+        use std::io::Read;
         // 读不到文件 = 探测不到 = 缺（fail-closed，与目录读失败同判）
-        std::fs::read(path).map(|b| !b.is_empty()).unwrap_or(false)
+        let Ok(mut f) = std::fs::File::open(path) else {
+            return false;
+        };
+        let mut one = [0u8; 1];
+        matches!(f.read(&mut one), Ok(n) if n > 0)
     }
 
     /// 装机档 `addr` → sysfs 器件节点词形（内核约定：`<bus>-<7位地址4位小写16进制>`，

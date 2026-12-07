@@ -176,6 +176,12 @@ fn load_miss_files() {
     assert!(note.contains("2 个键不是非负整数"), "{note}");
     assert_eq!(t.len(), 1);
     assert_eq!(t["ok"], 3);
+    // 批813：超上界的计数档按坏档起空账（boot 内存不由文件体量决定）
+    let big = dir.join("big.json");
+    std::fs::write(&big, vec![b'a'; (RR3_CTR_FILE_MAX + 1) as usize]).unwrap();
+    let (t, note) = rr3_counters_load(&big);
+    assert!(t.is_empty(), "超上界按空表起账");
+    assert!(note.expect("超界必须点原因").contains("过大"), "原因带判据");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
