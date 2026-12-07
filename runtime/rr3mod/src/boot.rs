@@ -3,8 +3,9 @@
 //!
 //! 收敛序列（ADR-0017 裁定 1 序列的前四段）：读 RR3_MANIFEST →
 //! [`Rr3BusClient::rr3_connect`]（连接/注册/起心跳，rr-bus 既有，含喂狗失败退出
-//! 语义）→ [`load_config_text`] → parse_config。返回 `(BusHandle, C)`——config
-//! 形状交还装配段（各模块 schema 不同），总线句柄是唯一公共产物。打印
+//! 语义）→ [`load_config_text`] → parse_config。返回 `(BusHandle, C, config 路径)`
+//! ——config 形状交还装配段（各模块 schema 不同），总线句柄是唯一公共产物，
+//! config 路径供装配段"config 就绪"横幅点名实际读的文件（批802）。打印
 //! "总线就绪: name=… task=…"一行（现行文案逐字保留）。
 //!
 //! HAL 选择 + 探活不进 bootstrap（归各模块 boot.rs，方案 §2.4 原文）；
@@ -15,8 +16,9 @@ use rr_bus_api::Rr3BusClient;
 use crate::{BusHandle, Rr3ModConfig, RR3_MANIFEST_ENV};
 
 /// 收敛序列（方案 §2.4）：装配段构造 [`Rr3ModConfig`] 调入；HAL 探活与
-/// SURFACE 自述留在模块装配段（见模块头注）。
-pub fn bootstrap<C>(cfg: Rr3ModConfig<C>) -> Result<(BusHandle, C), String> {
+/// SURFACE 自述留在模块装配段（见模块头注）。第三元 = 实际读取的 config 路径
+/// （env 覆盖或 manifest 同目录），路径解析仍只在 [`rr3_config_path`] 一处。
+pub fn bootstrap<C>(cfg: Rr3ModConfig<C>) -> Result<(BusHandle, C, String), String> {
     let (manifest_path, manifest_text) = rr3_manifest_load()?;
     // 接入失败点名 manifest（批798）：身份/entry/注册拒因只含规则文案，
     // 而"哪份 manifest"只有这里知道——spawn 注入路径错或换档时先看这一行。
@@ -27,8 +29,8 @@ pub fn bootstrap<C>(cfg: Rr3ModConfig<C>) -> Result<(BusHandle, C), String> {
         client.rr3_name(),
         client.rr3_task()
     );
-    let parsed = rr3_cfg_parse(&cfg, &manifest_path)?;
-    Ok((BusHandle { client }, parsed))
+    let (parsed, cfg_path) = rr3_cfg_parse(&cfg, &manifest_path)?;
+    Ok((BusHandle { client }, parsed, cfg_path))
 }
 
 /// 读 `RR3_MANIFEST` 指向的 manifest：缺键/读失败按现行文案点名。
@@ -41,15 +43,17 @@ fn rr3_manifest_load() -> Result<(String, String), String> {
     Ok((manifest_path, manifest_text))
 }
 
-/// 配置装载与解析：路径投影 → 读文本 → 调用方解析器。
+/// 配置装载与解析：路径投影 → 读文本 → 调用方解析器；路径随解析结果交回
+/// （批802：装配段横幅点名实际读的文件）。
 ///
 /// 解析拒绝也点名实际读的文件（批797）：值域拒因只含段/键名，而"哪个文件"
 /// 只有这里知道——`RR3_*_CONFIG` 覆盖时，运维看退出行即可定位，不必再猜
 /// manifest 同目录还是 env 指向的那份。
-fn rr3_cfg_parse<C>(cfg: &Rr3ModConfig<C>, manifest_path: &str) -> Result<C, String> {
+fn rr3_cfg_parse<C>(cfg: &Rr3ModConfig<C>, manifest_path: &str) -> Result<(C, String), String> {
     let path = rr3_config_path(cfg.config_env, manifest_path);
     let text = load_config_text(cfg.config_env, manifest_path)?;
-    (cfg.parse_config)(&text).map_err(|e| format!("config {path} 拒绝: {e}"))
+    let parsed = (cfg.parse_config)(&text).map_err(|e| format!("config {path} 拒绝: {e}"))?;
+    Ok((parsed, path))
 }
 
 /// config 路径解析单点（方案 §2.4）：`config_env` 设了读 env 路径；未设读
