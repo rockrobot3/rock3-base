@@ -51,6 +51,15 @@ fn rr3_notify_warn(what: &str) {
     }
 }
 
+/// 一次成功把"已告警"清回（批754）：瞬时故障（systemd 忙 / 接收队列满）恢复后，
+/// 只留一条永久"失败"行会让运维以为看门狗一直没刷新；恢复点名一次，下一次失败
+/// 才会重新告警——与日志落盘冷却闸的"转入/恢复各一行"同一纪律。
+fn rr3_notify_ok() {
+    if WARNED.swap(false, Ordering::Relaxed) {
+        crate::rr3_log("systemd notify 恢复——rrd 自身看门狗刷新恢复");
+    }
+}
+
 fn rr3_notify_send(msg: &str) {
     let Some(addr) = rr3_notify_addr() else {
         return;
@@ -93,6 +102,8 @@ fn rr3_notify_send(msg: &str) {
     let _ = unsafe { libc::close(fd) };
     if rc < 0 {
         rr3_notify_warn(&format!("sendto: {}", std::io::Error::last_os_error()));
+    } else {
+        rr3_notify_ok();
     }
 }
 
@@ -116,5 +127,15 @@ mod tests {
             Some(b"/run/systemd/notify\0".to_vec())
         );
         assert_eq!(rr3_notify_addr_from(OsStr::new("")), None);
+    }
+
+    /// 恢复（批754）：成功后清告警位，下一次失败重新点名；健康时成功不重复点名。
+    #[test]
+    fn notify_warn_recovers() {
+        WARNED.store(true, Ordering::Relaxed);
+        rr3_notify_ok();
+        assert!(!WARNED.load(Ordering::Relaxed), "成功后必须清告警位");
+        rr3_notify_ok();
+        assert!(!WARNED.load(Ordering::Relaxed), "健康时成功不重复点名");
     }
 }
