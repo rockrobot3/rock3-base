@@ -24,7 +24,7 @@ use support::*;
 /// rr3-power 化身连接的 manifest：publishes 申报 low|ok 两主题（归属检查不看申报面，
 /// 申报是登记纪律——与真 module.toml 同源的字段面）
 fn power_manifest() -> String {
-    rr3_manifest("rr3-power", 3_600_000, 3_600_001, "never").replace(
+    rr3_manifest("rr3-power", 3_599_999, 3_600_000, "never").replace(
         "publishes = []",
         "publishes = [\"rr3-power/battery/low\", \"rr3-power/battery/ok\"]",
     )
@@ -60,7 +60,7 @@ fn actors_connect(rrd: &mut RrdTest) -> (RrdClient, RrdClient, u64) {
     rr3_send(
         &mut obs,
         &rr3_register_frame(
-            &rr3_manifest("rr3-obs", 3_600_000, 3_600_001, "never"),
+            &rr3_manifest("rr3-obs", 3_599_999, 3_600_000, "never"),
             "rr3-obs",
         ),
     );

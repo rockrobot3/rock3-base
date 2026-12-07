@@ -131,6 +131,36 @@ fn wrong_empty_errors() {
     .any(|e| e.contains("health.watchdog_timeout_ms 应为正整数")));
 }
 
+/// 判活/判死窗口上界（批788）：两键超 1h 均点名拒（watchdog 永不判死 =
+/// 监视面静默停更）；上界本身合法。
+#[test]
+fn health_cap() {
+    let over_hb = GOOD.replace("heartbeat_ms = 200", "heartbeat_ms = 3600001");
+    let errs = rr3_manifest_parse(&over_hb).expect_err("心跳超上界必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("heartbeat_ms") && e.contains("3600000")),
+        "{errs:?}"
+    );
+    let over_wd = GOOD.replace(
+        "watchdog_timeout_ms = 1000",
+        "watchdog_timeout_ms = 3600001",
+    );
+    let errs = rr3_manifest_parse(&over_wd).expect_err("看门狗超上界必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("watchdog_timeout_ms") && e.contains("3600000")),
+        "{errs:?}"
+    );
+    let ok = GOOD
+        .replace("heartbeat_ms = 200", "heartbeat_ms = 60000")
+        .replace(
+            "watchdog_timeout_ms = 1000",
+            "watchdog_timeout_ms = 3600000",
+        );
+    assert_eq!(rr3_manifest_parse(&ok).unwrap().watchdog_ms, 3_600_000);
+}
+
 /// 坏 TOML 只报一条解析错，不继续瞎猜
 #[test]
 fn unparsable_error() {

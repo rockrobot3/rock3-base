@@ -231,7 +231,7 @@ pub fn rr3_read_rpc(c: &mut RrdClient) -> Value {
 pub fn rr3_register_passive(c: &mut RrdClient, name: &str) -> Value {
     rr3_send(
         c,
-        &rr3_register_frame(&rr3_manifest(name, 3_600_000, 3_600_001, "never"), name),
+        &rr3_register_frame(&rr3_manifest(name, 3_599_999, 3_600_000, "never"), name),
     );
     rr3_read_rpc(c)
 }

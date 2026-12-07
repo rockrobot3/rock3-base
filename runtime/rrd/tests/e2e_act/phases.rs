@@ -210,7 +210,7 @@ pub(super) fn brain_connect(rrd: &mut RrdTest) -> (RrdClient, u64) {
     rr3_send(
         &mut brain,
         &rr3_register_frame(
-            &rr3_manifest("rr3-brain", 3_600_000, 3_600_001, "never"),
+            &rr3_manifest("rr3-brain", 3_599_999, 3_600_000, "never"),
             "rr3-brain",
         ),
     );

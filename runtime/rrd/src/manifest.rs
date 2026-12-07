@@ -2,10 +2,16 @@
 //! 从 manifest 文本里取 rrd 运行期要用的"事实"（health / policy / entry / priority /
 //! depends / provides）。
 //!
-//! 字段合法性由 `rr-registry::rr3_manifest_chk` 负责（Task 2）。
-//! 本模块**不校验规则**，只做"取不到就点名"的读取，供状态机与 spawn 使用。
+//! 法定形状由 `rr-registry::rr3_manifest_chk` 负责（Task 2）；本模块只做
+//! "取不到就点名"的读取，外加运行期必需的两条自保判据（跨字段次序与判活
+//! 窗口上界——后者缺失会让 watchdog 永不判死，属监视面静默失效）。
 
 use toml::Value;
+
+/// 判活/判死窗口上界（ms，批788）：watchdog 是本仓唯一的模块假死发现机制，
+/// 超过一小时的窗口在生产等于停更（模块挂死而 rrd 永远不判）；与 CLI
+/// `--watchdog-tick-ms` 的上界同值同口径（rrd 自己的节拍也不能超过 1h）。
+const RR3_MAX_HEALTH_MS: u64 = 3_600_000;
 
 /// rrd 运行期需要的 manifest 事实
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,9 +238,20 @@ fn rr3_name_shape(name: &str, errs: &mut Vec<String>) {
 
 /// 心跳/看门狗次序点名：只在两个数都取到时才比对，否则会把"缺字段"伪装成"跨字段矛盾"。
 fn rr3_hb_order(heartbeat_ms: u64, watchdog_ms: u64, errs: &mut Vec<String>) {
+    rr3_hb_cap("heartbeat_ms", heartbeat_ms, errs);
+    rr3_hb_cap("watchdog_timeout_ms", watchdog_ms, errs);
     if heartbeat_ms > 0 && watchdog_ms > 0 && heartbeat_ms >= watchdog_ms {
         errs.push(format!(
             "health.heartbeat_ms({heartbeat_ms}) 必须小于 watchdog_timeout_ms({watchdog_ms})"
+        ));
+    }
+}
+
+/// 判活窗口上界点名（0 已由 req_int 的正整数口径拒掉，这里只管超大值）。
+fn rr3_hb_cap(key: &str, v: u64, errs: &mut Vec<String>) {
+    if v > RR3_MAX_HEALTH_MS {
+        errs.push(format!(
+            "health.{key}({v}) 超上界 {RR3_MAX_HEALTH_MS}ms（超过 1h 的判活/判死窗口等于监视面停更）"
         ));
     }
 }
