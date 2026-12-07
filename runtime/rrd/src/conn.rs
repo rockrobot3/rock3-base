@@ -45,6 +45,7 @@ use crate::rpc::{
 use crate::supervisor::Rr3Supervisor;
 use crate::{rr3_lock, rr3_log, rr3_log_query};
 
+mod arm;
 mod beat;
 mod ctl;
 mod handshake;
@@ -53,6 +54,7 @@ mod publish;
 mod read;
 mod reply;
 mod route;
+use arm::{rr3_conn_arm, rr3_peer_gone};
 use peer::Rr3Peer;
 use reply::{
     rr3_best_effort_id, rr3_err_send, rr3_out_frame, rr3_refuse, rr3_rej_due, rr3_reply_err,
@@ -369,57 +371,6 @@ fn rr3_conn_after(
 pub enum Rr3End {
     Quiet,
     Note(String),
-}
-
-/// 连接建立窗口的套接字配置：写超时 + 注册前读超时。
-///
-/// macOS 对**已断开**的 UNIX socket 设 `SO_SNDTIMEO`/`SO_RCVTIMEO` 返回 EINVAL
-/// （Linux 允许，随后读首帧得 EOF）——bind 独占探测与一次性客户端早退都是正常形状，
-/// 不能写成连接故障；`rr3_arm_err` 先探对端再决定静默还是点名。
-fn rr3_conn_arm(
-    stream: &UnixStream,
-    out: &Arc<Mutex<UnixStream>>,
-    ctx: &Rr3ConnCtx,
-) -> Result<(), Rr3End> {
-    if let Err(e) = rr3_lock(out).set_write_timeout(Some(RR3_FAN_WRITE_TIMEOUT)) {
-        return Err(rr3_arm_err(stream, "set_write_timeout 失败", e));
-    }
-    let ms = ctx.pre_register_timeout_ms.max(1);
-    if let Err(e) = stream.set_read_timeout(Some(Duration::from_millis(ms))) {
-        return Err(rr3_arm_err(stream, "set_read_timeout 失败", e));
-    }
-    Ok(())
-}
-
-/// 设超时失败时的分类：对端已走 = `Quiet`（静默），否则点名原错误。
-fn rr3_arm_err(stream: &UnixStream, what: &str, e: std::io::Error) -> Rr3End {
-    if rr3_peer_gone(stream) {
-        Rr3End::Quiet
-    } else {
-        Rr3End::Note(format!("{what}: {e}"))
-    }
-}
-
-/// 对端是否在服务开始前已经走掉（探针连接/早退客户端）：非阻塞 peek 见 EOF 即真。
-///
-/// macOS 对**已断开**的 UNIX socket 设 `SO_SNDTIMEO` 返回 EINVAL（Linux 允许，随后
-/// 读首帧得 EOF）——bind 独占探测与一次性客户端早退都是正常形状，不能写成连接故障。
-/// 只在"设超时失败"这条错误路径调用。peek 到在途数据（返回值 1）**不算走**：客户端
-/// 可能发完请求立刻关闭，请求仍应被读完并应答/记账（应答写失败由写路径单独点名）。
-fn rr3_peer_gone(stream: &UnixStream) -> bool {
-    use std::os::unix::io::AsRawFd;
-    let mut b = [0u8; 1];
-    // SAFETY: fd 来自存活的本函数参数（UnixStream 持有），缓冲区长度为 1 且栈上有效；
-    // MSG_PEEK 不消费字节、MSG_DONTWAIT 不改 fd 的阻塞态，调用不引入别名或生命周期问题。
-    let n = unsafe {
-        libc::recv(
-            stream.as_raw_fd(),
-            b.as_mut_ptr().cast(),
-            b.len(),
-            libc::MSG_PEEK | libc::MSG_DONTWAIT,
-        )
-    };
-    n == 0
 }
 
 /// 服务一条连接。返回 `Err` 只描述**这一条**连接的断开原因；守护进程与别的连接不受影响。
