@@ -77,10 +77,12 @@ fn rr3_counters_text(path: &Path) -> Result<String, Option<String>> {
     }
 }
 
-/// 解析计数档：非对象/坏 JSON 按空表起账并回显原因。
+/// 解析计数档：非对象/坏 JSON 按空表起账并回显原因；对象里有非 u64 值时
+/// **逐键跳过但不静默**（批772）：账少了一个键必须留一行，否则排障只能猜
+/// "是不是被清零了"。
 fn rr3_counters_parse(text: &str) -> (BTreeMap<String, u64>, Option<String>) {
     match serde_json::from_str::<Value>(text) {
-        Ok(Value::Object(map)) => (rr3_ctr_rows(map), None),
+        Ok(Value::Object(map)) => rr3_ctr_rows(map),
         other => (
             BTreeMap::new(),
             Some(format!(
@@ -94,14 +96,21 @@ fn rr3_counters_parse(text: &str) -> (BTreeMap<String, u64>, Option<String>) {
     }
 }
 
-fn rr3_ctr_rows(map: serde_json::Map<String, Value>) -> BTreeMap<String, u64> {
+fn rr3_ctr_rows(map: serde_json::Map<String, Value>) -> (BTreeMap<String, u64>, Option<String>) {
     let mut out = BTreeMap::new();
+    let mut skipped = 0u64;
     for (k, v) in map {
-        if let Some(n) = v.as_u64() {
-            out.insert(k, n);
+        match v.as_u64() {
+            Some(n) => {
+                out.insert(k, n);
+            }
+            None => skipped += 1,
         }
     }
-    out
+    let note = (skipped > 0).then(|| {
+        format!("{COUNTERS_FILE} 有 {skipped} 个键不是非负整数，已跳过（其余键照常起账）")
+    });
+    (out, note)
 }
 
 /// 原子写序共享件（批N4 件四 I-20 下沉）：实现原样迁 `rr-ipc/src/persist.rs`

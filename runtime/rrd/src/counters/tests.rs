@@ -157,10 +157,11 @@ fn load_miss_files() {
     std::fs::write(&bad, b"[1,2]").unwrap();
     let (_, note) = rr3_counters_load(&bad);
     assert!(note.is_some());
-    // 非整数值跳过，不毒化整表
+    // 非整数值逐键跳过、不毒化整表；但跳过必须点名条数（批772）
     std::fs::write(&bad, br#"{"ok": 3, "bad": "x", "neg": -1}"#).unwrap();
     let (t, note) = rr3_counters_load(&bad);
-    assert!(note.is_none());
+    let note = note.expect("跳过键必须留痕");
+    assert!(note.contains("2 个键不是非负整数"), "{note}");
     assert_eq!(t.len(), 1);
     assert_eq!(t["ok"], 3);
     let _ = std::fs::remove_dir_all(&dir);
