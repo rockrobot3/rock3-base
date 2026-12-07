@@ -124,6 +124,13 @@ struct Rr3LogSink {
     written: u64,
     gate: Rr3SinkGate,
     lat: Rr3SinkLat,
+    /// 轮转失败态（批771）：rename 失败后置位，失败/恢复各点一次名。置位期间
+    /// 文件会越过 [`RR3_LOG_MAX_BYTES`] 上限并逐行重试轮转——这一行是运维唯一
+    /// 的显形面（旧实现把 rename 错误整个吞掉，容量上限在故障期静默失效）。
+    rot_fail: bool,
+    /// 待点名的备注（锁内只置字段，锁外由 [`rr3_log_sink_append`] 落日志：
+    /// 锁内再调 `rr3_log` 会重入本锁）。
+    note: Option<String>,
 }
 
 impl Rr3LogSink {
@@ -141,6 +148,8 @@ impl Rr3LogSink {
             written,
             gate: Rr3SinkGate::default(),
             lat: Rr3SinkLat::default(),
+            rot_fail: false,
+            note: None,
         })
     }
 
@@ -171,8 +180,10 @@ impl Rr3LogSink {
     /// 才重试，容量上限在"rename 持续失败"的故障期失效（SD 卡耗尽炸弹）。
     /// 重开失败才向上抛（调用方置降级位）。
     fn rr3_rotate(&mut self) -> std::io::Result<()> {
+        let mut renamed = true;
         if let Some(name) = self.path.file_name().and_then(|s| s.to_str()) {
-            let _ = std::fs::rename(&self.path, self.path.with_file_name(format!("{name}.1")));
+            renamed =
+                std::fs::rename(&self.path, self.path.with_file_name(format!("{name}.1"))).is_ok();
         }
         self.file = std::fs::OpenOptions::new()
             .create(true)
@@ -180,7 +191,23 @@ impl Rr3LogSink {
             .open(&self.path)?;
         // 成功时新文件为 0；失败时是原文件实际大小，下一次 append 立即再试轮转。
         self.written = self.file.metadata().map(|m| m.len()).unwrap_or(0);
+        self.rr3_rot_note(renamed);
         Ok(())
+    }
+
+    /// 轮转结果留痕（批771）：rename 失败 ⇒ 文件越过 2MiB 上限后逐行重试，
+    /// 失败与恢复各点一次名（转入/恢复一行，冷却期内不刷屏；锁内只置字段）。
+    fn rr3_rot_note(&mut self, renamed: bool) {
+        if !renamed && !self.rot_fail {
+            self.rot_fail = true;
+            self.note = Some(format!(
+                "日志轮转失败（{}）：旧代无法让位，文件越过 2MiB 上限后继续逐行重试（恢复时再点一行）",
+                self.path.display()
+            ));
+        } else if renamed && self.rot_fail {
+            self.rot_fail = false;
+            self.note = Some(format!("日志轮转恢复（{}）", self.path.display()));
+        }
     }
 }
 
@@ -280,15 +307,19 @@ pub(super) fn rr3_log_sink_append(line: &str) {
             }
         }
     }
+    let extra = sink.note.take();
     drop(sink);
-    if let Some(n) = note {
+    // 两路备注（轮转失败/恢复、落盘降级/恢复）锁外各落一行；循环写法比两个
+    // if-let 省一个判定点，也保证两行都出去（批771）。
+    for n in [extra, note].into_iter().flatten() {
         crate::rr3_log(&n);
     }
 }
 
 /// 单代轮转（per-unit 文件面，supervisor 每次打开/关闭时调用）：文件超上界即
-/// rename 到 `<名>.1`（旧 `.1` 被覆盖），下一段写新文件。失败只留痕不阻断——
-/// 观测通道绝不允许因磁盘抖动打断业务主路；容量判据是尽力而为的防线，不是事务。
+/// rename 到 `<名>.1`（旧 `.1` 被覆盖），下一段写新文件。**失败点名不阻断**（批771）：
+/// 观测通道绝不允许因磁盘抖动打断业务主路，但"rename 失败"必须显形——否则文件
+/// 越过上限继续长，容量判据静默失效。本函数不持任何锁，可直接落日志。
 pub(crate) fn rr3_log_rotate(path: &std::path::Path) {
     let Ok(md) = std::fs::metadata(path) else {
         return;
@@ -299,7 +330,12 @@ pub(crate) fn rr3_log_rotate(path: &std::path::Path) {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return;
     };
-    let _ = std::fs::rename(path, path.with_file_name(format!("{name}.1")));
+    if let Err(e) = std::fs::rename(path, path.with_file_name(format!("{name}.1"))) {
+        crate::rr3_log(&format!(
+            "日志轮转失败（{}）: {e} —— 文件将越过 2MiB 上限继续增长，下次打开/关闭时再试",
+            path.display()
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -363,7 +399,8 @@ mod tests {
     }
 
     /// 单代轮转（B-8，per-unit 面）：超上界 rename 到 `.1`（旧 `.1` 覆盖），未超界
-    /// 不动；文件不存在 = 静默返回。
+    /// 不动；文件不存在 = 静默返回。批771：rename 失败必须进日志环（容量上限失效
+    /// 不许静默）。
     #[test]
     fn log_rotate_cap() {
         let dir = tmpdir("rot");
@@ -378,7 +415,20 @@ mod tests {
             std::fs::read(dir.join("u.log.1")).unwrap().len(),
             RR3_LOG_MAX_BYTES as usize + 1
         );
+        // 失败留痕（批771）：`.1` 被目录占住 → rename 失败必须进日志环
+        std::fs::remove_file(dir.join("u.log.1")).unwrap();
+        std::fs::create_dir(dir.join("u.log.1")).unwrap();
+        std::fs::write(&f, vec![b'x'; (RR3_LOG_MAX_BYTES + 1) as usize]).unwrap();
         rr3_log_rotate(&f);
+        assert!(f.exists(), "rename 失败时原文件不得被移走");
+        let needle = f.display().to_string();
+        assert!(
+            crate::rr3_log_query(&needle, 1)
+                .iter()
+                .any(|l| l.contains("日志轮转失败")),
+            "rename 失败必须显形"
+        );
+        std::fs::remove_dir(dir.join("u.log.1")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -413,6 +463,7 @@ mod tests {
 
     /// 轮转失败预算不许清零（批733）：用同名目录占住 `.1` 制造 rename 失败，
     /// 重开后预算必须按原文件实际大小重记，下一次 append 立即再试轮转。
+    /// 批771：失败/恢复各点一次名——容量上限失效必须显形。
     #[test]
     fn sink_rotate_fail_keeps_budget() {
         let dir = tmpdir("rotfail");
@@ -426,6 +477,15 @@ mod tests {
             "rename 失败后预算必须按实际大小重记（清零会让上限在故障期失效）"
         );
         assert!(dir.join("rrd.log.1").is_dir(), "占位目录未被 rename 顶掉");
+        let fail = sink.note.as_deref().unwrap_or("");
+        assert!(fail.contains("轮转失败"), "失败必须留痕: {fail}");
+        // 让位障碍移除后下一次轮转成功：恢复点名一次，此后不再重复
+        std::fs::remove_dir(dir.join("rrd.log.1")).unwrap();
+        sink.rr3_append("rrd: 再来一行").expect("写应成功");
+        let back = sink.note.take().unwrap_or_default();
+        assert!(back.contains("轮转恢复"), "恢复必须留痕: {back}");
+        sink.rr3_append("rrd: 第三行").expect("写应成功");
+        assert!(sink.note.is_none(), "健康轮转不点名");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
