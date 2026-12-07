@@ -56,8 +56,10 @@ fn rr3_beat_reject(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, id: u64, beat: Rr
     let n = me.beat_rej.fetch_add(1, Ordering::Relaxed) + 1;
     if rr3_rej_due(n) {
         rr3_log(&format!(
-            "心跳被拒 {}(task={})：{why}（累计 {n} 次，此后每 64 次再报）",
-            me.name, me.task
+            "心跳被拒 {}(task={})：{why}（累计 {n} 次，此后每 {} 次再报）",
+            me.name,
+            me.task,
+            crate::registry::RR3_REJ_LOG_EVERY
         ));
     }
     rr3_err_send(out, me, id, Rr3StatusCode::TimedOut, why);

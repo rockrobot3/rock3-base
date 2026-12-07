@@ -86,9 +86,9 @@ impl RrdRegistry {
         let Some(n) = self.rr3_deny_slot(format!("{name}\u{1}{topic}")) else {
             return;
         };
-        if n % 64 == 1 {
+        if n % RR3_REJ_LOG_EVERY == 1 {
             self.pending_logs.push(format!(
-                "发布被拒 {name}: {topic} —— {deny}（同名同题累计 {n} 次，此后每 64 次再报）"
+                "发布被拒 {name}: {topic} —— {deny}（同名同题累计 {n} 次，此后每 {RR3_REJ_LOG_EVERY} 次再报）"
             ));
         }
     }
@@ -108,9 +108,9 @@ impl RrdRegistry {
         let Some(n) = self.rr3_deny_slot(format!("{name}\u{1}task:{src_task}")) else {
             return;
         };
-        if n % 64 == 1 {
+        if n % RR3_REJ_LOG_EVERY == 1 {
             self.pending_logs.push(format!(
-                "发布拒收 {name}(task={src_task})：{stale}，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 64 次再报）"
+                "发布拒收 {name}(task={src_task})：{stale}，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 {RR3_REJ_LOG_EVERY} 次再报）"
             ));
         }
     }
