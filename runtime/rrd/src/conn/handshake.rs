@@ -243,11 +243,7 @@ fn rr3_hs_admit(
     // 应答与广播的先后不确定（两条线程两个写点），测试按类型挑帧，不按序号。
     // 应答写失败（超时/EPIPE）同样置写死标志：随后读者线程按断开收尾，
     // 不在可能已停在帧中间的字节流上继续服务。
-    let peer = Rr3Peer {
-        task,
-        name: facts.name.clone(),
-        write_dead,
-    };
+    let peer = Rr3Peer::rr3_new(task, facts.name.clone(), write_dead);
     if !rr3_write(
         out,
         &rr3_out_frame(

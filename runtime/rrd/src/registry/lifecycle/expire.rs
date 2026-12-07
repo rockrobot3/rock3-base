@@ -22,7 +22,7 @@ impl RrdRegistry {
     /// 相位推进一拍：只有 `Registered → Running` 是升级（回报 `Promoted`）。
     fn rr3_beat_phase(e: &mut Entry, now_ms: u64) -> Rr3Beat {
         match e.phase {
-            Rr3Phase::Failed => Rr3Beat::Rejected,
+            Rr3Phase::Failed => Rr3Beat::Expired,
             // degraded 只续命不升级（本轮 degraded 尚无 setter，此支为 11b 之后兜底）
             Rr3Phase::Running | Rr3Phase::Degraded => {
                 // 只在续命拍记间隔峰值：首拍（Registered→Running）的间隔是启动

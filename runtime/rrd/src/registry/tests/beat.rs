@@ -73,8 +73,8 @@ fn expire_uses_millis() {
     assert_eq!(r.rr3_reg_snapshot()[0].2, Rr3Phase::Failed);
     assert_eq!(
         r.rr3_reg_beat(t, 950),
-        Rr3Beat::Rejected,
-        "已 failed 的模块不得靠补心跳复活"
+        Rr3Beat::Expired,
+        "已 failed 的模块不得靠补心跳复活（拒因须与不在册分开：批764）"
     );
 }
 

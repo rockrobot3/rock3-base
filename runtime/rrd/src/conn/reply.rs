@@ -129,6 +129,19 @@ pub(super) fn rr3_reply_err(
     msg: &str,
 ) {
     rr3_log(&format!("{} 应答错误 {}: {msg}", me.name, code as i32));
+    rr3_err_send(out, me, id, code, msg);
+}
+
+/// 只写错误帧、不落日志（批764）：周期事件的错误应答（心跳被拒）由调用方自带
+/// 节流点名——逐颗一行会在模块卡住时把日志环冲垮。一次性协议错误仍走
+/// [`rr3_reply_err`]（那一行就是唯一的审计行）。
+pub(super) fn rr3_err_send(
+    out: &Arc<Mutex<UnixStream>>,
+    me: &Rr3Peer,
+    id: u64,
+    code: Rr3StatusCode,
+    msg: &str,
+) {
     if !rr3_write(
         out,
         &rr3_out_frame(

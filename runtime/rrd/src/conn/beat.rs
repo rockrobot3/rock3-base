@@ -5,6 +5,7 @@
 //! 判据原样搬移：计数先于应答落账（对端读 counters 不得读到上一拍）、
 //! Rejected 回 `TimedOut`、只在 `Promoted` 上广播（`Kept` 重发会把 state
 //! 转移流变成快照流）。锁序 gate→shared 与全仓既有方向一致。
+//! 批764：拒因分两态（不在册 / 已判死）各有下一步，点名按第 1 次与每 64 次。
 //!
 //! 续轮十三调整两处执行面（契约不变）：① 判活记账**先于**计数归并——心跳的
 //! 核心语义是续命，不能被运维账的锁排队推迟；② 窗口到点只向 `rrd-ctr-store`
@@ -13,6 +14,7 @@
 //! 慢过看门狗即误判死）。
 
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -29,18 +31,34 @@ pub(super) fn rr3_beat_handle(
     let beat = rr3_lock(&ctx.shared).rr3_reg_beat(me.task, ctx.rr3_ctx_now_ms());
     rr3_beat_counters(ctx, me, params);
     match beat {
-        Rr3Beat::Rejected => {
-            rr3_reply_err(
-                out,
-                me,
-                id,
-                Rr3StatusCode::TimedOut,
-                "该 task 已过期或不在册，需重新注册",
-            );
-        }
+        Rr3Beat::Rejected | Rr3Beat::Expired => rr3_beat_reject(out, me, id, beat),
         other => rr3_beat_ok(out, ctx, me, id, other),
     }
     Ok(Rr3Flow::Keep)
+}
+
+/// 拒心跳（批764）：回 `TimedOut` 并给出可执行的下一步；点名按第 1 次与其后每
+/// 64 次——心跳是周期帧，逐颗一行会在模块卡住时把日志环冲垮（旧路径经
+/// `rr3_reply_err` 无条件逐颗落一行，10Hz 心跳即 10 行/秒）。
+fn rr3_beat_reject(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, id: u64, beat: Rr3Beat) {
+    let why = rr3_beat_why(beat);
+    let n = me.beat_rej.fetch_add(1, Ordering::Relaxed) + 1;
+    if n % 64 == 1 {
+        rr3_log(&format!(
+            "心跳被拒 {}(task={})：{why}（累计 {n} 次，此后每 64 次再报）",
+            me.name, me.task
+        ));
+    }
+    rr3_err_send(out, me, id, Rr3StatusCode::TimedOut, why);
+}
+
+/// 拒因文案：两种拒法的下一步不同——不在册要重连重注册，已判死要退出等重启
+/// （补心跳不能复活 Failed 条目，见 `rr3_reg_beat`）。
+pub(super) fn rr3_beat_why(beat: Rr3Beat) -> &'static str {
+    match beat {
+        Rr3Beat::Expired => "本实例已被判死，退出等 supervisor 重启（补心跳不能复活）",
+        _ => "task 不在册（已注销或已被换代），需重新连接并重新注册",
+    }
 }
 
 /// 心跳被接受的回执与续命后动作。

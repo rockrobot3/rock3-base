@@ -67,6 +67,17 @@ fn wr_timeout_msg_shape() {
     assert!(msg.contains("读者线程"), "须给生死归属: {msg}");
 }
 
+/// 心跳拒因（批764）：两态各有下一步，不得再合回一句"已过期或不在册"；
+/// 也不得把"已判死"引向重注册（Failed 条目补心跳无效，重注册只在退场后成立）。
+#[test]
+fn beat_rej_why_shape() {
+    let expired = super::beat::rr3_beat_why(Rr3Beat::Expired);
+    let absent = super::beat::rr3_beat_why(Rr3Beat::Rejected);
+    assert!(expired.contains("supervisor 重启"), "{expired}");
+    assert!(absent.contains("重新注册"), "{absent}");
+    assert_ne!(expired, absent, "两态下一步不同，文案不得合并");
+}
+
 /// 应答写失败必须置写死标志（批615）：对端已关时写返回 EPIPE，而一次失败可能
 /// 已写出半个帧——读者线程只在标志置位后收尾，绝不在残帧流上继续补应答。
 #[test]
@@ -77,11 +88,7 @@ fn reply_marks_dead() {
         .expect("set_write_timeout");
     let out = Arc::new(Mutex::new(writer));
     drop(peer_end);
-    let me = Rr3Peer {
-        task: 2,
-        name: "rr3-sima".into(),
-        write_dead: Arc::new(AtomicBool::new(false)),
-    };
+    let me = Rr3Peer::rr3_new(2, "rr3-sima".into(), Arc::new(AtomicBool::new(false)));
     rr3_reply_ok(&out, &me, 1, &serde_json::json!({"src_task": 2}));
     assert!(me.rr3_write_dead(), "应答写失败必须置位写死标志");
 }
@@ -95,11 +102,7 @@ fn rejected_beat_merges() {
     let (mut peer, writer) = UnixStream::pair().expect("pair");
     let out = Arc::new(Mutex::new(writer));
     let ctx = rr3_test_ctx();
-    let me = Rr3Peer {
-        task: 99,
-        name: "rr3-sima".into(),
-        write_dead: Arc::new(AtomicBool::new(false)),
-    };
+    let me = Rr3Peer::rr3_new(99, "rr3-sima".into(), Arc::new(AtomicBool::new(false)));
     let params = json!({"counters": {"drops": 3}});
     let flow = super::beat::rr3_beat_handle(&out, &ctx, &me, 7, &params).expect("应答应写成功");
     assert!(matches!(flow, Rr3Flow::Keep), "Rejected 不断连");

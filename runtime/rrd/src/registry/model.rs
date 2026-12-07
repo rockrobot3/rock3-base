@@ -242,12 +242,16 @@ pub struct Rr3HealthRow {
     pub restart_exhausted: bool,
 }
 
-/// 心跳的三态回报（D-6）：11b 要"广播一次 running"，而"一次"必须建立在
+/// 心跳回报（D-6）：11b 要"广播一次 running"，而"一次"必须建立在
 /// "这是注册后被接受的第一颗心跳"上，故 `rr3_reg_beat` 不能只回 bool。
+/// 拒因两态（批764）：不在册（`Rejected`）与已判死（`Expired`）的下一步不同——
+/// 前者重连重注册，后者退出等 supervisor 重启（补心跳不能复活）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rr3Beat {
-    /// 不在册的 task，或已 failed：一条都不许给它升级
+    /// 不在册的 task（已注销、已换代、或从未分配）
     Rejected,
+    /// 条目在册但相位已是 `Failed`：拒绝续命/升级
+    Expired,
     /// 已经是 running（或未来的 degraded）：只刷新到期基准
     Kept,
     /// registered → running：**只有这一条**让 conn 广播一次 state
