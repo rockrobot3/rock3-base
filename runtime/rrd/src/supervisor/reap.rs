@@ -89,16 +89,63 @@ pub(super) fn rr3_fire_due(
         // 重新注册并喂了狗，再起一份就是拿同名注册去撞 EBUSY。
         let live = rr3_lock(ctx.shared).rr3_reg_live(&plan.name);
         if live {
-            rr3_log(&format!("取消重启 {}：已有在册实例", plan.name));
+            rr3_log(&format!(
+                "取消重启 {}：已有在册实例（丢弃 attempt={} delay_ms={} 的旧计划）",
+                plan.name, plan.attempt, plan.delay_ms
+            ));
             continue;
         }
         // E-1：**只有本守护起的进程才 spawn 回来**。`jobs` 是"我能起谁"的全集，
         // 判据就是这一条查询（外来模块的计划在这里被跳过，连它的 entry 都不碰）。
         // 这里不"统一"成"照 plan.entry 硬起"：那要求 rrd 知道该给外来进程注入什么身份（E-2）。
         let Some(job) = jobs.get(&plan.name).cloned() else {
-            rr3_log(&format!("跳过重启 {}：不是本守护起的进程", plan.name));
+            rr3_log(&format!(
+                "跳过重启 {}：不是本守护起的进程（attempt={} delay_ms={}）",
+                plan.name, plan.attempt, plan.delay_ms
+            ));
             continue;
         };
         rr3_boot_spawn(ctx, children, due, &job, plan.attempt, plan.holds);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// 到期执行的两条"不重启"路（批774）：取消（已有在册实例）与跳过（外来模块）
+    /// 都必须把被丢弃计划的 `attempt/delay_ms` 带进日志——只给名字时读日志无法
+    /// 判断丢的是哪一轮、等多久的计划。
+    #[test]
+    fn fire_due_skip_note() {
+        let shared = Arc::new(Mutex::new(RrdRegistry::new(1000)));
+        let bus = PathBuf::from("/tmp/rr3-skip.sock");
+        let ctx = Rr3SpawnCtx {
+            shared: &shared,
+            t0: Instant::now(),
+            bus_path: &bus,
+            boot_role: "sim",
+        };
+        let name = format!("rr3-skip{}", std::process::id());
+        let plan = Rr3RestartPlan {
+            name: name.clone(),
+            attempt: 3,
+            delay_ms: 40,
+            entry: "/bin/true".into(),
+            holds: 0,
+        };
+        let mut due = vec![(Instant::now(), plan)];
+        let jobs = BTreeMap::new();
+        let mut children = BTreeMap::new();
+        rr3_fire_due(&ctx, &jobs, &mut children, &mut due);
+        assert!(due.is_empty(), "到期项必须被处理（不得滞留）");
+        let lines = crate::rr3_log_query(&format!("跳过重启 {name}"), 1);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("attempt=3") && l.contains("delay_ms=40")),
+            "跳过行须带被丢弃计划的计划面: {lines:?}"
+        );
     }
 }
