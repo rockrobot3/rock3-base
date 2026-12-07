@@ -11,9 +11,11 @@
 //! HAL 选择 + 探活不进 bootstrap（归各模块 boot.rs，方案 §2.4 原文）；
 //! SURFACE 启动自述也不进（裁定 3：自述留 main）。
 
+use std::io::Read;
+
 use rr_bus_api::Rr3BusClient;
 
-use crate::{BusHandle, Rr3ModConfig, RR3_MANIFEST_ENV};
+use crate::{BusHandle, Rr3ModConfig, RR3_BOOT_FILE_MAX, RR3_MANIFEST_ENV};
 
 /// 收敛序列（方案 §2.4）：装配段构造 [`Rr3ModConfig`] 调入；HAL 探活与
 /// SURFACE 自述留在模块装配段（见模块头注）。第三元 = 实际读取的 config 路径
@@ -38,9 +40,25 @@ fn rr3_manifest_load() -> Result<(String, String), String> {
     let manifest_path = std::env::var(RR3_MANIFEST_ENV).map_err(|_| {
         format!("缺环境变量 {RR3_MANIFEST_ENV}（rrd spawn 注入；直跑请指向 module.toml）")
     })?;
-    let manifest_text = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| format!("读 manifest {manifest_path} 失败: {e}"))?;
+    let manifest_text = rr3_read_boot_text(&manifest_path, "manifest")?;
     Ok((manifest_path, manifest_text))
+}
+
+/// 启动期文本带帽读尽（批812）：manifest 与 config 共用同一上界
+/// [`RR3_BOOT_FILE_MAX`]——`RR3_*_CONFIG`/manifest 指错文件（日志/镜像）时在
+/// 整读前按坏档拒，错路径不升级成内存峰值；读失败文案保持现行"读 <件> <path> 失败"。
+fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
+    let f = std::fs::File::open(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
+    let mut bytes = Vec::new();
+    f.take(RR3_BOOT_FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
+    if bytes.len() as u64 > RR3_BOOT_FILE_MAX {
+        return Err(format!(
+            "{what} {path} 过大（> 上限 {RR3_BOOT_FILE_MAX} 字节，按坏档拒读）"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| format!("{what} {path} 非 UTF-8: {e}"))
 }
 
 /// 配置装载与解析：路径投影 → 读文本 → 调用方解析器；路径随解析结果交回
@@ -65,7 +83,7 @@ pub fn load_config_text(
     manifest_path: &str,
 ) -> Result<String, String> {
     let path = rr3_config_path(config_env, manifest_path);
-    std::fs::read_to_string(&path).map_err(|e| format!("读 config {path} 失败: {e}"))
+    rr3_read_boot_text(&path, "config")
 }
 
 /// config 路径投影（批N28 批3 扩展，与 [`load_config_text`] 同一解析单点）：
@@ -138,6 +156,26 @@ mod tests {
             err.contains("/nonexistent-rr3mod/config.toml"),
             "文案须点名解析出的路径: {err}"
         );
+    }
+
+    /// 批812：启动期文本体量上界——误指大文件在读取处拒（不整读）；manifest 同帽。
+    #[test]
+    fn boot_file_cap() {
+        let _g = env_lock().lock().unwrap();
+        let dir = rr3_tmp_dir("cfg-cap");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("manifest.toml");
+        std::fs::write(&manifest, "[manifest]\nname = \"x\"\n").unwrap();
+        let big = dir.join("big.toml");
+        std::fs::write(&big, vec![b'a'; (crate::RR3_BOOT_FILE_MAX + 1) as usize]).unwrap();
+        std::env::set_var("RR3MOD_TEST_CFG_CAP_ENV", &big);
+        let e = load_config_text(Some("RR3MOD_TEST_CFG_CAP_ENV"), manifest.to_str().unwrap())
+            .unwrap_err();
+        assert!(e.contains("过大") && e.contains("big.toml"), "{e}");
+        std::env::remove_var("RR3MOD_TEST_CFG_CAP_ENV");
+        let e = rr3_read_boot_text(big.to_str().unwrap(), "manifest").unwrap_err();
+        assert!(e.contains("过大") && e.contains("manifest"), "{e}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 批N28 批3：`rr3_config_path` 投影与 `load_config_text` 实读路径一致

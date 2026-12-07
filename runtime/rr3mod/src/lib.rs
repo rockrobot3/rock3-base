@@ -21,6 +21,11 @@ pub const RR3_MANIFEST_ENV: &str = "RR3_MANIFEST";
 /// 运行期读者（面板线程/云调用）的内存不得由文件体量决定，超界按坏档拒读。
 pub const RR3_SECRETS_FILE_MAX: u64 = 64 * 1024;
 
+/// 启动期 manifest/config 文本上界（1 MiB；`bootstrap` 两处读取共用，批812）：
+/// 两者都是 KB 级结构化小件，超过即误指（日志/镜像/归档）——boot 在整读前按
+/// 坏档拒，不把"路径写错"升级成整文件读的内存峰值。
+pub const RR3_BOOT_FILE_MAX: u64 = 1024 * 1024;
+
 #[cfg(unix)]
 mod boot;
 #[cfg(unix)]
