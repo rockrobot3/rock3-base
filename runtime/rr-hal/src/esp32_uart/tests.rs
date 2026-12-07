@@ -116,6 +116,18 @@ fn bridge_resp_gates() {
     assert!(e.contains("角度超范围"), "{e}");
 }
 
+/// 连接级失败留痕闸门（批801）：自上次成功起首见必打，其后每 64 次一条。
+/// 出帧节拍 250ms 的坏板从 4 行/秒降到约 1 行/16 秒；恢复行由成功路径另打。
+#[test]
+fn bridge_log_due_shape() {
+    assert!(rr3_bridge_log_due(1), "首见必打");
+    assert!(!rr3_bridge_log_due(2));
+    assert!(!rr3_bridge_log_due(63));
+    assert!(rr3_bridge_log_due(64), "每 64 次一条");
+    assert!(!rr3_bridge_log_due(65));
+    assert!(rr3_bridge_log_due(128));
+}
+
 /// 真值锚定：宿主/板上 task 位形与 rr-core 的机制真值逐值一致（本 crate
 /// 不加依赖边的补偿断言——漂移即红，防两处常量静默分叉）。
 #[test]
