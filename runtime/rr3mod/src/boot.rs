@@ -18,7 +18,10 @@ use crate::{BusHandle, Rr3ModConfig, RR3_MANIFEST_ENV};
 /// SURFACE 自述留在模块装配段（见模块头注）。
 pub fn bootstrap<C>(cfg: Rr3ModConfig<C>) -> Result<(BusHandle, C), String> {
     let (manifest_path, manifest_text) = rr3_manifest_load()?;
-    let client = Rr3BusClient::rr3_connect(&manifest_text)?;
+    // 接入失败点名 manifest（批798）：身份/entry/注册拒因只含规则文案，
+    // 而"哪份 manifest"只有这里知道——spawn 注入路径错或换档时先看这一行。
+    let client = Rr3BusClient::rr3_connect(&manifest_text)
+        .map_err(|e| format!("总线接入失败（manifest {manifest_path}）: {e}"))?;
     eprintln!(
         "总线就绪: name={} task={}",
         client.rr3_name(),
@@ -177,6 +180,31 @@ mod tests {
             err.contains("config.toml") && err.contains("坏值"),
             "须同时点名文件与拒因: {err}"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 接入失败点名 manifest（批798）：身份/entry/注册拒因由总线层给出，
+    /// 文件归属由 bootstrap 补；坏 manifest 在连 socket 前就失败，不触网。
+    #[test]
+    fn bootstrap_err_names_manifest() {
+        let _g = env_lock().lock().unwrap();
+        let dir = rr3_tmp_dir("mft-rej");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("manifest.toml");
+        std::fs::write(&manifest, "[manifest]\nname = \"\"\n").unwrap();
+        std::env::set_var(crate::RR3_MANIFEST_ENV, manifest.to_str().unwrap());
+        let err = match bootstrap::<()>(Rr3ModConfig {
+            config_env: None,
+            parse_config: |_| Ok(()),
+        }) {
+            Err(e) => e,
+            Ok(_) => panic!("坏 manifest 应失败"),
+        };
+        assert!(
+            err.starts_with("总线接入失败（manifest ") && err.contains("manifest.toml"),
+            "须点名 manifest 路径: {err}"
+        );
+        std::env::remove_var(crate::RR3_MANIFEST_ENV);
         std::fs::remove_dir_all(&dir).ok();
     }
 
