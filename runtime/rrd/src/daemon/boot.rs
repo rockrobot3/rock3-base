@@ -313,15 +313,22 @@ fn rr3_notice_broken(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoo
 /// rrd 自身日志落盘（§17 运维留痕）：`<socket>.log/rrd.log` append——与 per-unit 文件
 /// 同目录同派生单点。常持句柄：每行一次写、累计超 2MiB 单代轮转（`log/sink.rs`）；
 /// 启动回填把崩溃前的文件尾置回环头，`rr3.ctl.logs` 重启后仍取得到崩溃前的最后若干行。
+/// 成功一行点名落盘路径（批759），失败点名降级——两种结局都在开机横幅可见。
 /// 打不开 = 点名退纯内存，观测通道故障降级、不放大成可用性故障（supervisor stderr
 /// 回退 inherit 同一条纪律）。调用位置钉死在独占 bind **之后**（批609：共享取证面
 /// 只由取得端点所有权的实例写）与 [`rr3_boot_announce`] **之前**：--profile 路径此刻
 /// 环容量已定格（回填行数按真容量收）；--manifest 调试路径按 512 兜底收。
 pub(super) fn rr3_daemon_logs(cfg: &RrdConfig) {
-    if let Err(e) = crate::rr3_log_sink_set(&cfg.socket) {
-        rr3_log(&format!(
+    match crate::rr3_log_sink_set(&cfg.socket) {
+        // 成功点名落盘路径（批759）：崩溃取证面在哪，开机一行即见，不必先连
+        // ctl.status 才知道（巢式路径由 sink 单点返回，调用方不拼第二份）。
+        Ok(path) => rr3_log(&format!(
+            "rrd 日志落盘: {}（2MiB 单代轮转；重启回填环）",
+            path.display()
+        )),
+        Err(e) => rr3_log(&format!(
             "rrd 日志落盘不可用: {e} —— 运维留痕退纯内存（rr3.ctl.logs 仅本次启动的环）"
-        ));
+        )),
     }
     crate::rr3_log_backfill();
 }

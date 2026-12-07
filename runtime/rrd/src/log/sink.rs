@@ -188,9 +188,11 @@ impl Rr3LogSink {
 /// 文件同目录同派生单点（[`rr3_unit_log_dir`]）。目录建不出 / 文件打不开 = 返回
 /// Err，调用方点名降级纯内存——观测通道故障降级、不放大成可用性故障。`bus_path`
 /// 必须已绝对化（main 的 [`crate::cli::rr3_socket_abs`]）——相对路径就是链条
-/// 上游破了，fail-closed 拒定格（与 supervisor 的 `rr3_open_unit_log` 同一口径）。
+/// 上游破了，fail-closed 拒定格（与 supervisor 的 `rr3_unit_open_log` 同一口径）。
+/// 成功返回定格路径（批759）：启动横幅据此点名"崩溃取证面在哪"，免去运维按
+/// socket 规则自推。
 #[cfg(unix)]
-pub fn rr3_log_sink_set(bus_path: &Path) -> Result<(), String> {
+pub fn rr3_log_sink_set(bus_path: &Path) -> Result<PathBuf, String> {
     if !bus_path.is_absolute() {
         return Err("socket 路径非绝对（上游绝对化失效）".into());
     }
@@ -201,10 +203,10 @@ pub fn rr3_log_sink_set(bus_path: &Path) -> Result<(), String> {
     let path = dir.join("rrd.log");
     let sink = Rr3LogSink::rr3_open(path.clone()).map_err(|e| format!("打开落盘文件失败: {e}"))?;
     RR3_LOG_SINK
-        .set(path)
+        .set(path.clone())
         .map_err(|_| "落盘路径已定格过（首份胜出，重复定格被拒）".to_string())?;
     let _ = RR3_LOG_SINK_FILE.set(Mutex::new(sink));
-    Ok(())
+    Ok(path)
 }
 
 /// 落盘路径读口（回填用）：未定格返回 None，不造假值。
