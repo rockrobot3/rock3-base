@@ -41,16 +41,24 @@ pub(crate) fn rr3_boot_miss_watch(
     let grace = pre_register_timeout_ms.saturating_add(RR3_BOOT_MISS_EXTRA_MS);
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(grace));
+        // 目录取不到时点名行不得把它拼进路径位（批757）：旧实现把错误串塞进
+        // `{dir}/<模块>.log`，渲染成"（日志目录取不到: …）/<模块>.log"的坏形。
+        // 现在目录缺席单独一行，点名行只说"目录不可用"。
         let dir = match crate::rr3_log_dir_ensure(&bus_path) {
-            Ok(d) => d.display().to_string(),
-            Err(e) => format!("（日志目录取不到: {e}）"),
+            Ok(d) => Some(d.display().to_string()),
+            Err(e) => {
+                rr3_log(&format!(
+                    "boot 核对：per-unit 日志目录不可用（{e}）——点名行不含日志路径，崩溃现场查启动横幅与装配单"
+                ));
+                None
+            }
         };
-        rr3_boot_check(&shared, t0, &dir);
+        rr3_boot_check(&shared, t0, dir.as_deref());
     });
 }
 
 /// 核对体：读三分账 → 渲染 → 逐行落盘。返回是否产出日志（单测直接调这个，不起线程）。
-fn rr3_boot_check(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> bool {
+fn rr3_boot_check(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: Option<&str>) -> bool {
     let Some(readout) = rr3_lock(shared).rr3_reg_boot_view() else {
         return false;
     };
@@ -60,28 +68,57 @@ fn rr3_boot_check(shared: &Arc<Mutex<RrdRegistry>>, t0: Instant, dir: &str) -> b
     true
 }
 
+/// 三类点名行各自成函数（批757）：行文案与"目录可用/不可用"的处置提示同源，
+/// 主渲染只负责组装；把三段 match 留在 rr3_boot_lines 会把 CC 推过 8 的门。
+fn rr3_boot_absent_line(names: &[String], log_at: Option<&str>, t_ms: u128) -> String {
+    let tail = match log_at {
+        Some(p) => format!("——先看 {p} 的 stderr，再查该模块的 HAL/设备初始化"),
+        None => "——per-unit 日志目录不可用：先查启动横幅与装配单，再查该模块的 HAL/设备初始化"
+            .to_string(),
+    };
+    format!(
+        "boot 未注册点名: {} 已 spawn 但 {t_ms}ms 内未完成注册（连不上总线或握手失败）{tail}",
+        names.join(", ")
+    )
+}
+
+fn rr3_boot_dead_line(names: &[String], log_at: Option<&str>) -> String {
+    let tail = match log_at {
+        Some(p) => format!("——看同期的「判死/重启」行与 {p}"),
+        None => "——看同期的「判死/重启」行".to_string(),
+    };
+    format!(
+        "boot 注册后失效: {} 在核对点已无活连接（注册成功后崩溃或退场）{tail}",
+        names.join(", ")
+    )
+}
+
+fn rr3_boot_left_line(names: &[String], log_at: Option<&str>) -> String {
+    let tail = match log_at {
+        Some(p) => format!("——若属预期，检查该模块的退出判据；否则看 {p}"),
+        None => "——若属预期，检查该模块的退出判据".to_string(),
+    };
+    format!(
+        "boot 注册后已退场: {} 完成注册后显式退场（unregister），核对点不在册{tail}",
+        names.join(", ")
+    )
+}
+
 /// 渲染（纯函数）：缺口各一行，末尾恒有一行带分母的摘要——"没有点名行"由摘要
-/// 闭合，而不是靠读者推断线程跑没跑。`t_ms` 是核对点相对 daemon 起点的毫秒。
-fn rr3_boot_lines(r: &Rr3BootReadout, dir: &str, t_ms: u128) -> Vec<String> {
+/// 闭合，而不是靠读者推断线程跑没跑。`t_ms` 是核对点相对 daemon 起点的毫秒；
+/// `dir` 为 None（目录不可用）时点名行不拼路径，处置入口改指启动横幅与装配单。
+fn rr3_boot_lines(r: &Rr3BootReadout, dir: Option<&str>, t_ms: u128) -> Vec<String> {
     let total = r.up + r.dead.len() + r.left.len() + r.absent.len();
+    let log_at = dir.map(|d| format!("{d}/<模块>.log"));
     let mut out = Vec::new();
     if !r.absent.is_empty() {
-        out.push(format!(
-            "boot 未注册点名: {} 已 spawn 但 {t_ms}ms 内未完成注册（连不上总线或握手失败）——先看 {dir}/<模块>.log 的 stderr，再查该模块的 HAL/设备初始化",
-            r.absent.join(", ")
-        ));
+        out.push(rr3_boot_absent_line(&r.absent, log_at.as_deref(), t_ms));
     }
     if !r.dead.is_empty() {
-        out.push(format!(
-            "boot 注册后失效: {} 在核对点已无活连接（注册成功后崩溃或退场）——看同期的「判死/重启」行与 {dir}/<模块>.log",
-            r.dead.join(", ")
-        ));
+        out.push(rr3_boot_dead_line(&r.dead, log_at.as_deref()));
     }
     if !r.left.is_empty() {
-        out.push(format!(
-            "boot 注册后已退场: {} 完成注册后显式退场（unregister），核对点不在册——若属预期，检查该模块的退出判据；否则看 {dir}/<模块>.log",
-            r.left.join(", ")
-        ));
+        out.push(rr3_boot_left_line(&r.left, log_at.as_deref()));
     }
     let slow = if r.up > 0 {
         format!("最晚 boot_ms={}", r.max_ms)
@@ -109,7 +146,7 @@ mod tests {
             left: Vec::new(),
             absent: vec!["rr3-silent".into()],
         };
-        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let lines = rr3_boot_lines(&r, Some("/tmp/rr3-test.log"), 2_300);
         let joined = lines.join("\n");
         assert!(joined.contains("boot 未注册点名"), "{joined}");
         assert!(joined.contains("rr3-silent"), "{joined}");
@@ -127,7 +164,7 @@ mod tests {
             left: Vec::new(),
             absent: Vec::new(),
         };
-        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let lines = rr3_boot_lines(&r, Some("/tmp/rr3-test.log"), 2_300);
         let joined = lines.join("\n");
         assert!(joined.contains("boot 注册后失效"), "{joined}");
         assert!(joined.contains("rr3-gone"), "{joined}");
@@ -146,7 +183,7 @@ mod tests {
             left: vec!["rr3-bye".into()],
             absent: Vec::new(),
         };
-        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let lines = rr3_boot_lines(&r, Some("/tmp/rr3-test.log"), 2_300);
         let joined = lines.join("\n");
         assert!(joined.contains("boot 注册后已退场"), "{joined}");
         assert!(joined.contains("rr3-bye"), "{joined}");
@@ -164,20 +201,40 @@ mod tests {
             left: Vec::new(),
             absent: Vec::new(),
         };
-        let lines = rr3_boot_lines(&r, "/tmp/rr3-test.log", 2_300);
+        let lines = rr3_boot_lines(&r, Some("/tmp/rr3-test.log"), 2_300);
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].contains("2/2 个模块在册"), "{}", lines[0]);
         assert!(lines[0].contains("最晚 boot_ms=120"), "{}", lines[0]);
+    }
+
+    /// 目录不可用（批757）：点名行不得把错误串拼进路径位；只说目录不可用，
+    /// 处置入口指启动横幅与装配单（旧渲染是"（日志目录取不到: …）/<模块>.log"）。
+    #[test]
+    fn lines_no_dir_named() {
+        let r = Rr3BootReadout {
+            up: 0,
+            max_ms: 0,
+            dead: vec!["rr3-dead".into()],
+            left: vec!["rr3-bye".into()],
+            absent: vec!["rr3-silent".into()],
+        };
+        let lines = rr3_boot_lines(&r, None, 2_300);
+        let joined = lines.join("\n");
+        assert!(
+            !joined.contains("/<模块>.log"),
+            "目录缺席不得拼路径: {joined}"
+        );
+        assert!(joined.contains("日志目录不可用"), "{joined}");
+        assert!(
+            joined.contains("rr3-silent") && joined.contains("rr3-dead"),
+            "{joined}"
+        );
     }
 
     /// 无投递名单（空装配/后门路径）：不产出日志，避免噪声。
     #[test]
     fn check_none_without_cohort() {
         let shared = Arc::new(Mutex::new(RrdRegistry::new(100)));
-        assert!(!rr3_boot_check(
-            &shared,
-            Instant::now(),
-            "/tmp/rr3-test.log"
-        ));
+        assert!(!rr3_boot_check(&shared, Instant::now(), None));
     }
 }
