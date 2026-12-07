@@ -33,7 +33,7 @@ impl RrdRegistry {
         self.modules.get(name).map(|e| e.facts.clone())
     }
 
-    /// 发布资格（身份面）：这条连接是否仍是 `name` 的**在世实例**。
+    /// 发布身份门：这条连接是否仍是 `name` 的**在世实例**。
     ///
     /// 归属四道门判的是"名字能不能发这个主题"（`rr3_reg_pub_check`，关联函数，
     /// 看不见在册表）；本函数判的是另一件事："这条连接还配不配代表这个名字"。
@@ -44,11 +44,19 @@ impl RrdRegistry {
     /// 会以**已不在册的 task** 署名进总线，还能与新实例同主题并存——两个来源、
     /// 一个名字，消费侧无从分辨。判据取"task 相等 + 相位非 Failed"：Degraded 仍
     /// 在世（只是依赖断供），不挡。
-    pub fn rr3_reg_pub_owns(&self, name: &str, src_task: u64) -> bool {
-        self.modules
-            .get(name)
-            .map(|e| e.src_task == src_task && e.phase != Rr3Phase::Failed)
-            .unwrap_or(false)
+    ///
+    /// 拒因按 [`Rr3Stale`] 分开返回（批763）：换代 / 判死 / 条目摘除是三种不同的
+    /// 运维动作，日志不得再把它们合成一句。换代优先于判死——名字已被新实例接替时，
+    /// 读日志的人先要知道"现在是谁"。
+    pub fn rr3_reg_pub_gate(&self, name: &str, src_task: u64) -> Result<(), Rr3Stale> {
+        match self.modules.get(name) {
+            None => Err(Rr3Stale::Absent),
+            Some(e) if e.src_task != src_task => Err(Rr3Stale::Replaced {
+                live_task: e.src_task,
+            }),
+            Some(e) if e.phase == Rr3Phase::Failed => Err(Rr3Stale::Failed),
+            Some(_) => Ok(()),
+        }
     }
 
     /// 投给除 `exclude_task` 外的所有**活**连接；返回成功入队数。接收者已 drop 不算错。

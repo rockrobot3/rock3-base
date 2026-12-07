@@ -312,8 +312,8 @@ fn pub_stale_conn_denied() {
         "拒收行必须点名连接身份（换代或判死一眼可见）: {hit}"
     );
     assert!(
-        hit.contains("已换代或已被判死"),
-        "拒收行必须说清判据（否则读日志的人只能猜）: {hit}"
+        hit.contains("已被判死"),
+        "拒收行必须说清判据（换代/判死/摘除各一句，读日志的人不必再查表）: {hit}"
     );
     // 旁观者侧：判死广播可以有，sima 的那帧 Event 一帧都不许到
     let seen = rr3_collect_within(&mut b, Duration::from_millis(150));

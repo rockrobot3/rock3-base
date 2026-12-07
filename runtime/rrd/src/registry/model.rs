@@ -138,6 +138,31 @@ impl fmt::Display for Rr3PublishDeny {
     }
 }
 
+/// 发布身份门的拒因（批763）：三种拒因的运维动作不同，日志必须能分开。
+/// 旧口径把三者写在同一句"已换代或已被判死"里——读日志的人还要再查在册表
+/// 才知道该查换代跟进、崩溃账还是摘除原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rr3Stale {
+    /// 在册表已无此名字（注销后摘除、上限回收等）
+    Absent,
+    /// 同名已被新实例接替：`live_task` 是在册实例的 task
+    Replaced { live_task: u64 },
+    /// 本实例还在册，但相位已是 `Failed`（判死/退出，待 supervisor 处置）
+    Failed,
+}
+
+impl fmt::Display for Rr3Stale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent => write!(f, "本名字已不在册（条目已摘除）"),
+            Self::Replaced { live_task } => {
+                write!(f, "本连接已换代（在册实例 task={live_task}）")
+            }
+            Self::Failed => write!(f, "本实例已被判死（相位 failed，待 supervisor 处置）"),
+        }
+    }
+}
+
 /// watchdog 到期回报。`elapsed_ms` / `watchdog_ms` 必须由**判定处**一并交出：
 /// 线程侧要在日志里写清"距上次心跳 501ms ≥ 超时 500ms"，而表外的人拿不到 `last_beat_ms`
 /// （`rr3_reg_facts` 只给 manifest 事实，不给心跳时刻）。少了这两个字段，日志就只能写

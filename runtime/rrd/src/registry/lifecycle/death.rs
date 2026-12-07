@@ -11,7 +11,7 @@ impl RrdRegistry {
     /// EOF 若只按名字记账，就会拿新一代的相位/句柄/崩溃预算开刀（把新实例判死并
     /// 广播）。故 task 与当前条目不符时回 `Silent`——旧实例的终态在它被 watchdog
     /// 判死或换代替换的那一刻已经记过，这里不得二次记账。心跳早已按 task 判活
-    /// （`rr3_reg_beat`），发布面也已按 task 验身份（`rr3_reg_pub_owns`），本函数
+    /// （`rr3_reg_beat`），发布面也已按 task 验身份（`rr3_reg_pub_gate`），本函数
     /// 是同一口径的第三条面。
     ///
     /// `now_ms` 在本函数里**没有读者**，签名却是冻结的（Task 7 的 conn 层照样传

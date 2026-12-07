@@ -188,28 +188,35 @@ fn denied_pub_not_fatal() {
     assert_eq!(r.rr3_reg_expire(100).len(), 0, "计数不改动到期基准");
 }
 
-/// 发布资格（身份面，批614）：发布权随"在册实例"走，不跟名字走。
-/// 与该表心跳同一口径（`rr3_reg_beat` 按 task 查 `by_task`，换代后的旧 task 一律
-/// `Rejected`）：判死后同 task 不再有发布权；换代后旧 task 与名字脱钩，新 task 才是。
+/// 发布资格（身份面，批614；批763 起按拒因分开返回）：发布权随"在册实例"走，
+/// 不跟名字走。与该表心跳同一口径（`rr3_reg_beat` 按 task 查 `by_task`，换代后的
+/// 旧 task 一律 `Rejected`）：判死后同 task 不再有发布权；换代后旧 task 与名字
+/// 脱钩，新 task 才是。三种拒因必须各自可辨——日志要一眼分清换代/判死/摘除。
 #[test]
 fn pub_owns_instance() {
     let mut r = RrdRegistry::new(1000);
     let t1 = r
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
-    assert!(r.rr3_reg_pub_owns("rr3-sima", t1), "在世实例必须是发布者");
     assert!(
-        !r.rr3_reg_pub_owns("rr3-sima", t1 + 1),
-        "别的 task 不代表这个名字"
+        r.rr3_reg_pub_gate("rr3-sima", t1).is_ok(),
+        "在世实例必须是发布者"
     );
-    assert!(
-        !r.rr3_reg_pub_owns("rr3-simb", t1),
+    assert_eq!(
+        r.rr3_reg_pub_gate("rr3-sima", t1 + 1),
+        Err(Rr3Stale::Replaced { live_task: t1 }),
+        "别的 task 不代表这个名字，且必须点名在册实例"
+    );
+    assert_eq!(
+        r.rr3_reg_pub_gate("rr3-simb", t1),
+        Err(Rr3Stale::Absent),
         "名字不在册：不是发布者"
     );
     // 判死：条目还在、`src_task` 还是它，但发布权随相位一起停
     let _ = r.rr3_reg_death_cur("rr3-sima", false, 600);
-    assert!(
-        !r.rr3_reg_pub_owns("rr3-sima", t1),
+    assert_eq!(
+        r.rr3_reg_pub_gate("rr3-sima", t1),
+        Err(Rr3Stale::Failed),
         "判死后旧连接不得继续发布"
     );
     // 换代：Failed 条目可被同身份重注册，旧 task 与新实例脱钩
@@ -217,11 +224,52 @@ fn pub_owns_instance() {
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 700)
         .unwrap();
     assert_ne!(t1, t2, "换代必须分配新 task");
-    assert!(
-        !r.rr3_reg_pub_owns("rr3-sima", t1),
-        "换代后旧 task 不再有发布权"
+    assert_eq!(
+        r.rr3_reg_pub_gate("rr3-sima", t1),
+        Err(Rr3Stale::Replaced { live_task: t2 }),
+        "换代后旧 task 不再有发布权（拒因须指向新实例）"
     );
-    assert!(r.rr3_reg_pub_owns("rr3-sima", t2), "新实例接替发布权");
+    assert!(
+        r.rr3_reg_pub_gate("rr3-sima", t2).is_ok(),
+        "新实例接替发布权"
+    );
+}
+
+/// 身份面拒收点名（批763）：三种拒因各一句、都可 grep，且都不写进
+/// `denied_publish`——那个数的口径只绑越权发布。首见必落、64 次内不刷屏。
+#[test]
+fn stale_kind_msg() {
+    let mut r = RrdRegistry::new(1000);
+    let t1 = r
+        .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
+        .unwrap();
+    let kinds = [
+        (Rr3Stale::Absent, "不在册"),
+        (
+            Rr3Stale::Replaced { live_task: t1 },
+            "已换代（在册实例 task=",
+        ),
+        (Rr3Stale::Failed, "已被判死"),
+    ];
+    for (i, (stale, needle)) in kinds.into_iter().enumerate() {
+        let task = t1 + i as u64;
+        r.rr3_reg_note_stale("rr3-sima", task, &stale);
+        let log = r.rr3_logs_take();
+        assert_eq!(log.len(), 1, "每种拒因首见必须落一行: {stale}");
+        assert!(log[0].contains(needle), "拒因须可辨: {}", log[0]);
+        assert!(
+            log[0].contains(&format!("rr3-sima(task={task})")),
+            "须点名连接身份: {}",
+            log[0]
+        );
+    }
+    assert_eq!(
+        r.rr3_reg_denied(),
+        0,
+        "身份面拒收不是越权，不得计入 denied_publish"
+    );
+    r.rr3_reg_note_stale("rr3-sima", t1, &Rr3Stale::Failed);
+    assert!(r.rr3_logs_take().is_empty(), "同一身份 64 次内不重复刷屏");
 }
 
 /// 低电沿 + 身份门同一临界区（批625）：换代后的旧 task 不得改全局低电旗

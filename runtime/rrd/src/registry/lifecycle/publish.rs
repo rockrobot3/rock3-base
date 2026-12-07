@@ -100,13 +100,14 @@ impl RrdRegistry {
         self.denied_publish
     }
 
-    /// 身份面拒收（发布资格，批614）：连接已换代或已被判死时，Event 不入总线、
-    /// 低电兜底也不参与。只节流留痕，**不回帧**——对端已不是这条名字的在世实例，
-    /// 回错误帧既无处可去，也可能把它的 reader 卡在写超时上。
+    /// 身份面拒收（发布资格，批614；批763 按拒因分开点名）：连接已换代、已被
+    /// 判死或名字已摘除时，Event 不入总线、低电兜底也不参与。只节流留痕，**不回帧**
+    /// ——对端已不是这条名字的在世实例，回错误帧既无处可去，也可能把它的 reader
+    /// 卡在写超时上。
     /// 与 `rr3_reg_note_deny` 共用节流表 `deny_logged`（键带 `task:` 前缀），且
     /// **不碰** `denied_publish`：那个数的口径只绑"被拒的越权发布"，身份面拒收
-    /// 不是越权。
-    pub fn rr3_reg_note_stale(&mut self, name: &str, src_task: u64) {
+    /// 不是越权。`stale` 由 [`Self::rr3_reg_pub_gate`] 在同一临界区给出。
+    pub fn rr3_reg_note_stale(&mut self, name: &str, src_task: u64, stale: &Rr3Stale) {
         let key = format!("{name}\u{1}task:{src_task}");
         let n = {
             let slot = self.deny_logged.entry(key).or_insert(0);
@@ -115,7 +116,7 @@ impl RrdRegistry {
         };
         if n % 64 == 1 {
             self.pending_logs.push(format!(
-                "发布拒收 {name}(task={src_task})：本连接已换代或已被判死，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 64 次再报）"
+                "发布拒收 {name}(task={src_task})：{stale}，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 64 次再报）"
             ));
         }
     }
@@ -144,8 +145,8 @@ impl RrdRegistry {
     /// 返回 `None` = 本连接已不是在世实例（已按 [`Self::rr3_reg_note_stale`]
     /// 节流留痕）；`raise` 由 conn 按主题给出（低电置位 / 恢复清位）。
     pub fn rr3_reg_lp_edge(&mut self, name: &str, src_task: u64, raise: bool) -> Option<bool> {
-        if !self.rr3_reg_pub_owns(name, src_task) {
-            self.rr3_reg_note_stale(name, src_task);
+        if let Err(stale) = self.rr3_reg_pub_gate(name, src_task) {
+            self.rr3_reg_note_stale(name, src_task, &stale);
             return None;
         }
         Some(if raise {
