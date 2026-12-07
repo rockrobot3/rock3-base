@@ -110,13 +110,21 @@ fn rr3_boot_lp_hold(
 }
 
 /// 同名旧 handle 先杀后收：覆盖 `Child` 不等于杀进程（std 的 drop 既不 kill 也不 wait）。
+/// 批773：kill 失败（典型是 ESRCH = 进程已自行退出）不再宣称"杀掉"，只报"转为收尸"——
+/// 这一行是 S4 判据的证据行，说法必须与事实一致。
 fn rr3_boot_kill_old(children: &mut BTreeMap<String, Child>, name: &str) {
     if let Some(mut old) = children.remove(name) {
         // 走到这里只有一种形状：到期判死挂住的子进程（conn/收尸那两路都会先把 handle 交出来）。
         // 不杀就是"两份同名进程并存 + 旧 handle 被 insert 覆盖成永久孤儿"。
-        let _ = old.kill();
+        let pid = old.id();
+        let killed = old.kill();
         let _ = old.wait(); // 当场收掉，绝不留僵尸；这里阻塞是故意的（就等这一个）
-        rr3_log(&format!("杀掉挂死的 {name} pid={}", old.id()));
+        match killed {
+            Ok(()) => rr3_log(&format!("杀掉挂死的 {name} pid={pid}")),
+            Err(e) => rr3_log(&format!(
+                "清理旧进程 {name} pid={pid}：kill 未生效（{e}），已收尸"
+            )),
+        }
     }
 }
 

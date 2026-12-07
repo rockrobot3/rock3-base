@@ -16,7 +16,10 @@ use crate::{rr3_lock, rr3_log};
 /// 取不到就打 E-4 那句并丢弃——**不许**在这里改回 `sleep`，也不许 `unwrap`。
 pub(super) fn rr3_schedule_due(due: &mut Vec<(Instant, Rr3RestartPlan)>, plan: Rr3RestartPlan) {
     let Some(at) = Instant::now().checked_add(Duration::from_millis(plan.delay_ms)) else {
-        rr3_log(&format!("退避不可表示，视为永久停止 {}", plan.name));
+        rr3_log(&format!(
+            "退避不可表示（delay_ms={} attempt={}），视为永久停止 {}",
+            plan.delay_ms, plan.attempt, plan.name
+        ));
         return;
     };
     due.push((at, plan));
@@ -206,11 +209,22 @@ mod tests {
                 holds: 0,
             },
         );
-        if let Some((at, _)) = due.first() {
-            assert!(
+        match due.first() {
+            Some((at, _)) => assert!(
                 *at > Instant::now() + Duration::from_secs(86_400),
                 "饱和延迟必须排到极远，绝不回绕成近期重启"
-            );
+            ),
+            // 不可表示（checked_add 溢出）时丢弃是对的，但留痕必须带计划面
+            // （批773：只有名字时读日志无法判断是哪一次、延迟多大）
+            None => {
+                let lines = crate::rr3_log_query("退避不可表示", 1);
+                assert!(
+                    lines
+                        .iter()
+                        .any(|l| l.contains("attempt=5") && l.contains("delay_ms=")),
+                    "溢出丢弃必须点名 attempt 与 delay_ms: {lines:?}"
+                );
+            }
         }
         let kept = usize::from(!due.is_empty());
         rr3_schedule_due(
