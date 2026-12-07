@@ -272,6 +272,38 @@ fn stale_kind_msg() {
     assert!(r.rr3_logs_take().is_empty(), "同一身份 64 次内不重复刷屏");
 }
 
+/// 留痕闸上限（批769）：键由对端输入生成（主题/换代 task），撞上限后不再新建
+/// 键（内存有界），到顶只点一次名；已有键与拒绝总数照常。
+#[test]
+fn deny_log_capped() {
+    let mut r = RrdRegistry::new(1000);
+    let deny = Rr3PublishDeny::NotRegistered { topic: "x".into() };
+    let over = RR3_DENY_LOG_MAX + 20;
+    for i in 0..over {
+        r.rr3_reg_note_deny("rr3-sima", &format!("rr3-sima/t{i}"), &deny);
+    }
+    let logs = r.rr3_logs_take();
+    assert_eq!(r.rr3_reg_denied(), over as u32, "拒绝总数照常累加");
+    assert!(
+        r.deny_logged.len() <= RR3_DENY_LOG_MAX,
+        "节流表不得超过上限（实得 {}）",
+        r.deny_logged.len()
+    );
+    assert_eq!(
+        logs.iter().filter(|l| l.contains("节流表已满")).count(),
+        1,
+        "到顶只点一次名"
+    );
+    let after = format!("rr3-sima/t{}", RR3_DENY_LOG_MAX + 5);
+    assert!(
+        !logs.iter().any(|l| l.contains(&after)),
+        "到顶后新键不再逐键点名"
+    );
+    // 已有键在到顶后仍可计数与点名（第 65 次再报）
+    let key = "rr3-sima\u{1}rr3-sima/t0";
+    assert!(r.deny_logged.contains_key(key), "已有键必须保留");
+}
+
 /// 低电沿 + 身份门同一临界区（批625）：换代后的旧 task 不得改全局低电旗
 /// ——否则旧连接能在低电段清旗，放行新 spawn。
 #[test]

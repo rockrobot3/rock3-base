@@ -15,6 +15,7 @@ impl RrdRegistry {
             boot_names: Vec::new(),
             denied_publish: 0,
             deny_logged: BTreeMap::new(),
+            deny_full_noted: false,
             crash_streak: BTreeMap::new(),
             owned: BTreeSet::new(),
             stopped: BTreeSet::new(),

@@ -83,11 +83,8 @@ impl RrdRegistry {
     /// 行只进 `pending_logs`，由 [`crate::registry::rr3_reg_with`] 放锁后落盘。
     pub fn rr3_reg_note_deny(&mut self, name: &str, topic: &str, deny: &Rr3PublishDeny) {
         self.rr3_reg_note_denied();
-        let key = format!("{name}\u{1}{topic}");
-        let n = {
-            let slot = self.deny_logged.entry(key).or_insert(0);
-            *slot = slot.saturating_add(1);
-            *slot
+        let Some(n) = self.rr3_deny_slot(format!("{name}\u{1}{topic}")) else {
+            return;
         };
         if n % 64 == 1 {
             self.pending_logs.push(format!(
@@ -108,15 +105,36 @@ impl RrdRegistry {
     /// **不碰** `denied_publish`：那个数的口径只绑"被拒的越权发布"，身份面拒收
     /// 不是越权。`stale` 由 [`Self::rr3_reg_pub_gate`] 在同一临界区给出。
     pub fn rr3_reg_note_stale(&mut self, name: &str, src_task: u64, stale: &Rr3Stale) {
-        let key = format!("{name}\u{1}task:{src_task}");
-        let n = {
-            let slot = self.deny_logged.entry(key).or_insert(0);
-            *slot = slot.saturating_add(1);
-            *slot
+        let Some(n) = self.rr3_deny_slot(format!("{name}\u{1}task:{src_task}")) else {
+            return;
         };
         if n % 64 == 1 {
             self.pending_logs.push(format!(
                 "发布拒收 {name}(task={src_task})：{stale}，Event 不入总线、低电兜底不参与（累计 {n} 次，此后每 64 次再报）"
+            ));
+        }
+    }
+
+    /// 留痕闸槽（批769）：键由对端可控输入生成，表必须有上限——未达上限时
+    /// 新建键并计数，到顶后**不再新建**（不逐键点名），仅返回 None；已有键
+    /// 照常计数。两种键（`name␁topic` / `name␁task:N`）共用同一张表与上限。
+    fn rr3_deny_slot(&mut self, key: String) -> Option<u64> {
+        if !self.deny_logged.contains_key(&key) && self.deny_logged.len() >= RR3_DENY_LOG_MAX {
+            self.rr3_deny_full_note();
+            return None;
+        }
+        let slot = self.deny_logged.entry(key).or_insert(0);
+        *slot = slot.saturating_add(1);
+        Some(*slot)
+    }
+
+    /// 到顶点名（恰一次）：新键因表满被拒建时落一行，运维据此知道"后续新键
+    /// 不再逐键点名"，而不是以为坏发布突然消失。
+    fn rr3_deny_full_note(&mut self) {
+        if !self.deny_full_noted {
+            self.deny_full_noted = true;
+            self.pending_logs.push(format!(
+                "发布拒绝节流表已满 {RR3_DENY_LOG_MAX} 键：后续新键不再逐键点名（拒绝总数与应答照常）"
             ));
         }
     }
