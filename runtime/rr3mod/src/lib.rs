@@ -16,6 +16,11 @@
 /// rrd spawn 注入的 manifest 绝对路径（supervisor 契约；模块侧本地常量随批退役）。
 pub const RR3_MANIFEST_ENV: &str = "RR3_MANIFEST";
 
+/// secrets 文件体量上界（64 KiB；面板写面与云端读面共用同一真值点，批811）：
+/// 文件是 `{ref: 短凭据}` 小表，超过即坏档或误指（日志/镜像被指成 secrets）——
+/// 运行期读者（面板线程/云调用）的内存不得由文件体量决定，超界按坏档拒读。
+pub const RR3_SECRETS_FILE_MAX: u64 = 64 * 1024;
+
 #[cfg(unix)]
 mod boot;
 #[cfg(unix)]
