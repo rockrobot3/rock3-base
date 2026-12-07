@@ -78,6 +78,19 @@ fn stage_sink(root: &Root, tag: &str) -> PathBuf {
 fn first_life(profile: &Path, tag: &str) {
     let mut rrd1 =
         RrdTest::rr3_start_profile_env(tag, profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
+    // 横幅点名落盘路径（批760）：必须等于 `<socket>.log/rrd.log`——打印别的路径
+    // 会让运维照它去找崩溃现场却找不到；路径由 sink 单点返回，这里对派生规则取值。
+    let sink_line = rrd1.rr3_wait_log("rrd 日志落盘: ");
+    let shown = sink_line
+        .split_once("rrd 日志落盘: ")
+        .and_then(|(_, rest)| rest.split_once('（').map(|(p, _)| p))
+        .expect("启动行应带落盘路径");
+    let want = rr3_test_log_dir(&rr3_test_sock(tag)).join("rrd.log");
+    assert_eq!(
+        shown,
+        want.display().to_string(),
+        "横幅路径须等于 <socket>.log/rrd.log"
+    );
     let spawn_pb = rrd1.rr3_wait_log("spawn rr3-pb pid=");
     let pb_running = rr3_wait_until(
         || {
