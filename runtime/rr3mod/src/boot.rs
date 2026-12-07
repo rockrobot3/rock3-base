@@ -39,9 +39,14 @@ fn rr3_manifest_load() -> Result<(String, String), String> {
 }
 
 /// 配置装载与解析：路径投影 → 读文本 → 调用方解析器。
+///
+/// 解析拒绝也点名实际读的文件（批797）：值域拒因只含段/键名，而"哪个文件"
+/// 只有这里知道——`RR3_*_CONFIG` 覆盖时，运维看退出行即可定位，不必再猜
+/// manifest 同目录还是 env 指向的那份。
 fn rr3_cfg_parse<C>(cfg: &Rr3ModConfig<C>, manifest_path: &str) -> Result<C, String> {
+    let path = rr3_config_path(cfg.config_env, manifest_path);
     let text = load_config_text(cfg.config_env, manifest_path)?;
-    (cfg.parse_config)(&text)
+    (cfg.parse_config)(&text).map_err(|e| format!("config {path} 拒绝: {e}"))
 }
 
 /// config 路径解析单点（方案 §2.4）：`config_env` 设了读 env 路径；未设读
@@ -150,6 +155,28 @@ mod tests {
         assert_eq!(p, alt.to_string_lossy());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "from = \"env\"\n");
         std::env::remove_var("RR3MOD_TEST_CFG_ENV_P");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 解析拒绝点名实际读的 config 文件（批797）：键级拒因在解析器里，文件
+    /// 归属由 bootstrap 补——env 覆盖时尤其需要（否则只看到 "[rr3-x.y]"）。
+    #[test]
+    fn cfg_parse_err_names_path() {
+        let dir = rr3_tmp_dir("cfg-rej");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("manifest.toml");
+        std::fs::write(&manifest, "[manifest]\nname = \"x\"\n").unwrap();
+        std::fs::write(dir.join("config.toml"), "bad = 1\n").unwrap();
+        let cfg: Rr3ModConfig<()> = Rr3ModConfig {
+            config_env: None,
+            parse_config: |_| Err("坏值".to_string()),
+        };
+        let err = rr3_cfg_parse(&cfg, manifest.to_str().unwrap()).unwrap_err();
+        assert!(err.starts_with("config "), "文案须以文件开头: {err}");
+        assert!(
+            err.contains("config.toml") && err.contains("坏值"),
+            "须同时点名文件与拒因: {err}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
