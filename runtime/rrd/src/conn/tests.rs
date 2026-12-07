@@ -51,6 +51,22 @@ fn write_counted() {
     drop(peer);
 }
 
+/// 写超时文案（批762）：除 dst 与时限外必须点名**本帧载荷字节数**——同样 5s
+/// 不收，小帧查对端卡死、大帧查消费者吞吐，缺这一项只能靠猜。归属口径（读者
+/// 线程收尾、不由本行断言生死）也须在同一行里。
+#[test]
+fn wr_timeout_msg_shape() {
+    let frame = rr3_out_frame(Rr3PayloadType::Notification, 9, &[0u8; 300]);
+    let msg = super::reply::rr3_wr_timeout_msg(&frame, &"WouldBlock");
+    assert!(msg.contains("dst=9"), "{msg}");
+    assert!(msg.contains("5s"), "须给单帧时限: {msg}");
+    assert!(
+        msg.contains(&format!("{}B", frame.payload.len())),
+        "须给本帧字节数: {msg}"
+    );
+    assert!(msg.contains("读者线程"), "须给生死归属: {msg}");
+}
+
 /// 应答写失败必须置写死标志（批615）：对端已关时写返回 EPIPE，而一次失败可能
 /// 已写出半个帧——读者线程只在标志置位后收尾，绝不在残帧流上继续补应答。
 #[test]

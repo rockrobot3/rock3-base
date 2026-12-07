@@ -30,15 +30,24 @@ pub(super) fn rr3_write(out: &Arc<Mutex<UnixStream>>, frame: &Rr3Frame) -> bool 
     // 处置不同（前者查慢消费者，后者查进程/句柄），日志与计数都要分开。
     if timed_out {
         RR3_WRITE_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-        rr3_log(&format!(
-            "写帧超时 dst={}：对端 {}s 不收（写面逐帧判定；读者线程见写死标志即收尾，不由此行断言生死）（{e}）",
-            frame.header.dst_task,
-            RR3_FAN_WRITE_TIMEOUT.as_secs()
-        ));
+        rr3_log(&rr3_wr_timeout_msg(frame, &e));
     } else {
         rr3_log(&format!("写帧失败 dst={}: {e}", frame.header.dst_task));
     }
     false
+}
+
+/// 写超时文案的单点（批762）：dst、时限与**本帧载荷字节数**。同样 5s 不收，
+/// 小帧指向对端卡死，大帧指向消费者吞吐或单帧过大——缺字节数只能靠猜。
+/// 累计读数在 `ctl.status.fan_write_timeout`；生死归属见 [`rr3_write`]。
+pub(super) fn rr3_wr_timeout_msg(frame: &Rr3Frame, e: &dyn std::fmt::Display) -> String {
+    format!(
+        "写帧超时 dst={}：对端 {}s 不收（本帧载荷 {}B；写面逐帧判定；\
+         读者线程见写死标志即收尾，不由此行断言生死）（{e}）",
+        frame.header.dst_task,
+        RR3_FAN_WRITE_TIMEOUT.as_secs(),
+        frame.payload.len()
+    )
 }
 
 /// 持锁写一帧（零拷贝：头 128B 栈缓冲 + payload 两段 iovec 一次 `writev`），
