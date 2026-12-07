@@ -48,56 +48,21 @@ use crate::{rr3_lock, rr3_log, rr3_log_query};
 mod beat;
 mod ctl;
 mod handshake;
+mod peer;
 mod publish;
 mod read;
 mod reply;
 mod route;
+use peer::Rr3Peer;
 use reply::{
-    rr3_best_effort_id, rr3_err_send, rr3_out_frame, rr3_refuse, rr3_reply_err, rr3_reply_ok,
-    rr3_write, Rr3Flow,
+    rr3_best_effort_id, rr3_err_send, rr3_out_frame, rr3_refuse, rr3_rej_due, rr3_reply_err,
+    rr3_reply_ok, rr3_write, Rr3Flow,
 };
 
 /// writer 线程单帧写超时（0.0.8b 审计 B-5）：对端不收时 5s 内必须显形——
 /// 超时即写失败，writer 退出、通道 drop、fanout 走 Disconnected 回收。
 /// 取 5s 与面板/总线读超时同档：正常 Unix socket 写是 µs 级，5s 不可达 = 真卡死。
 const RR3_FAN_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// 一条已注册连接的身份证
-struct Rr3Peer {
-    task: u64,
-    name: String,
-    /// 写向坏死标志（批615）：任何一次写失败（含写超时与部分写）都可能把字节流
-    /// 截在帧中间——此后这条 socket 上的任何写入都不可信，对端会按错位的长度前缀
-    /// 解析后面的字节。writer 线程与应答路径都在失败时置位，读者线程在每帧处理前
-    /// 检查并按"连接断开"收尾（走标准死亡记账），不在残帧流上继续补应答。
-    write_dead: Arc<AtomicBool>,
-    /// 心跳被拒累计（批764）：拒心跳是**周期**事件（心跳间隔级），逐颗一行会在
-    /// 模块卡住时把日志环冲垮；点名按第 1 次与其后每 64 次（与拒绝记账同节奏）。
-    beat_rej: AtomicU64,
-}
-
-impl Rr3Peer {
-    /// 构造已注册连接的身份（构造单点）：任务号、登记名、写死标志共享，拒心跳
-    /// 计数从 0 起（批764）。
-    fn rr3_new(task: u64, name: String, write_dead: Arc<AtomicBool>) -> Self {
-        Self {
-            task,
-            name,
-            write_dead,
-            beat_rej: AtomicU64::new(0),
-        }
-    }
-
-    /// 标记写向已坏（幂等）：writer 与应答路径共用这一个位。
-    fn rr3_mark_write_dead(&self) {
-        self.write_dead.store(true, Ordering::Relaxed);
-    }
-
-    /// 写向是否已坏：读者线程的收尾判据。
-    pub(super) fn rr3_write_dead(&self) -> bool {
-        self.write_dead.load(Ordering::Relaxed)
-    }
-}
 
 /// daemon 每接受一个连接构造一份
 pub struct Rr3ConnCtx {

@@ -18,6 +18,7 @@
 //! 谁发、值多少都已知，省掉第二条订阅链。
 
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -88,13 +89,7 @@ fn rr3_pub_body(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, body: &[u8]) -> Resu
     match serde_json::from_slice::<Value>(body) {
         Ok(v) => Ok(v),
         Err(e) => {
-            rr3_reply_err(
-                out,
-                me,
-                rr3_best_effort_id(body),
-                Rr3StatusCode::Invalid,
-                &format!("Event 体必须是 JSON 对象: {e}"),
-            );
+            rr3_pub_bad(out, me, body, &format!("Event 体必须是 JSON 对象: {e}"));
             Err(Rr3Flow::Keep)
         }
     }
@@ -110,16 +105,31 @@ fn rr3_pub_topic<'a>(
     match rr3_rpc_topic_ref(parsed) {
         Ok(t) => Ok(t),
         Err((_, msg)) => {
-            rr3_reply_err(
-                out,
-                me,
-                rr3_best_effort_id(body),
-                Rr3StatusCode::Invalid,
-                &msg,
-            );
+            rr3_pub_bad(out, me, body, &msg);
             Err(Rr3Flow::Keep)
         }
     }
+}
+
+/// 发布体形状被拒（批765）：错误帧照发，但点名按每连接第 1/64 次——坏形发布
+/// 可能出现在热路径上（音频/交互链每片一条 Event），逐帧一行会把日志环冲垮。
+/// 与心跳拒收同一节奏（`rr3_rej_due`）；形状错仍**不计数** `denied_publish`
+/// （那个数只绑越权发布）。
+fn rr3_pub_bad(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, body: &[u8], why: &str) {
+    let n = me.pub_bad.fetch_add(1, Ordering::Relaxed) + 1;
+    if rr3_rej_due(n) {
+        rr3_log(&format!(
+            "发布体被拒 {}(task={})：{why}（累计 {n} 次，此后每 64 次再报）",
+            me.name, me.task
+        ));
+    }
+    rr3_err_send(
+        out,
+        me,
+        rr3_best_effort_id(body),
+        Rr3StatusCode::Invalid,
+        why,
+    );
 }
 
 /// 归属门判定：拒则记拒次并带回拒因。
@@ -138,6 +148,10 @@ fn rr3_pub_check(ctx: &Rr3ConnCtx, me: &Rr3Peer, topic: &str) -> Option<Rr3Publi
 
 /// 归属门（三层归属检查的应答侧）：拒则计数 + 回错误帧 + `Some(Keep)`；
 /// 放行返回 `None`。三种归属拒法都不断连（与 src_task 伪造同一口径）。
+///
+/// 应答帧**不另落"应答错误"行**（批765）：`rr3_reg_note_deny` 已按
+/// `(name, topic)` 首见 + 每 64 次点名，那是本拒法的唯一审计行；再逐帧打一行
+/// 只会让越权刷屏绕过节流、把日志环冲垮。
 fn rr3_pub_gate(
     out: &Arc<Mutex<UnixStream>>,
     ctx: &Rr3ConnCtx,
@@ -146,7 +160,7 @@ fn rr3_pub_gate(
     topic: &str,
 ) -> Option<Rr3Flow> {
     let e = rr3_pub_check(ctx, me, topic)?;
-    rr3_reply_err(
+    rr3_err_send(
         out,
         me,
         rr3_best_effort_id(body),

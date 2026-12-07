@@ -67,6 +67,17 @@ fn wr_timeout_msg_shape() {
     assert!(msg.contains("读者线程"), "须给生死归属: {msg}");
 }
 
+/// 拒收点名节奏（批765）：首见放行、其后每 64 次——心跳与发布体两路共用这一个
+/// 判据，任何一路改成别的节奏都会在这里显形。
+#[test]
+fn rej_due_cadence() {
+    assert!(rr3_rej_due(1), "首见必须点名");
+    assert!(!rr3_rej_due(2), "第二次不重复");
+    assert!(!rr3_rej_due(64), "第 64 次仍不重复");
+    assert!(rr3_rej_due(65), "第 65 次再点名");
+    assert!(!rr3_rej_due(0), "0 不是任何一次计数");
+}
+
 /// 心跳拒因（批764）：两态各有下一步，不得再合回一句"已过期或不在册"；
 /// 也不得把"已判死"引向重注册（Failed 条目补心跳无效，重注册只在退场后成立）。
 #[test]

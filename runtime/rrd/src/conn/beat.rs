@@ -43,7 +43,7 @@ pub(super) fn rr3_beat_handle(
 fn rr3_beat_reject(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, id: u64, beat: Rr3Beat) {
     let why = rr3_beat_why(beat);
     let n = me.beat_rej.fetch_add(1, Ordering::Relaxed) + 1;
-    if n % 64 == 1 {
+    if rr3_rej_due(n) {
         rr3_log(&format!(
             "心跳被拒 {}(task={})：{why}（累计 {n} 次，此后每 64 次再报）",
             me.name, me.task
