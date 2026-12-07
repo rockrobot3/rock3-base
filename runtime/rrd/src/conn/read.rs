@@ -134,8 +134,11 @@ fn rr3_read_step(
 fn rr3_read_err(e: &Rr3FrameError, last_frame: Instant, idle_ms: u64) -> String {
     let idle = last_frame.elapsed().as_millis() as u64;
     if idle_ms > 0 && idle >= idle_ms {
+        // 口径自洽（批761）：旧文案"上界 = 2 × 看门狗 {idle_ms}ms"会把上界本身
+        // 当成看门狗窗口读；两个数一起给，读者不必自己做除法。
+        let watchdog = idle_ms / 2;
         format!(
-            "静默超时：{idle}ms 无完整帧（上界 = 2 × 看门狗 {idle_ms}ms），\
+            "静默超时：{idle}ms 无完整帧（上界 {idle_ms}ms = 2 × 看门狗 {watchdog}ms），\
              本连接回收；判死与重启归看门狗一拍"
         )
     } else {
@@ -146,6 +149,21 @@ fn rr3_read_err(e: &Rr3FrameError, last_frame: Instant, idle_ms: u64) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 读错文案两分支（批761）：静默超时须同时给出上界与看门狗窗（口径自洽），
+    /// 未到上界的读错走通用分支、不冒充超时。
+    #[test]
+    fn read_err_message_shape() {
+        let old = Instant::now()
+            .checked_sub(Duration::from_millis(2_500))
+            .expect("时钟");
+        let msg = rr3_read_err(&Rr3FrameError::Closed, old, 2_000);
+        assert!(msg.contains("上界 2000ms"), "{msg}");
+        assert!(msg.contains("看门狗 1000ms"), "上界须能让出看门狗窗: {msg}");
+        let fresh = Instant::now();
+        let plain = rr3_read_err(&Rr3FrameError::Closed, fresh, 2_000);
+        assert!(!plain.contains("静默超时"), "未到上界不得冒充超时: {plain}");
+    }
 
     /// 对端已走时设读上界失败（macOS EINVAL）不得判故障：放行让读循环拿 EOF，
     /// 收尾按干净断开记账。活对端与无上界分支同样 Ok。
