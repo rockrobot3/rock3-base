@@ -6,6 +6,18 @@
 
 use super::*;
 
+/// boots 自增饱和（批775）：坏档把 boots 写成 u64::MAX 时，启动路径不得
+/// debug panic / release 回绕——撞顶停住，"boots 只增"语义不被破坏。
+#[test]
+fn boot_bump_saturates() {
+    let mut t = BTreeMap::new();
+    rr3_ctr_boot_bump(&mut t);
+    assert_eq!(t[RR3_COUNTERS_BOOTS_KEY], 1);
+    t.insert(RR3_COUNTERS_BOOTS_KEY.into(), u64::MAX);
+    rr3_ctr_boot_bump(&mut t);
+    assert_eq!(t[RR3_COUNTERS_BOOTS_KEY], u64::MAX, "饱和后停在原值");
+}
+
 fn tmpdir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "rrd-counters-t-{tag}-{}-{}",

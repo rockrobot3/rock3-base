@@ -350,11 +350,11 @@ pub(super) fn rr3_daemon_counters(shared: &Arc<Mutex<RrdRegistry>>) -> Option<Pa
         Some(path) => {
             let (mut table, note) = crate::counters::rr3_counters_load(path);
             if let Some(n) = note {
-                rr3_log(&format!("counters 启动加载按空表起账: {n}"));
+                // 批775：note 现在也覆盖"部分键被跳过"（表非空），旧文案"按空表起账"
+                // 在那个分支上就是假话。
+                rr3_log(&format!("counters 启动加载异常（其余照常起账）: {n}"));
             }
-            *table
-                .entry(crate::counters::RR3_COUNTERS_BOOTS_KEY.to_string())
-                .or_insert(0) += 1;
+            crate::counters::rr3_ctr_boot_bump(&mut table);
             rr3_lock(shared).rr3_reg_ctr_replace(table.clone());
             // 键数封面（可定位）：正常六模块远低于上界；逼近/超界说明历史异常键
             // 或故障模块换键，启动一行即见，不必等首拍心跳的拒键日志。

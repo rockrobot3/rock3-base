@@ -113,6 +113,14 @@ fn rr3_ctr_rows(map: serde_json::Map<String, Value>) -> (BTreeMap<String, u64>, 
     (out, note)
 }
 
+/// boots 自增（批775）：计数档可能被写坏成 `u64::MAX`，启动路径**不许**因自增
+/// 在 debug 下 panic、在 release 下回绕（回绕会破坏"boots 只增"的语义）。饱和
+/// 语义与运维计数归并同一条：撞顶停住，绝不回卷。
+pub fn rr3_ctr_boot_bump(table: &mut BTreeMap<String, u64>) {
+    let b = table.entry(RR3_COUNTERS_BOOTS_KEY.to_string()).or_insert(0);
+    *b = b.saturating_add(1);
+}
+
 /// 原子写序共享件（批N4 件四 I-20 下沉）：实现原样迁 `rr-ipc/src/persist.rs`
 /// （凭据面 modules/rr3-interact 不依赖 daemon crate，共享件须住双方公共最低层）。
 /// 本 re-export 保持 axis.rs 既有 `use crate::counters::rr3_atomic_store` 路径
