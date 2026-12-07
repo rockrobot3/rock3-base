@@ -128,7 +128,7 @@ fn rr3_ctl_payload(req_id: u64, result: &Result<Value, (Rr3StatusCode, String)>)
     }
 }
 
-/// ctl.status 读面：在册模块快照 + 越权发布计数（锁内取数、锁外组 JSON）。
+/// ctl.status 读面：在册模块快照 + 越权发布/慢消费者/拒心跳计数（锁内取数、锁外组 JSON）。
 fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
     let (modules, denied, fan_dropped) = {
         let g = rr3_lock(&ctx.shared);
@@ -152,6 +152,7 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
         "denied_publish": denied,
         "fan_dropped": fan_dropped,
         "fan_write_timeout": super::rr3_wr_timeouts(),
+        "beat_rejected": super::beat::rr3_beat_rejects(),
         "log_sink": sink.state,
         "log_sink_path": sink.path.map(|p| p.display().to_string()),
         "log_sink_max_us": sink.max_us,

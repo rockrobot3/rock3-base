@@ -14,7 +14,7 @@
 //! 慢过看门狗即误判死）。
 
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -37,10 +37,21 @@ pub(super) fn rr3_beat_handle(
     Ok(Rr3Flow::Keep)
 }
 
+/// 心跳被拒累计（批766）：日志按第 1/64 次节流，但**每一次**都要进数字——
+/// 模块拿着作废 task 持续喂狗时，点位读数（`ctl.status.beat_rejected`）比翻
+/// 日志更快看出"它在被拒"。与 `fan_write_timeout` 同一纪律：稳态恒 0。
+static RR3_BEAT_REJECTS: AtomicU64 = AtomicU64::new(0);
+
+/// 心跳被拒累计读口（`ctl.status.beat_rejected`）
+pub(super) fn rr3_beat_rejects() -> u64 {
+    RR3_BEAT_REJECTS.load(Ordering::Relaxed)
+}
+
 /// 拒心跳（批764）：回 `TimedOut` 并给出可执行的下一步；点名按第 1 次与其后每
 /// 64 次——心跳是周期帧，逐颗一行会在模块卡住时把日志环冲垮（旧路径经
 /// `rr3_reply_err` 无条件逐颗落一行，10Hz 心跳即 10 行/秒）。
 fn rr3_beat_reject(out: &Arc<Mutex<UnixStream>>, me: &Rr3Peer, id: u64, beat: Rr3Beat) {
+    RR3_BEAT_REJECTS.fetch_add(1, Ordering::Relaxed);
     let why = rr3_beat_why(beat);
     let n = me.beat_rej.fetch_add(1, Ordering::Relaxed) + 1;
     if rr3_rej_due(n) {

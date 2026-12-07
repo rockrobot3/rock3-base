@@ -86,6 +86,10 @@ fn assert_status_cols(v: &serde_json::Value) {
         "fanout 写超时累计必须在场（慢消费者点名）: {v}"
     );
     assert!(
+        v["result"]["beat_rejected"].is_u64(),
+        "拒心跳累计必须在场（作废 task 持续喂狗时不必翻日志）: {v}"
+    );
+    assert!(
         v["result"]["boot"]
             .as_str()
             .is_some_and(|s| s.contains("启动摘要")),
@@ -103,6 +107,7 @@ fn assert_status_cols(v: &serde_json::Value) {
     assert_eq!(
         keys,
         vec![
+            "beat_rejected",
             "boot",
             "ctr_store",
             "ctr_store_err",

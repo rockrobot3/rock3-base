@@ -115,8 +115,13 @@ fn rejected_beat_merges() {
     let ctx = rr3_test_ctx();
     let me = Rr3Peer::rr3_new(99, "rr3-sima".into(), Arc::new(AtomicBool::new(false)));
     let params = json!({"counters": {"drops": 3}});
+    let before = super::beat::rr3_beat_rejects();
     let flow = super::beat::rr3_beat_handle(&out, &ctx, &me, 7, &params).expect("应答应写成功");
     assert!(matches!(flow, Rr3Flow::Keep), "Rejected 不断连");
+    assert!(
+        super::beat::rr3_beat_rejects() > before,
+        "拒心跳必须进数字（日志节流不等于不计数，批766）"
+    );
     assert_eq!(
         rr3_lock(&ctx.shared)
             .rr3_reg_counters()
