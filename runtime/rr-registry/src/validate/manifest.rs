@@ -46,7 +46,7 @@ pub fn rr3_manifest_gate(path: &Path) -> Rr3ValidationReport {
 
 /// 读 manifest 文本；读不到即点名（路径原样上报）。
 fn rr3_manifest_text(path: &Path, errs: &mut Vec<String>) -> Option<String> {
-    let read = std::fs::read_to_string(path);
+    let read = crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX);
     if let Err(e) = &read {
         errs.push(format!("无法读取 manifest {}: {e}", path.display()));
     }
@@ -56,7 +56,7 @@ fn rr3_manifest_text(path: &Path, errs: &mut Vec<String>) -> Option<String> {
 /// 读主题契约文本（相对 manifest 定位）；读不到即点名。
 fn rr3_contract_read(path: &Path, errs: &mut Vec<String>) -> Option<(PathBuf, String)> {
     let contract_path = rr3_contract_path(path);
-    let read = std::fs::read_to_string(&contract_path);
+    let read = crate::read::rr3_text_read(&contract_path, crate::read::RR3_TEXT_FILE_MAX);
     if let Err(e) = &read {
         errs.push(format!(
             "无法读取主题契约 {}（manifest 交叉校验需要它）: {e}",

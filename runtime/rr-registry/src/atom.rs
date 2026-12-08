@@ -101,15 +101,16 @@ pub fn rr3_atom_gate(path: &Path) -> Vec<String> {
 
 /// 读 atom manifest 与其格位契约两份文本（任一读不到即点名回错）。
 fn rr3_atom_texts(path: &Path) -> Result<(String, String), Vec<String>> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| vec![format!("无法读取 atom manifest {}: {e}", path.display())])?;
     let slots_path = rr3_atom_slots_path(path);
-    let slots_text = std::fs::read_to_string(&slots_path).map_err(|e| {
-        vec![format!(
-            "无法读取格位契约 {}（atom 查册门需要它）: {e}",
-            slots_path.display()
-        )]
-    })?;
+    let slots_text = crate::read::rr3_text_read(&slots_path, crate::read::RR3_TEXT_FILE_MAX)
+        .map_err(|e| {
+            vec![format!(
+                "无法读取格位契约 {}（atom 查册门需要它）: {e}",
+                slots_path.display()
+            )]
+        })?;
     Ok((text, slots_text))
 }
 

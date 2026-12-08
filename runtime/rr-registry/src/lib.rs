@@ -13,6 +13,7 @@ pub mod composite;
 pub mod depends;
 pub mod devices;
 pub mod platform;
+mod read;
 pub mod roles;
 pub mod schema;
 pub mod slots;
