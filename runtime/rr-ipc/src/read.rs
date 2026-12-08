@@ -33,10 +33,18 @@ pub fn rr3_text_read(path: &Path, max: u64) -> Result<String, Error> {
 
 /// 带帽读尽字节（摘要/比对面用）：读取量由 `max` 决定，不由文件体量。
 pub fn rr3_bytes_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
+    let bytes = rr3_head_read(path, max)?;
+    rr3_text_cap(&bytes, max)?;
+    Ok(bytes)
+}
+
+/// 读至多 `max + 1` 字节的基元（批835）：多读的 1 字节交给调用方判"是否还有
+/// 余量"——[`rr3_bytes_read`] 据此判超界拒档，证据头块据此判截断。本函数不判
+/// 超界、不折错误，读取量由 `max` 封顶。
+pub fn rr3_head_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
     let f = File::open(path)?;
     let mut bytes = Vec::new();
     f.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
-    rr3_text_cap(&bytes, max)?;
     Ok(bytes)
 }
 
@@ -85,6 +93,15 @@ mod tests {
         let e = rr3_text_read(&p, 8).expect_err("超界必须拒");
         assert_eq!(e.kind(), ErrorKind::InvalidData, "{e:?}");
         assert!(format!("{e}").contains("过大（> 上限 8 字节"), "{e}");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// 基元只封顶不判超界：多 1 字节照读（超界/截断判定归调用方）
+    #[test]
+    fn head_read_keeps_extra() {
+        let p = tmp("head.toml");
+        std::fs::write(&p, b"123456789").unwrap();
+        assert_eq!(rr3_head_read(&p, 8).unwrap().len(), 9);
         let _ = std::fs::remove_file(&p);
     }
 

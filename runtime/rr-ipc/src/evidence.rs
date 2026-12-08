@@ -11,7 +11,6 @@
 //! （rr3-interact）与装载期（rrd）经依赖面纪律只剩这条共同可达路径。
 
 use std::format;
-use std::fs;
 use std::path::Path;
 use std::string::{String, ToString};
 use std::vec::Vec;
@@ -111,13 +110,10 @@ fn rr3_ev_read(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("证据文件 {} 非 UTF-8: {e}", path.display()))
 }
 
-/// 带帽读尽头块（多读 1 字节仅为判定超界；读取失败文案与旧内联 map_err 逐字同）。
+/// 带帽读尽头块（多读 1 字节仅为判定截断；机制在 [`crate::read::rr3_head_read`]，
+/// 批835 收口——本文件不再自持 open/take/read 一段）。
 fn rr3_ev_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|f| f.take(RR3_EVIDENCE_HEAD_MAX + 1).read_to_end(&mut bytes))
-        .map(|_| bytes)
+    crate::read::rr3_head_read(path, RR3_EVIDENCE_HEAD_MAX)
         .map_err(|e| format!("证据文件读不到（{}）: {e}", path.display()))
 }
 
