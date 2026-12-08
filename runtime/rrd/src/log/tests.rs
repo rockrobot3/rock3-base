@@ -100,6 +100,17 @@ fn log_dir_locks_mode() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// 尾块读取按块封顶（批833）：源端仍有数据也只读一块——"算完 start 后别处
+/// 仍在 append"不得让回填内存随文件增长；不足一块读尽。
+#[test]
+fn backfill_tail_read_capped() {
+    let mut long = std::io::repeat(b'x').take(RR3_LOG_BACKFILL_TAIL_BYTES * 4);
+    let got = rr3_tail_read(&mut long).expect("读尽必有值");
+    assert_eq!(got.len() as u64, RR3_LOG_BACKFILL_TAIL_BYTES, "只读一块");
+    let mut short = std::io::repeat(b'x').take(7);
+    assert_eq!(rr3_tail_read(&mut short).unwrap().len(), 7, "不足一块读尽");
+}
+
 /// 回填行集（批N5 件二笔2）：取尾 cap 行、push_front 消费序（最新在前）；
 /// drop_first 只丢块首可能截断的半行；空文本回填空。
 #[test]

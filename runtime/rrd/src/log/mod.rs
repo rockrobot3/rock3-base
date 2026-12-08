@@ -213,15 +213,17 @@ fn rr3_backfill_merged(mut new: Vec<String>, old: Vec<String>, cap: usize) -> Ve
     new
 }
 
+/// 回填尾块字节数（有界 64KB）：512 行兜底 × 常见行长 ~80B 满配有余。读量由
+/// 本常量决定，不由文件体量或读取期间的追加决定（批833）。
+const RR3_LOG_BACKFILL_TAIL_BYTES: u64 = 64 * 1024;
+
 /// 读日志尾块（有界 64KB）：返回（有损解码文本，块首是否残行）；任何 IO 失败
 /// 回 None——回填是观测面兜底，不阻断 boot。
 fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
-    // 从尾块取（append 不轮转下文件无界，整读违背"有界"本意）。64KB 对兜底
-    // 容量 512 行 × 常见行长 ~80B 满配有余；起点不在文件头时块首行可能截断，
-    // 丢弃（rr3_backfill_lines 的 drop_first）。
-    const RR3_LOG_BACKFILL_TAIL_BYTES: u64 = 64 * 1024;
+    // 从尾块取（append 不轮转下文件无界，整读违背"有界"本意）；起点不在文件头
+    // 时块首行可能截断，丢弃（rr3_backfill_lines 的 drop_first）。
     let start = len.saturating_sub(RR3_LOG_BACKFILL_TAIL_BYTES);
     // 起点前一个字节决定块首行是否残行：上一行以 '\n' 收尾即块首行完整，
     // 不必丢（旧序无条件丢，每重启白丢一行历史）；读不到按残行保守处理。
@@ -233,13 +235,23 @@ fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
         }
     }
     f.seek(SeekFrom::Start(start)).ok()?;
-    // 按字节读到尾块、有损解码：尾块起点常落在多字节字符中间（中文日志每行
-    // 都可能是），旧序 `read_to_string` 遇非 UTF-8 边界整块 Err，回填被静默
-    // 跳过＝重启后环里没有崩溃前的行；块首残行由 drop_first 丢弃。
-    let mut bytes = Vec::new();
-    f.read_to_end(&mut bytes).ok()?;
+    let bytes = rr3_tail_read(&mut f)?;
+    // 有损解码：尾块起点常落在多字节字符中间（中文日志每行都可能是），旧序
+    // `read_to_string` 遇非 UTF-8 边界整块 Err，回填被静默跳过＝重启后环里没有
+    // 崩溃前的行；块首残行由 drop_first 丢弃。
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Some((text, rr3_tail_partial(prev, start)))
+}
+
+/// 尾块读尽（至多一块）：读取量由块常量封顶，不由文件体量或读取期间的追加
+/// 决定——旧序 `read_to_end` 在"算完 start 后别处仍在 append"时会把新增量一并
+/// 读进内存，"有界 64KB"只写在注释里、不在代码里。
+fn rr3_tail_read(r: &mut impl Read) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    r.take(RR3_LOG_BACKFILL_TAIL_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 /// 尾块首行是否残行（纯函数）：起点在文件头不算；否则看起点前一字节——上一行
