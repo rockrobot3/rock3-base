@@ -159,7 +159,7 @@ fn wiring_violation() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// 接线路径推导：profiles/<机>.toml → hardware/<机>/wiring.toml；
+/// 接线路径推导：profiles/<机>.toml → hardware/machines/<机>.toml；
 /// 装配单不存在 = 路径不可推导（canonicalize 的 ENOENT 口径）
 #[test]
 fn wiring_layout() {
@@ -171,7 +171,10 @@ fn wiring_layout() {
     // 比对基准必须是规范化后的根目录：推导走 canonicalize（macOS 的 /tmp 是
     // /private/tmp 的符号链接），拿夹具原始路径比对会红在系统布局上
     let root_canon = std::fs::canonicalize(&dir).unwrap();
-    let want = root_canon.join("hardware").join("mini").join("wiring.toml");
+    let want = root_canon
+        .join("hardware")
+        .join("machines")
+        .join("mini.toml");
     assert_eq!(rr3_wiring_path(&p).unwrap(), want);
     let e = rr3_wiring_path(Path::new("/nonexistent/nope.toml")).expect_err("读不到装配单必须致命");
     assert!(e.contains("无法解析为绝对路径"), "{e}");

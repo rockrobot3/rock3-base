@@ -13,7 +13,7 @@ pub struct Rr3DomainWritePaths {
     pub slots: PathBuf,
     pub roles: PathBuf,
     pub devices: PathBuf,
-    /// 机型接线档（`hardware/<stem>/wiring.toml` 记账成员；axis 落点的目录锚）
+    /// 机型接线档（`hardware/machines/<stem>.toml` 记账成员；axis 落点的目录锚）
     pub wiring: PathBuf,
     /// 平台事实表目录（`contracts/platform/<chip>.toml` 记账成员的父目录）
     pub platform_dir: PathBuf,
@@ -33,10 +33,12 @@ enum Rr3PathSlot {
 /// 成员分类（纯函数）：不认识 = None（topics.toml 等非写口成员不取）。
 /// 分类单点在这里，主循环只做"放位"，成员口径变化只改这一处。
 fn rr3_path_slot(member: &str) -> Option<Rr3PathSlot> {
-    // 前缀/后缀成对判据（表驱动：成员口径变化只改这张表）
+    // 前缀/后缀成对判据（表驱动：成员口径变化只改这张表）。
+    // 机型册扁平为 `hardware/machines/<machine>.toml`；真值集只登记机型文件与
+    // axis 目录，不含 axis 目录下的 `.toml`，故本规则不会误匹配轴档案。
     let rules = [
         ("profiles/", ".toml", Rr3PathSlot::Profile),
-        ("hardware/", "/wiring.toml", Rr3PathSlot::Wiring),
+        ("hardware/machines/", ".toml", Rr3PathSlot::Wiring),
     ];
     for (prefix, suffix, slot) in rules {
         if member.starts_with(prefix) && member.ends_with(suffix) {
@@ -74,7 +76,7 @@ pub fn rr3_write_paths(truth_set: &[Rr3TruthSetEntry]) -> Result<Rr3DomainWriteP
         wiring: rr3_path_at(
             truth_set,
             Rr3PathSlot::Wiring,
-            "hardware/<stem>/wiring.toml",
+            "hardware/machines/<stem>.toml",
         )?,
         platform_dir: rr3_path_at(
             truth_set,

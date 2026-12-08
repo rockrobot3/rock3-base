@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 执行件档案装载器（`hardware/<形态>/axis/<instance>.toml`）：行程的真值点。
+//! 执行件档案装载器（`hardware/machines/axis/<machine>-<axis>.toml`）：行程的真值点。
 //!
 //! 本模块只做装载机制——白名单、全键必填、类型派发、外键对账、错误全收集；键级域界与
 //! 自洽判据是策略，逐键写在 [`rr3_act_prof_parse`] 一处。角域 0..=180 这类器件事实不

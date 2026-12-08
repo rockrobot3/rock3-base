@@ -57,7 +57,7 @@ rr3-act = ["act.servo", "act.led", "act.relay"]
     include_str!("../src/testdata/pin_servo_pan.toml"),
 );
 
-/// 轴档案夹具（hardware/<形态>/axis/pan.toml，件二装载器落位；批N3 件三）：
+/// 轴档案夹具（hardware/machines/axis/default-pan.toml，件二装载器落位；批N3 件三）：
 /// 已标定 + 挡块在册——执行轴状态投影 `calibrated=true,hard_stop=yes`，Auto 放行，
 /// 既有 servo 点名断言不红；拒动语义由模块单测钉（e2e 只钉注入链路通）。
 /// 值面参照件二 §4.4 示例档（(center,lo,hi) = (90,60,120)）。

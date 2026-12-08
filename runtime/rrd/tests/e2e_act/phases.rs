@@ -36,9 +36,9 @@ pub(super) fn stage_profile(root: &E2eRoot, bin: &Path) -> PathBuf {
     let a = root
         .dir
         .join("hardware")
-        .join("default")
+        .join("machines")
         .join("axis")
-        .join("pan.toml");
+        .join("default-pan.toml");
     std::fs::create_dir_all(a.parent().unwrap()).expect("建 axis 目录");
     std::fs::write(&a, AXIS_PAN).expect("写轴档案");
     profile

@@ -84,8 +84,8 @@ fn paths_set_entries() {
             "/x/contracts/platform/esp32.toml",
         ),
         ts_entry(
-            "hardware/esp32-mini/wiring.toml",
-            "/x/hardware/esp32-mini/wiring.toml",
+            "hardware/machines/esp32-mini.toml",
+            "/x/hardware/machines/esp32-mini.toml",
         ),
     ];
     let p = rr3_write_paths(&ts).expect("七成员应推全六路");
@@ -94,7 +94,7 @@ fn paths_set_entries() {
     assert_eq!(p.platform_dir, PathBuf::from("/x/contracts/platform"));
     assert_eq!(
         p.wiring,
-        PathBuf::from("/x/hardware/esp32-mini/wiring.toml")
+        PathBuf::from("/x/hardware/machines/esp32-mini.toml")
     );
 }
 

@@ -73,7 +73,7 @@ rr3-listenstub = ["act.servo"]
 const RR3_LISTEN_WIRING: &str = include_str!("../../src/testdata/wiring_bottom.toml");
 
 /// 造一份监听面夹具（`e2e_profile.rs` 的 Root 同一装机布局）：
-/// `<root>/profiles/default.toml`、`<root>/hardware/default/wiring.toml`、
+/// `<root>/profiles/default.toml`、`<root>/hardware/machines/default.toml`、
 /// `<root>/modules/rr3-listenstub/module.toml`——rr3_wiring_path 推导的
 /// 同一棵树；名字取套接字 stem，pid 级唯一）。
 /// **stub manifest 必须真实落盘**（P2 教训）：缺格模块的 manifest 也进装载第 7 步的
@@ -90,7 +90,7 @@ fn rr3_listen_profile(socket: &Path) -> (PathBuf, PathBuf) {
     let p = root.join("profiles").join("default.toml");
     std::fs::create_dir_all(p.parent().unwrap()).expect("建夹具 profiles 目录");
     std::fs::write(&p, RR3_LISTEN_PROFILE).expect("写监听面装配单");
-    let w = root.join("hardware").join("default").join("wiring.toml");
+    let w = root.join("hardware").join("machines").join("default.toml");
     std::fs::create_dir_all(w.parent().unwrap()).expect("建夹具 hardware 目录");
     std::fs::write(&w, RR3_LISTEN_WIRING).expect("写监听面接线档");
     let m = root

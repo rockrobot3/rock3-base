@@ -139,7 +139,7 @@ impl Root {
         .expect("stage 内存申报件 assemble.toml");
     }
 
-    /// 落装配单并同批 stage 接线档（`hardware/<形态>/wiring.toml`，与
+    /// 落装配单并同批 stage 接线档（`hardware/machines/<machine>.toml`，与
     /// [`crate::wiring::rr3_wiring_path`] 推导同一布局）——装载期
     /// 校验⑦要求装机档必在，缺省给 GOOD_WIRING，反例随后覆写。
     pub(super) fn write_profile(&self, name: &str, text: &str) -> PathBuf {
@@ -149,20 +149,24 @@ impl Root {
         p
     }
 
-    /// 落一份接线档到 `<root>/hardware/<装配单 stem>/wiring.toml`。
+    /// 落一份接线档到 `<root>/hardware/machines/<装配单 stem>.toml`。
     pub(super) fn write_wiring(&self, profile: &Path, text: &str) {
         let stem = profile
             .file_stem()
             .and_then(std::ffi::OsStr::to_str)
             .expect("夹具装配单须有文件名");
-        let w = self.dir.join("hardware").join(stem).join("wiring.toml");
+        let w = self
+            .dir
+            .join("hardware")
+            .join("machines")
+            .join(format!("{stem}.toml"));
         std::fs::create_dir_all(w.parent().expect("接线档必有父目录")).expect("建 hardware 目录");
         std::fs::write(&w, text).expect("写接线档");
     }
 
-    /// 落一份轴档案到 `<root>/hardware/<装配单 stem>/axis/<stem>.toml`（件二
+    /// 落一份轴档案到 `<root>/hardware/machines/axis/<machine>-<stem>.toml`（件二
     /// 装载器落位；批N3 件三执行轴状态投影的用例夹具，与 write_wiring 同一
-    /// 形态目录推导）。
+    /// 形态目录推导，文件名带机型前缀以按机型隔离）。
     pub(super) fn write_axis(&self, profile: &Path, stem: &str, text: &str) {
         let shape = profile
             .file_stem()
@@ -171,9 +175,9 @@ impl Root {
         let a = self
             .dir
             .join("hardware")
-            .join(shape)
+            .join("machines")
             .join("axis")
-            .join(format!("{stem}.toml"));
+            .join(format!("{shape}-{stem}.toml"));
         std::fs::create_dir_all(a.parent().expect("轴档案必有父目录")).expect("建 axis 目录");
         std::fs::write(&a, text).expect("写轴档案");
     }
@@ -186,7 +190,7 @@ impl Drop for Root {
 }
 
 /// 测试本地帮手：真契约三册（slots/roles/devices）+ 由装配单路径推导的接线档
-/// （`hardware/<形态>/wiring.toml`）——与 daemon `--profile` 正门同一条推导路，
+/// （`hardware/machines/<machine>.toml`）——与 daemon `--profile` 正门同一条推导路，
 /// 顺带把路径推导钉进每条用例。平台表目录同样走编译期真值（rr-registry 常量，
 /// 与真仓 contracts/platform 同一册——夹具不复制契约，真值同源纪律）。
 pub(super) fn boot_inputs(p: &Path) -> Result<Rr3ProfileBoot, String> {

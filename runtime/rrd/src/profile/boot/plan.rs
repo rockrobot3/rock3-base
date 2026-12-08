@@ -22,37 +22,46 @@ pub(crate) fn rr3_bindings_text(hardware: &BTreeMap<String, String>) -> String {
 }
 
 /// 轴档案全量装载（批N4 件九笔4 自 [`rr3_axis_state_text`] 拆出，零行为漂移）：
-/// 扫 `axis_dir`/*.toml（升序 = 确定性），全部合法装载（件二
+/// 扫 `axis_dir` 下本机 `*.toml`（升序 = 确定性），全部合法装载（件二
 /// [`crate::axis::rr3_act_profile_load`]，外键 = [[pin]] 的 pin_id 集——与档案
 /// `pin` 键同一语法，F-2：第二套语法一条校验都打不到），返回 (合法档案件,
 /// 坏件逐条点名)。目录读不到同零份（无 axis 目录 = 无档案）。拆出理由：
 /// 装配快照要的是**全量**合法档案件（面板出图要看见全部轴），投影函数只返回
 /// 消歧后的 (state_text, notes)、清单被丢弃——装载与投影两段各自可测可复用。
-/// axis 目录下的 `.toml` 档路径（读不到目录 = 零份），排序保确定性。
-fn rr3_axis_paths(axis_dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(axis_dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("toml"))
-        .collect();
-    files.sort();
-    files
-}
-
 pub(crate) fn rr3_axis_files_load(
     axis_dir: &Path,
+    machine: &str,
     pin_ids: &BTreeSet<String>,
 ) -> (Vec<crate::axis::Rr3AxisFile>, Vec<String>) {
     let mut notes = Vec::new();
-    let files = rr3_axis_paths(axis_dir);
+    let files = rr3_axis_paths(axis_dir, machine);
     let mut found = Vec::new();
     for f in &files {
         rr3_axis_file_take(f, pin_ids, &mut found, &mut notes);
     }
     (found, notes)
+}
+
+/// axis 目录下的本机 `.toml` 档路径（读不到目录 = 零份），排序保确定性。
+/// 共享 `hardware/machines/axis/` 后按文件名 `<machine>-` 前缀隔离：只取本机型的
+/// 轴档案（`<machine>-<axis>.toml`），别机档案不参与本机投影。
+fn rr3_axis_paths(axis_dir: &Path, machine: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(axis_dir) else {
+        return Vec::new();
+    };
+    let prefix = format!("{machine}-");
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("toml"))
+        .filter(|p| {
+            p.file_stem()
+                .and_then(|x| x.to_str())
+                .is_some_and(|stem| stem.starts_with(&prefix))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 /// 单份轴档归置：合法进 found，坏形逐条折进 notes（无档案是常态，不点名）。
@@ -91,6 +100,8 @@ fn rr3_axis_file_take(
 /// 读者数为 0"的 host 侧半边）。零份回空串且安静（无档案是常态起跑态）；坏件
 /// 逐条点名但不拒 boot（档案装载是降级面，与缺格/缺角色同档——模块侧折保守
 /// 缺省仍是安全向）；多份合法点名后同样空串。
+/// 机型隔离在装载层完成（[`rr3_axis_paths`] 的 `<machine>-` 前缀过滤），本函数
+/// 只吃已按机型收窄的清单，故无需再传 machine。
 pub(crate) fn rr3_axis_state_text(
     found: &[crate::axis::Rr3AxisFile],
     axis: &str,
@@ -193,7 +204,7 @@ fn rr3_truth_names(profile_stem: &str, chip: &str) -> Vec<String> {
     let mut names = vec![format!("profiles/{profile_stem}.toml")];
     names.extend(RR3_CONTRACT_BOOKS.iter().map(|b| format!("contracts/{b}")));
     names.push(format!("contracts/platform/{}", rr3_platform_file(chip)));
-    names.push(format!("hardware/{profile_stem}/wiring.toml"));
+    names.push(format!("hardware/machines/{profile_stem}.toml"));
     names
 }
 
@@ -201,7 +212,7 @@ fn rr3_truth_names(profile_stem: &str, chip: &str) -> Vec<String> {
 pub fn rr3_truth_set(p: &Rr3Profile, profile_stem: &str) -> Rr3RuntimeTruthSet {
     Rr3RuntimeTruthSet {
         files: rr3_truth_names(profile_stem, &p.platform_chip),
-        dirs: vec![format!("hardware/{profile_stem}/axis")],
+        dirs: vec!["hardware/machines/axis".to_string()],
     }
 }
 
@@ -220,7 +231,7 @@ pub struct Rr3TruthSetLocation {
 /// 再按 boot 臂输入映射本机实际路径——装配单本体 = `--profile` 定位、契约四册与
 /// 平台事实表 = `--contracts` join、接线档 = 接线布局推导产物。stem 提取与
 /// [`crate::wiring::rr3_wiring_path`] 同法（canonicalize 后取
-/// file_stem），保证成员名 `profiles/<stem>.toml` 与 `hardware/<stem>/wiring.toml`
+/// file_stem），保证成员名 `profiles/<stem>.toml` 与 `hardware/machines/<stem>.toml`
 /// 的 stem 同源。任何一条定位失败都带因报 Err（调用点在 boot 链验收之后，正常
 /// 到不了这里——失败即文件系统级异常，fail-closed 不带病记账）。
 pub fn rr3_truth_locations(

@@ -38,7 +38,7 @@ fn tmpdir(tag: &str) -> PathBuf {
     crate::test_fixtures::tmpdir_ns("rrd-axis-write-t-", tag)
 }
 
-/// 装机布局夹具：profiles/default.toml（形态名 = 文件名 stem）。Drop 清树，
+/// 装机布局夹具：profiles/default.toml（机型名 = 文件名 stem）。Drop 清树，
 /// 断言 panic 后 /tmp 不留残迹。
 struct Root {
     dir: PathBuf,
@@ -63,13 +63,13 @@ impl Root {
         p
     }
 
-    /// 装配链的落位（写入面推导的同一位置）：hardware/default/axis/
+    /// 装配链的落位（写入面推导的同一位置）：hardware/machines/axis/
     fn axis_dir(&self) -> PathBuf {
-        self.dir.join("hardware").join("default").join("axis")
+        self.dir.join("hardware").join("machines").join("axis")
     }
 
     fn target(&self) -> PathBuf {
-        self.axis_dir().join("pan.toml")
+        self.axis_dir().join("default-pan.toml")
     }
 }
 
@@ -172,7 +172,7 @@ fn same_pin_refused() {
     // 装载链按 pin 对账；两份合法 = boot 拒注入）
     let axis = root.axis_dir();
     std::fs::create_dir_all(&axis).unwrap();
-    std::fs::write(axis.join("pan-copy.toml"), candidate_text(90)).expect("预置副本");
+    std::fs::write(axis.join("default-pan-copy.toml"), candidate_text(90)).expect("预置副本");
 
     let e = rr3_axis_write_run(&args_of(&profile, &candidate)).expect_err("同 pin 副本必须拒");
     assert!(

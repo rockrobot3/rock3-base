@@ -41,10 +41,10 @@ fn runtime_set_pinned() {
             "contracts/roles.toml",
             "contracts/devices.toml",
             "contracts/platform/rk3566.toml",
-            "hardware/distro/wiring.toml",
+            "hardware/machines/distro.toml",
         ]
     );
-    assert_eq!(t.dirs, vec!["hardware/distro/axis"]);
+    assert_eq!(t.dirs, vec!["hardware/machines/axis"]);
     let rtos = rr3_profile_parse(include_str!("../../../../../profiles/esp32-mini.toml"))
         .expect("真仓 esp32-mini 装配单必须合法");
     let t2 = rr3_truth_set(&rtos, "esp32-mini");
@@ -53,7 +53,7 @@ fn runtime_set_pinned() {
             .contains(&"contracts/platform/esp32.toml".to_string()),
         "chip 选册成员随装配单 [platform].chip 变（esp32-mini → esp32）"
     );
-    assert_eq!(t2.dirs, vec!["hardware/esp32-mini/axis"]);
+    assert_eq!(t2.dirs, vec!["hardware/machines/axis"]);
 }
 
 /// 真值集三方成员判等（基-40／⑨-z 判据实体）：装载面清单
@@ -69,7 +69,7 @@ fn truth_set_same_set() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let profile_path = repo.join("profiles/distro.toml");
     let contracts_dir = repo.join("contracts");
-    let wiring_path = repo.join("hardware/distro/wiring.toml");
+    let wiring_path = repo.join("hardware/machines/distro.toml");
     let t = rr3_truth_set(&distro, "distro");
     let locs = rr3_truth_locations(
         &profile_path,

@@ -15,7 +15,7 @@ pub fn rr3_repo_root() -> PathBuf {
 pub const RR3_E2E_WIRING: &str = include_str!("../../src/testdata/wiring_bottom.toml");
 
 /// 装机布局夹具根（e2e_power / e2e_act / e2e_connect 同款，三处各写一份迟早分叉）：
-/// `<root>/profiles/default.toml` + `<root>/hardware/default/wiring.toml`——
+/// `<root>/profiles/default.toml` + `<root>/hardware/machines/default.toml`——
 /// rr3_wiring_path 推导的同一棵树。`scenario` 拼目录名（power/act/connect →
 /// `rr3-<scenario>-e2e-<pid>-<tag>`，pid 级唯一）。Drop 清整树——断言 panic 后
 /// /tmp 不许留残迹（Task 7 评审 N-1 教训，`e2e_profile.rs` 的 Root 同一条纪律；
@@ -34,7 +34,7 @@ impl E2eRoot {
         E2eRoot { dir }
     }
 
-    /// 落一份装配单，并同批 stage 接线档（hardware/<形态>/wiring.toml）：
+    /// 落一份装配单，并同批 stage 接线档（hardware/machines/<machine>.toml）：
     /// 装载期校验⑦要求装机档必在。
     pub fn rr3_write_profile(&self, text: &str) -> PathBuf {
         let p = self.dir.join("profiles").join("default.toml");
@@ -42,8 +42,8 @@ impl E2eRoot {
         let w = self
             .dir
             .join("hardware")
-            .join("default")
-            .join("wiring.toml");
+            .join("machines")
+            .join("default.toml");
         std::fs::create_dir_all(w.parent().unwrap()).expect("建 hardware 目录");
         std::fs::write(&w, RR3_E2E_WIRING).expect("写接线档");
         p

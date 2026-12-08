@@ -139,7 +139,7 @@ fn domain_toml_loader() {
     }
 }
 
-/// 单层目录取档（对拍矩阵用：profiles/ 与 hardware/<形态>/axis/ 都是平铺）。
+/// 单层目录取档（对拍矩阵用：profiles/ 与 hardware/machines/axis/ 都是平铺）。
 fn rr3_repo_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .into_iter()
@@ -177,20 +177,18 @@ fn repo_files_loader() {
     assert!(domains > 0, "仓内装配单至少一份有域声明（对拍不得空转）");
 
     let mut axes = 0usize;
-    let hw = root.join("hardware");
-    for shape in std::fs::read_dir(&hw).into_iter().flatten().flatten() {
-        for f in rr3_repo_files(&shape.path().join("axis")) {
-            let text = std::fs::read_to_string(&f).expect("读轴档案");
-            let v: toml::Value = toml::from_str(&text).expect("轴档案须是合法 TOML");
-            assert!(
-                v.get("current_ceil_ma").is_some(),
-                "{} 十四键必填",
-                f.display()
-            );
-            rr3_key_line_apply(&text, "current_ceil_ma", "1")
-                .unwrap_or_else(|e| panic!("{} 装载器在册但手术定位失败: {e}", f.display()));
-            axes += 1;
-        }
+    let axis_dir = root.join("hardware").join("machines").join("axis");
+    for f in rr3_repo_files(&axis_dir) {
+        let text = std::fs::read_to_string(&f).expect("读轴档案");
+        let v: toml::Value = toml::from_str(&text).expect("轴档案须是合法 TOML");
+        assert!(
+            v.get("current_ceil_ma").is_some(),
+            "{} 十四键必填",
+            f.display()
+        );
+        rr3_key_line_apply(&text, "current_ceil_ma", "1")
+            .unwrap_or_else(|e| panic!("{} 装载器在册但手术定位失败: {e}", f.display()));
+        axes += 1;
     }
     assert!(axes > 0, "仓内至少一份轴档案（对拍不得空转）");
 }

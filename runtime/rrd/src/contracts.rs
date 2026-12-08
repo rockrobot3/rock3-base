@@ -63,7 +63,7 @@ pub struct Rr3ContractsSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3TruthSetEntry {
     /// 相对成员名（`profiles/<stem>.toml` / `contracts/*.toml` /
-    /// `contracts/platform/<chip>.toml` / `hardware/<stem>/wiring.toml`）
+    /// `contracts/platform/<chip>.toml` / `hardware/machines/<stem>.toml`）
     pub member: String,
     /// 本机定位路径（boot 记账时由 [`crate::profile::rr3_truth_locations`]
     /// 派生；自检复演重读同一路径——漂移判据的定义域就是"这份文件"）

@@ -97,16 +97,34 @@ pub(super) fn rr3_axis_name_ok(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// 轴档定位：hardware/<形态>/axis/<instance>.toml（接线布局推导的同一目录锚），
-/// 不在场即拒（写口只改在册档单键；立档走产线写入面全判据流程）。
+/// 轴档定位：hardware/machines/axis/<machine>-<instance>.toml（接线布局推导的
+/// 同一目录锚，机型 stem 取自接线档文件名），不在场即拒（写口只改在册档单键；
+/// 立档走产线写入面全判据流程）。
 fn rr3_axis_path(
     paths: &Rr3DomainWritePaths,
     name: &str,
 ) -> Result<PathBuf, (Rr3StatusCode, String)> {
     rr3_axis_name_gate(name)?;
     let axis_dir = rr3_axis_dir(paths)?;
-    let axis_path = axis_dir.join(format!("{name}.toml"));
+    let machine = rr3_axis_machine(paths)?;
+    let axis_path = axis_dir.join(format!("{machine}-{name}.toml"));
     rr3_axis_must_exist(axis_path)
+}
+
+/// 机型 stem：接线档文件名去 `.toml`（`hardware/machines/<machine>.toml` → `<machine>`）。
+fn rr3_axis_machine(paths: &Rr3DomainWritePaths) -> Result<String, (Rr3StatusCode, String)> {
+    paths
+        .wiring
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            (
+                Rr3StatusCode::Invalid,
+                format!("接线档 {} 无机型文件名", paths.wiring.display()),
+            )
+        })
 }
 
 /// 轴实例名形制门：不合即拒并点名缺的是哪一层（形制判据在 [`rr3_axis_name_ok`]）。
@@ -122,7 +140,7 @@ fn rr3_axis_name_gate(name: &str) -> Result<(), (Rr3StatusCode, String)> {
     ))
 }
 
-/// 轴档目录（hardware/<形态>/axis）：由接线档的父目录推导，无父目录即拒。
+/// 轴档目录（hardware/machines/axis）：由接线档的父目录（machines/）推导，无父目录即拒。
 fn rr3_axis_dir(paths: &Rr3DomainWritePaths) -> Result<PathBuf, (Rr3StatusCode, String)> {
     let Some(parent) = paths.wiring.parent() else {
         return Err((Rr3StatusCode::Invalid, "接线档路径无父目录".to_string()));

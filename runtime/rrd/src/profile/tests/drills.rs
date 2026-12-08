@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::*;
 
-/// 真仓 default 机 drill：profiles/default.toml + hardware/default/wiring.toml
+/// 真仓 default 机 drill：profiles/default.toml + hardware/machines/default.toml
 /// 过完整装载门——⑦-a 的四个 pin_id（act.axis.pwm.pan/act.led.gpio/
 /// act.relay.gpio/power.battery.meter）、⑦-b 的三域名（batt/rail5v/rail3v3）、
 /// ⑦-d 的 SG90-3P 全部命中仓内真值（跨档对账的三份真值两两闭合）。
@@ -29,7 +29,7 @@ fn def_wiring_drill() {
     assert_eq!(boot.manifests.len(), 6, "enabled_slots 六模块（升序）");
 }
 
-/// 真仓 distro 机 drill：profiles/distro.toml + hardware/distro/wiring.toml
+/// 真仓 distro 机 drill：profiles/distro.toml + hardware/machines/distro.toml
 /// （与 default 同板同接线的镜像）过完整装载门——镜像双轨各自对各自的装配单
 /// 闭合（distro.toml 的 pin/域集真值 + 同一 devices.toml mate 集），镜像漂移
 /// 即此测试红；装机 deb 面由此件随 rr3-pack 入包（Z-4）。
@@ -284,7 +284,7 @@ fn pi4b_solo_boot_drill() {
 }
 
 /// ESP32-S3 微型形态装配演练（W1/T2 补档，2026-11-27）：装配单与
-/// `hardware/esp32s3-mini/wiring.toml` 走完整装载门——此前该档有装配单无接线档，
+/// `hardware/machines/esp32s3-mini.toml` 走完整装载门——此前该档有装配单无接线档，
 /// 装载必缺件；本用例钉"接线档在位即可装载"、板侧十一键进注入文本、双轴档案按
 /// 缺省轴投影成 `RR3_ACT_AXIS_STATE`。
 #[test]
@@ -361,8 +361,8 @@ fn s3_hal_injected(boot: &Rr3ProfileBoot) {
 #[test]
 fn wiring_mirror_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let a = wiring_value(&repo.join("hardware/default/wiring.toml"));
-    let b = wiring_value(&repo.join("hardware/distro/wiring.toml"));
+    let a = wiring_value(&repo.join("hardware/machines/default.toml"));
+    let b = wiring_value(&repo.join("hardware/machines/distro.toml"));
     assert_eq!(
         a, b,
         "default 与 distro 接线解析值必须等价（只允许注释差异）"
@@ -372,6 +372,13 @@ fn wiring_mirror_drill() {
 fn wiring_value(p: &Path) -> toml::Value {
     let text =
         std::fs::read_to_string(p).unwrap_or_else(|e| panic!("读 {} 失败: {e}", p.display()));
-    text.parse()
-        .unwrap_or_else(|e| panic!("{} 不是合法 TOML: {e}", p.display()))
+    let mut v: toml::Value = text
+        .parse()
+        .unwrap_or_else(|e| panic!("{} 不是合法 TOML: {e}", p.display()));
+    // ADR-0033 机型定形键（kind/mode）按机不同：镜像对账只比接线真值，剥掉定形键。
+    if let Some(t) = v.as_table_mut() {
+        t.remove("kind");
+        t.remove("mode");
+    }
+    v
 }

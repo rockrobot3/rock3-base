@@ -55,7 +55,7 @@ fn contracts_renders() {
 
 /// fixture = 最小真值集环境（capture 只定位不解析，装配单/接线档内容随意）：
 /// profiles/<stem>.toml + 契约四册 + contracts/platform/<chip>.toml +
-/// hardware/<stem>/wiring.toml，布局与装载消费真值集成员判据同名同位。
+/// hardware/machines/<stem>.toml，布局与装载消费真值集成员判据同名同位。
 fn audit_fixture(
     root: &std::path::Path,
     stem: &str,
@@ -79,7 +79,10 @@ fn audit_fixture(
         "# p1\n",
     )
     .expect("写平台事实表");
-    let wiring_path = root.join("hardware").join(stem).join("wiring.toml");
+    let wiring_path = root
+        .join("hardware")
+        .join("machines")
+        .join(format!("{stem}.toml"));
     std::fs::create_dir_all(wiring_path.parent().unwrap()).expect("建 hardware 目录");
     std::fs::write(&wiring_path, "# w1\n").expect("写接线档");
     (profile_path, contracts, wiring_path)
@@ -115,7 +118,7 @@ fn audit_booked(
     );
     assert_eq!(
         snap.truth_set[6].member,
-        format!("hardware/{stem}/wiring.toml")
+        format!("hardware/machines/{stem}.toml")
     );
 
     // OnceLock 进程级：本测试进程只这一份定格（首份胜出），三形全在同快照上判

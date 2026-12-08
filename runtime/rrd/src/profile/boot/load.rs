@@ -24,7 +24,7 @@ use tables::*;
 /// 缺角色同样不是致命项（校验②后果 = 降），进 [`Rr3ProfileBoot::role_missing`]。
 /// `slots_path`/`roles_path`/`devices_path`/`wiring_path` 由调用方给定（`--contracts`
 /// 运行期定位或编译期仓内路径；接线档由 [`crate::wiring::rr3_wiring_path`]
-/// 按 `hardware/<形态>/wiring.toml` 布局推导）——查册真值仍只有 rr-registry 那几册
+/// 按 `hardware/machines/<machine>.toml` 布局推导）——查册真值仍只有 rr-registry 那几册
 /// 与接线档本体，这里只管从哪读。
 pub fn rr3_boot_inputs(
     profile_path: &Path,

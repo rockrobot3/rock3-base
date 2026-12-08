@@ -46,7 +46,7 @@ present = ["act.servo", "power.charger"]
 /// 接线档夹具（§4.3 九字段，profile.rs 测试区 GOOD_WIRING 同形状）：单一真值
 /// `<manifest>/src/testdata/wiring_bottom.toml`。单线组只挂 vcc/gnd（对 [[pin]] 增删
 /// 免疫——⑦-a 不点名 pin_id），net=rail5v 在夹具域在册（⑦-b）。不复制真仓
-/// default/wiring.toml——它引 batt/rail3v3 域与真机 pin 集，与最小装配单必然
+/// machines/default.toml——它引 batt/rail3v3 域与真机 pin 集，与最小装配单必然
 /// 失配，写口预核红例必须由真实判据产生、不由夹具失配产生。
 const WIRING: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -72,7 +72,7 @@ impl Drop for Fixture {
     }
 }
 
-/// tmp 仓形状夹具：profiles/ + contracts/ 四册 + platform/ + hardware/axis/
+/// tmp 仓形状夹具：profiles/ + contracts/ 四册 + platform/ + hardware/machines/
 /// + docs/evidence/。
 ///
 /// 契约册用最小合法形状（装载链要读）；平台事实表取
@@ -83,7 +83,7 @@ fn fixture() -> Fixture {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("profiles")).unwrap();
     std::fs::create_dir_all(dir.join("contracts/platform")).unwrap();
-    std::fs::create_dir_all(dir.join("hardware/test/axis")).unwrap();
+    std::fs::create_dir_all(dir.join("hardware/machines/axis")).unwrap();
     std::fs::create_dir_all(dir.join("docs/evidence")).unwrap();
     let profile = dir.join("profiles/test.toml");
     std::fs::write(&profile, PROFILE).unwrap();
@@ -116,7 +116,7 @@ fn fixture() -> Fixture {
     let plat = std::fs::read(repo.join("contracts/platform/rk3566.toml"))
         .expect("仓内 rk3566 平台册必须在");
     std::fs::write(dir.join("contracts/platform/rk3566.toml"), plat).unwrap();
-    std::fs::write(dir.join("hardware/test/wiring.toml"), WIRING).unwrap();
+    std::fs::write(dir.join("hardware/machines/test.toml"), WIRING).unwrap();
     // 件申报面：门 c（⑨ 覆盖判据）要求 kind=power 挂轨角色的绑定模块有
     // demands 申报——stage 一份 servo 件（与 profile.rs 测试区同形状）
     let asm = dir.join("modules/rr3-act/atoms/servo/assemble.toml");
@@ -127,7 +127,7 @@ fn fixture() -> Fixture {
         slots: dir.join("contracts/slots.toml"),
         roles: dir.join("contracts/roles.toml"),
         devices: dir.join("contracts/devices.toml"),
-        wiring: dir.join("hardware/test/wiring.toml"),
+        wiring: dir.join("hardware/machines/test.toml"),
         platform_dir: dir.join("contracts/platform"),
     };
     Fixture { dir, paths }
@@ -369,7 +369,7 @@ fn axis_write_writer() {
     write_evidence(&fx.dir, "对拍", 1);
     // 轴档夹具（十四键，pin 对账装配单 [[pin]]）
     std::fs::write(
-                fx.dir.join("hardware/test/axis/pan.toml"),
+                fx.dir.join("hardware/machines/axis/test-pan.toml"),
                 "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
             )
             .unwrap();
@@ -383,7 +383,8 @@ fn axis_write_writer() {
     assert_eq!(v["old"], 750);
     assert_eq!(v["new"], 700);
     assert_eq!(v["effective"], "boot");
-    let after = std::fs::read_to_string(fx.dir.join("hardware/test/axis/pan.toml")).unwrap();
+    let after =
+        std::fs::read_to_string(fx.dir.join("hardware/machines/axis/test-pan.toml")).unwrap();
     assert!(after.contains("current_ceil_ma = 700"), "{after}");
 }
 
@@ -393,7 +394,7 @@ fn axis_write_writer() {
 #[test]
 fn axis_stage_private() {
     let fx = fixture();
-    let axis_path = fx.dir.join("hardware/test/axis/pan.toml");
+    let axis_path = fx.dir.join("hardware/machines/axis/test-pan.toml");
     std::fs::write(
         &axis_path,
         "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
@@ -463,7 +464,7 @@ fn domain_profile_oversize_rej() {
 fn axis_file_oversize_rej() {
     let fx = fixture();
     write_evidence(&fx.dir, "对拍", 1);
-    let axis_path = fx.dir.join("hardware/test/axis/pan.toml");
+    let axis_path = fx.dir.join("hardware/machines/axis/test-pan.toml");
     let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
     std::fs::write(&axis_path, &big).unwrap();
     let mut p = rr3_write_parse(&json!({

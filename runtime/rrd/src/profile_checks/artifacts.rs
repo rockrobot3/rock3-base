@@ -28,19 +28,24 @@ pub(crate) fn rr3_hal_bindings(
     rr3_bindings_text(&merged)
 }
 
-/// 执行轴装载与投影：目录 = 接线档同级 axis/，pin_ids = [[pin]] 全集；
+/// 执行轴装载与投影：目录 = 接线档同级共享 axis/（`hardware/machines/axis/`），
+/// 机型 stem = 接线档文件名，装载只取 `<machine>-` 前缀档案；pin_ids = [[pin]] 全集。
 /// 装载一次，清单同时进装配快照（面板出图要看见全部轴），投影只吃这份清单。
 pub(crate) fn rr3_axis_load(
     wiring_abs: &Path,
     pin_ids: &BTreeSet<String>,
 ) -> (Vec<crate::axis::Rr3AxisFile>, String, Vec<String>) {
     let axis_dir = wiring_abs.with_file_name("axis");
+    let machine = wiring_abs
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default();
     let axis_wanted = std::env::var(rr_hal_api::RR3_PERIPH_AXIS_ENV)
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| rr_hal_api::RR3_PERIPH_AXIS_DEFAULT.to_string());
-    let (axis_files, axis_notes) = rr3_axis_files_load(&axis_dir, pin_ids);
+    let (axis_files, axis_notes) = rr3_axis_files_load(&axis_dir, machine, pin_ids);
     let (axis_state, axis_notes_project) = rr3_axis_state_text(&axis_files, &axis_wanted);
     let mut axis_notes = axis_notes;
     axis_notes.extend(axis_notes_project);

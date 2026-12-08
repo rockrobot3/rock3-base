@@ -119,7 +119,7 @@ fn contracts_truth(c: &Value) {
             "contracts/roles.toml",
             "contracts/devices.toml",
             "contracts/platform/rk3566.toml",
-            "hardware/default/wiring.toml",
+            "hardware/machines/default.toml",
         ],
         "七成员点名 = 装载面真值集成员序: {ts:?}"
     );

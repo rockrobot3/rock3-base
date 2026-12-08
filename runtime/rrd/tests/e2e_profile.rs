@@ -114,13 +114,13 @@ impl Root {
     fn write_profile(&self, text: &str) -> PathBuf {
         let p = self.dir.join("profiles").join("default.toml");
         std::fs::write(&p, text).expect("写装配单");
-        // 同批 stage 接线档（hardware/<形态>/wiring.toml，rr3_wiring_path
+        // 同批 stage 接线档（hardware/machines/<machine>.toml，rr3_wiring_path
         // 推导的同一布局）：装载期校验⑦要求装机档必在
         let w = self
             .dir
             .join("hardware")
-            .join("default")
-            .join("wiring.toml");
+            .join("machines")
+            .join("default.toml");
         std::fs::create_dir_all(w.parent().unwrap()).expect("建 hardware 目录");
         std::fs::write(&w, WIRING).expect("写接线档");
         p

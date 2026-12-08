@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 装机接线档 `hardware/<形态>/wiring.toml`：机器可查、人照它插线。
+//! 装机接线档 `hardware/machines/<machine>.toml`：机器可查、人照它插线。
 //!
 //! 接线是可检查的数据（面板出图、自检点名、`rated_a` 与件 `demands.peak_ma` 互校）。
 //! 它拦不住插错线（物理原因），但每条线组有判据可点。九字段全必填：`connector`/
@@ -12,7 +12,7 @@
 //! ⑦-c 额定加总不在装载期预支（器件侧与件侧各自随链）。
 //! `hdr_pin[k] ↔ signal[k]` 按位序对应（丝印序即信号序）；同一 pin_id 占多导体（如 I2C
 //! SDA/SCL）按导体数重复写。路径推导 [`rr3_wiring_path`]：由 `--profile` 上两级得
-//! modules-root，接线档在 `<root>/hardware/<机>/wiring.toml`。
+//! modules-root，接线档在 `<root>/hardware/machines/<机>.toml`（ADR-0033 扁平机型册）。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -58,7 +58,10 @@ pub fn rr3_wiring_path(profile: &std::path::Path) -> Result<PathBuf, String> {
         return Err(format!("装配单 {} 无文件名", abs.display()));
     };
     let root = rr3_hardware_root(&abs)?;
-    Ok(root.join("hardware").join(stem).join("wiring.toml"))
+    Ok(root
+        .join("hardware")
+        .join("machines")
+        .join(format!("{stem}.toml")))
 }
 
 /// 装配单的两级父目录（`<root>/profiles/` 的 root），推不出即点名。
