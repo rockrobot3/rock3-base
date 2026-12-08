@@ -37,7 +37,7 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
 ## HAL env 键位总表（0.0.5 增补轮四 批W7，A3）
 
 全部 `RR3_HAL_*` 环境变量与缺省值——**每个键与代码 env 名逐字一致**
-（常量定义 `base/runtime/rr-hal/src/backend.rs`，符号名锚定；真件档装配单
+（常量定义 `base/runtime/platform/rr-hal/src/backend.rs`，符号名锚定；真件档装配单
 env 覆写、service 注入、e2e 注入均照此表，不读代码不另猜）。取值不认一律
 回落缺省（不报错）；显式 `RR3_HAL_BACKEND=linux` 在 sim-only 构建上会被
 误落 placeholder——R11 boot 语义，见 backend.rs `rr3_backend_resolve` 注。

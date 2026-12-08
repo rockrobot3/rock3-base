@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# base 运行时分层与依赖方向（ADR-0034 裁定 2）。
+# 允许方向：protocols → kernel → mechanisms → services；
+# platform 只实现 sdk 的能力面，sdk 只依赖 protocols 与能力面值类型。
+[layers]
+protocols = ["rr-ipc", "rr-bus-api", "rr-ota"]
+kernel = ["rr-core", "rr-mech", "rr-bus"]
+mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-periph-proto"]
+platform = ["rr-hal"]
+sdk = ["rr3mod", "rr-hal-api"]
+services = ["rrd", "rr-registry"]

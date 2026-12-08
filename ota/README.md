@@ -7,7 +7,7 @@
 分区集合、两条更新轨道、切换与回滚链、断电安全约束见
 [docs/design/分区布局与OTA槽位.md](../../docs/design/分区布局与OTA槽位.md)。
 
-标签的**唯一事实源在代码里**：`base/runtime/rr-ota/src/lib.rs` 的
+标签的**唯一事实源在代码里**：`base/runtime/protocols/rr-ota/src/lib.rs` 的
 `Rr3Slot::rr3_slot_label` 与 `RR3_OTA_SLOT_NAMES` / `RR3_OTA_STAGING_PARTITION`。
 文档与 CLI 都引用那份常量而不重抄，所以"文档说 rr_a、代码用 rr_x"这种分家
 在结构上不可能发生；`cargo test -p rr-ota` 的用例把标签、对合律与
