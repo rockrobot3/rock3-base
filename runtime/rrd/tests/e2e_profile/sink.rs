@@ -31,8 +31,8 @@ fn rrd_run_lines_disk() {
     // —— 第一世：boot → rr3-pb running → kill -9 → 收尸行 → kill rrd ——
     first_life(&profile, "prof-sink");
     // —— 第二世：同 tag = 同 socket；ctl.logs 应含第一世崩溃前的行 ——
-    let (rrd2, mut ctl) = second_life(&profile, "prof-sink");
-    let joined = await_rejoin(&rrd2, &mut ctl);
+    let rrd2 = second_life(&profile, "prof-sink");
+    let joined = await_rejoin(&rrd2);
     assert_recall(&joined);
 }
 
@@ -48,8 +48,8 @@ fn rrd_run_rotated_recall() {
     let dir = rr3_test_log_dir(&rr3_test_sock(TAG));
     std::fs::rename(dir.join("rrd.log"), dir.join("rrd.log.1")).expect("第一世日志让位");
     assert!(!dir.join("rrd.log").exists(), "当前代应为空位");
-    let (rrd2, mut ctl) = second_life(&profile, TAG);
-    let joined = await_rejoin(&rrd2, &mut ctl);
+    let rrd2 = second_life(&profile, TAG);
+    let joined = await_rejoin(&rrd2);
     assert_recall(&joined);
     let cur = std::fs::read_to_string(dir.join("rrd.log")).expect("读第二世日志");
     assert!(
@@ -116,17 +116,19 @@ fn first_life(profile: &Path, tag: &str) {
     drop(rrd1);
 }
 
-/// 第二世：同 tag = 同 socket；等 rr3-pa spawn 行回显并建立 ctl 连接。
-fn second_life(profile: &Path, tag: &str) -> (RrdTest, RrdClient) {
+/// 第二世：同 tag = 同 socket；等 rr3-pa spawn 行回显（监听已就绪）。
+fn second_life(profile: &Path, tag: &str) -> RrdTest {
     let mut rrd2 =
         RrdTest::rr3_start_profile_env(tag, profile, E2E_TICK_MS, &[("RR3_PROBE", "sim")]);
     rrd2.rr3_wait_log("spawn rr3-pa pid=");
-    let ctl = rrd2.rr3_connect();
-    (rrd2, ctl)
+    rrd2
 }
 
 /// 等第二世 spawn 行按环内位置入环（位于第二世监听行之后），返回行快照。
-fn await_rejoin(rrd: &RrdTest, ctl: &mut RrdClient) -> Vec<String> {
+/// ctl 是一问一答即断的一次性连接（`conn/ctl.rs`）：**每轮轮询新开一条**——
+/// 复用同一条会在第二次写时撞 EPIPE（CI 慢 runner 上首答未含目标行、进入
+/// 第二轮即写失败，批821 按坏拍日志根因定位）。
+fn await_rejoin(rrd: &RrdTest) -> Vec<String> {
     // 第二世的 spawn 行在 stdout 可见时刻未必已入环（`rr3_log` 的落盘 append 在
     // stdout 与入环之间）。按环内位置等可观测信号：只有出现"位于第二世监听行之后"
     // 的 spawn 行，才说明第二世行确实已入环——直接查询会偶发读到仅含回填块的旧环，
@@ -135,8 +137,9 @@ fn await_rejoin(rrd: &RrdTest, ctl: &mut RrdClient) -> Vec<String> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut joined: Vec<String>;
     loop {
-        rr3_send(ctl, &rr3_rpc_frame("rr3.ctl.logs", 2, json!({}), 0));
-        let f = rr3_read_where(ctl, "ctl.logs 应答", |fr| {
+        let mut ctl = rrd.rr3_connect();
+        rr3_send(&mut ctl, &rr3_rpc_frame("rr3.ctl.logs", 2, json!({}), 0));
+        let f = rr3_read_where(&mut ctl, "ctl.logs 应答", |fr| {
             rr3_body_split(&fr.payload)
                 .map(|(ty, _)| ty == Rr3PayloadType::Response)
                 .unwrap_or(false)
@@ -155,7 +158,7 @@ fn await_rejoin(rrd: &RrdTest, ctl: &mut RrdClient) -> Vec<String> {
         }
         assert!(
             Instant::now() < deadline,
-            "第二世 spawn 行 10s 内未进入日志环（回填/入环次序异常）: {joined:?}"
+            "第二世 spawn 行 30s 内未进入日志环（回填/入环次序异常）: {joined:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
