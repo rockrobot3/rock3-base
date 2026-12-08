@@ -16,6 +16,23 @@ fn contract_surface() {
     assert!(set.rr3_topic_contains("rr3-runtime/system/heartbeat"));
 }
 
+/// 叠加层超界按坏档拒（批816）：路径来自 CLI，指错镜像/日志时不得整读。
+#[test]
+fn overlay_oversize_rej() {
+    let dir = std::env::temp_dir().join(format!("rr3-topics-big-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("建用例临时目录");
+    let p = dir.join("overlay-big.toml");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&p, big).expect("写超界叠加层");
+    let e = rr3_topics_load(&contract(), Some(&p)).expect_err("超界叠加层必须拒");
+    assert!(
+        e.iter()
+            .any(|m| m.contains("读不到主题叠加层") && m.contains("过大")),
+        "{e:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 契约文件本身丢了也要拒启动（不能"零主题继续跑"）
 #[test]
 fn miss_contract_fatal() {

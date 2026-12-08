@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use rr_registry::{rr3_topic_parse, Rr3TopicSet};
 
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
+
 /// 内建命名空间：`rr3-runtime/*` 两个主题属 rrd 的下行广播，模块上行冒充必须被拒（spec §5.0）。
 /// 强制点在装载处：`rr3_topics_load` 对叠加层任一名命中
 /// `rr3_topics_reserved` 的条目即拒启动并点名（见
@@ -36,8 +38,9 @@ pub fn rr3_contracts_dir(contracts: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(RR3_CONTRACT_DIR))
 }
 
+/// 契约/叠加层同走带帽读取（批816）：叠加层路径来自 CLI，指错大文件时不得整读。
 fn read_set(path: &Path, role: &str) -> Result<Rr3TopicSet, Vec<String>> {
-    let text = std::fs::read_to_string(path)
+    let text = rr3_text_read(path, RR3_TEXT_FILE_MAX)
         .map_err(|e| vec![format!("读不到{role} {}: {e}", path.display())])?;
     let set = rr3_topic_parse(&text);
     rr3_topics_gate(path, role, &set)?;

@@ -142,6 +142,19 @@ fn store_tmp_leftover() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 超界档案按坏档拒，不得折成"无档案"（批816：装载内存不由文件体量决定，
+/// 也不许把可查的坏档静默降级成保守缺省）
+#[test]
+fn load_oversize_rej() {
+    let dir = tmpdir("oversize");
+    let path = dir.join("pan.toml");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&path, big).unwrap();
+    let errs = rr3_act_profile_load(&path, &sample_pin_ids()).expect_err("超界档案必须拒");
+    assert!(errs.iter().any(|e| e.contains("过大")), "{errs:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 无档案 = None（机制不代言缺省）；坏件 = Err 且字节不动（不许覆盖）
 #[test]
 fn load_miss_overwrite() {

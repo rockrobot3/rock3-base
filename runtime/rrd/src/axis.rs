@@ -5,6 +5,8 @@
 //! 自洽判据是策略，逐键写在 [`rr3_act_prof_parse`] 一处。角域 0..=180 这类器件事实不
 //! 硬编码进装载器（文档示例值不进代码）。
 //!
+//! 读面走 `crate::read` 的带帽入口（批816）：档案体量不得决定装载内存峰值。
+//!
 //! 键真值源 = [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 十四键词表（键名/值类型/读者三态
 //! 一张表）：白名单、缺键点名、序列化键序都从本表走，不存在第二份键名。加键 = 词表
 //! append + 装载侧同批，走契约级评审。
@@ -18,6 +20,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use rr_hal_api::Rr3ActProfile;
+
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
 
 // 落盘序共享件随写盘面 unix 门（counters.rs re-export 同径，批N9 件一补钉）
 #[cfg(unix)]
@@ -86,9 +90,10 @@ pub fn rr3_act_profile_load(
     rr3_act_prof_parse(&text, &path.display().to_string(), pin_ids).map(Some)
 }
 
-/// 读档案文本：`NotFound` 折 `None`（无档案），其余读错带因点名。
+/// 读档案文本：`NotFound` 折 `None`（无档案），其余读错/超界/非 UTF-8 带因点名。
+/// 超界不得折成"无档案"——那会把一个可查的坏档静默降级成保守缺省（批816）。
 fn rr3_axis_text_read(path: &Path) -> Result<Option<String>, Vec<String>> {
-    match std::fs::read_to_string(path) {
+    match rr3_text_read(path, RR3_TEXT_FILE_MAX) {
         Ok(t) => Ok(Some(t)),
         Err(e) => rr3_axis_read_miss(path, e),
     }
