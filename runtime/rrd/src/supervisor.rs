@@ -145,12 +145,31 @@ fn rr3_super_tick(
 
 #[cfg(test)]
 mod tests {
+    use super::job::RR3_JOB_MANIFEST_MAX;
     use super::schedule::rr3_low_power_retry;
     use super::unit_log::rr3_open_unit_log;
     use super::*;
     use crate::rr3_lock;
     use std::io::Write;
     use std::path::Path;
+
+    /// 模块 manifest 读取上界（批815）：误指大文件按坏档拒（None），不把文件
+    /// 体量带进监督线程。
+    #[test]
+    fn job_manifest_cap() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("时钟在 UNIX_EPOCH 之前")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "rr3-manifest-big-{}-{nanos}.toml",
+            std::process::id()
+        ));
+        std::fs::write(&path, vec![b'a'; (RR3_JOB_MANIFEST_MAX + 1) as usize])
+            .expect("写超界 manifest");
+        assert!(rr3_boot_job_parse(&path).is_none(), "超界 manifest 必须拒");
+        let _ = std::fs::remove_file(&path);
+    }
 
     /// 门 r 机制面（批N4 件八）：per-unit 日志三断言——打开即建、append 不截断
     /// （"一次重启后仍能取到崩溃前的行"的载体语义）、socket 无父段时 fail-closed

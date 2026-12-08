@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! supervisor 的请求类型与 "我能起谁" 条目：manifest 解析与 entry 可执行门。
 
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -8,6 +9,11 @@ use std::sync::mpsc::Sender;
 use crate::manifest::{rr3_manifest_abs, rr3_manifest_parse, Rr3ManifestFacts};
 use crate::registry::Rr3RestartPlan;
 use crate::rr3_log;
+
+/// 模块 manifest 读取上界（1 MiB，批815）：manifest 是 KB 级装配文件，超过即
+/// 坏档或误指（日志/镜像）——每次 spawn 的重读不得由文件体量决定监督线程内存
+/// （与模块侧 `rr3mod::RR3_BOOT_FILE_MAX` 同一口径）。
+pub(super) const RR3_JOB_MANIFEST_MAX: u64 = 1024 * 1024;
 
 /// 一个"我能起谁"的条目（E-1：`jobs` 的全集只由 `--manifest` 填）。
 #[derive(Debug, Clone)]
@@ -113,18 +119,34 @@ fn rr3_job_facts(manifest_path: &Path) -> Option<Rr3ManifestFacts> {
     rr3_parse_facts(&text, manifest_path)
 }
 
-/// manifest 文本读取：读不动点名文件并回 None。
+/// manifest 文本读取：读不动/超上界点名文件并回 None（读取面在 [`rr3_job_read`]）。
 fn rr3_job_text(manifest_path: &Path) -> Option<String> {
-    match std::fs::read_to_string(manifest_path) {
+    match rr3_job_read(manifest_path) {
         Ok(t) => Some(t),
         Err(e) => {
             rr3_log(&format!(
-                "拒绝启动：manifest {} 读取失败: {e}",
+                "拒绝启动：manifest {} {e}",
                 manifest_path.display()
             ));
             None
         }
     }
+}
+
+/// 带帽读尽 + UTF-8：错误文案是"读取失败/过大/非 UTF-8"三段（不含文件前缀，
+/// 由 [`rr3_job_text`] 统一加）。
+fn rr3_job_read(manifest_path: &Path) -> Result<String, String> {
+    let f = std::fs::File::open(manifest_path).map_err(|e| format!("读取失败: {e}"))?;
+    let mut bytes = Vec::new();
+    f.take(RR3_JOB_MANIFEST_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("读取失败: {e}"))?;
+    if bytes.len() as u64 > RR3_JOB_MANIFEST_MAX {
+        return Err(format!(
+            "过大（> 上限 {RR3_JOB_MANIFEST_MAX} 字节，按坏档拒读）"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
 }
 
 fn rr3_parse_facts(text: &str, manifest_path: &Path) -> Option<Rr3ManifestFacts> {
