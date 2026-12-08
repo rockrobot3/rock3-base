@@ -96,7 +96,7 @@ fn boot_hal_bindings() {
 
 /// SPI 词形派生正例（批N3 件六，敞口 18 行收口）：spidev<N> 词形（总线号）+
 /// channel（片选号）合成 /dev/spidev<N>.<M>——与链④真件档旧 [hardware] 直给值
-/// 逐字节对齐（profiles/distro.toml 迁移前 = "/dev/spidev0.0"），注入文本形状不变。
+/// 逐字节对齐（profiles/variants/distro.toml 迁移前 = "/dev/spidev0.0"），注入文本形状不变。
 #[test]
 fn boot_spi_wordform() {
     let root = Root::new("derive-spi");

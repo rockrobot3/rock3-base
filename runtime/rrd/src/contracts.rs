@@ -132,9 +132,10 @@ pub fn rr3_contracts_scan(
     contracts_dir: &std::path::Path,
     wiring_path: &std::path::Path,
     chip: &str,
+    machine: &str,
 ) -> Result<Rr3ContractsSnapshot, String> {
     let entries = rr3_book_entries(contracts_dir)?;
-    let truth_set = rr3_truth_entries(profile_path, contracts_dir, wiring_path, chip)?;
+    let truth_set = rr3_truth_entries(profile_path, contracts_dir, wiring_path, chip, machine)?;
     Ok(Rr3ContractsSnapshot { entries, truth_set })
 }
 
@@ -170,10 +171,16 @@ fn rr3_truth_entries(
     contracts_dir: &std::path::Path,
     wiring_path: &std::path::Path,
     chip: &str,
+    machine: &str,
 ) -> Result<Vec<Rr3TruthSetEntry>, String> {
     let mut truth_set = Vec::new();
-    for loc in crate::profile::rr3_truth_locations(profile_path, contracts_dir, wiring_path, chip)?
-    {
+    for loc in crate::profile::rr3_truth_locations(
+        profile_path,
+        contracts_dir,
+        wiring_path,
+        chip,
+        machine,
+    )? {
         truth_set.push(rr3_truth_entry(loc)?);
     }
     Ok(truth_set)

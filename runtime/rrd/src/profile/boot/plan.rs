@@ -200,20 +200,83 @@ pub struct Rr3RuntimeTruthSet {
 /// 基准（包内布局口径），`rr3_truth_set`（装载面清单）与
 /// [`rr3_truth_locations`]（boot 记账定位）都消费它——成员名两处各自
 /// 手写即漂移温床，收在这里后成员集判等只差"函数返回值相等"一条单测（⑨-z 判据）。
-fn rr3_truth_names(profile_stem: &str, chip: &str) -> Vec<String> {
-    let mut names = vec![format!("profiles/{profile_stem}.toml")];
+/// `profile_rel` 是装配单相对仓根／安装根的路径（含 `profiles/` 子目录，如
+/// `profiles/reference/default.toml`）；`machine` 决定接线档与轴档机型前缀。
+fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> {
+    let mut names = vec![profile_rel.to_string()];
     names.extend(RR3_CONTRACT_BOOKS.iter().map(|b| format!("contracts/{b}")));
     names.push(format!("contracts/platform/{}", rr3_platform_file(chip)));
-    names.push(format!("hardware/machines/{profile_stem}.toml"));
+    names.push(format!("hardware/machines/{machine}.toml"));
     names
 }
 
-/// 按装配单解析结果与机型 stem 列装载消费真值集（清单真值点，见 [`Rr3RuntimeTruthSet`]）。
-pub fn rr3_truth_set(p: &Rr3Profile, profile_stem: &str) -> Rr3RuntimeTruthSet {
+/// 按装配单解析结果、装配单相对路径与最终 machine 列装载消费真值集
+/// （清单真值点，见 [`Rr3RuntimeTruthSet`]）。`machine` 已是 `--machine` 覆盖后的
+/// 最终机型名，不得回落到装配单文件名 stem。
+pub fn rr3_truth_set(p: &Rr3Profile, profile_rel: &str, machine: &str) -> Rr3RuntimeTruthSet {
     Rr3RuntimeTruthSet {
-        files: rr3_truth_names(profile_stem, &p.platform_chip),
+        files: rr3_truth_names(profile_rel, &p.platform_chip, machine),
         dirs: vec!["hardware/machines/axis".to_string()],
     }
+}
+
+/// 机型名字符白名单（字母数字与 `-_`）：文件名安全集的单点定义，空串与分隔符
+/// 由"全字节在白名单内"一并拒掉。
+const RR3_MACHINE_CHARS: &[u8] =
+    b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+
+/// machine 字符集闸：只允许字母数字与 `-_`（空串、分隔符、`..` 由此一并拒掉；
+/// `--machine` 的"疑似开关"另由 CLI 的 `need_path_value` 先拒，本闸只管文件名安全）。
+pub(crate) fn rr3_machine_ok(machine: &str) -> bool {
+    !machine.is_empty() && machine.bytes().all(|b| RR3_MACHINE_CHARS.contains(&b))
+}
+
+/// 从装配单文件读顶层 `machine` 键；读不到/缺键/坏值都带路径点名报错。
+/// machine 直接拼进 `hardware/machines/<machine>.toml`，缺键不回落文件名，
+/// 避免"换目录即换机型"的隐式耦合。
+pub fn rr3_profile_machine(path: &Path) -> Result<String, String> {
+    crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX)
+        .map_err(|e| format!("读不到装配单 {}: {e}", path.display()))
+        .and_then(|text| {
+            toml::from_str::<toml::Value>(&text)
+                .map_err(|e| format!("装配单 {} TOML 解析失败: {e}", path.display()))
+        })
+        .and_then(|root| {
+            root.get("machine")
+                .and_then(toml::Value::as_str)
+                .filter(|m| rr3_machine_ok(m))
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    format!(
+                        "装配单 {} 缺少合法顶层 machine 键（须为字母数字与 -_）",
+                        path.display()
+                    )
+                })
+        })
+}
+
+/// 装配单须在 `<root>/profiles/` 下（可再套一层 kind 目录）；取 `profiles`
+/// 组件的父目录作为仓根／安装根，推不出即点名。
+pub(crate) fn rr3_profiles_root(abs: &Path) -> Result<&Path, String> {
+    abs.ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "profiles"))
+        .and_then(Path::parent)
+        .ok_or_else(|| {
+            format!(
+                "装配单 {} 无法定位仓根／安装根（须在 <root>/profiles/ 下）",
+                abs.display()
+            )
+        })
+}
+
+/// 装配单相对仓根／安装根的成员名（`profiles/...`，正斜杠分隔）。`root` 由
+/// [`rr3_profiles_root`] 给出、必为 `abs` 的祖先，故 `strip_prefix` 不会失败。
+fn rr3_profile_rel(abs: &Path, root: &Path) -> String {
+    let rel = abs.strip_prefix(root).unwrap_or(abs);
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// boot 真值集记账行：成员相对名（[`rr3_truth_names`] 生成，包内布局
@@ -229,22 +292,21 @@ pub struct Rr3TruthSetLocation {
 
 /// boot 臂真值集定位派生（基-40 件一②，机制面）：按成员名单点生成七条相对名，
 /// 再按 boot 臂输入映射本机实际路径——装配单本体 = `--profile` 定位、契约四册与
-/// 平台事实表 = `--contracts` join、接线档 = 接线布局推导产物。stem 提取与
-/// [`crate::wiring::rr3_wiring_path`] 同法（canonicalize 后取
-/// file_stem），保证成员名 `profiles/<stem>.toml` 与 `hardware/machines/<stem>.toml`
-/// 的 stem 同源。任何一条定位失败都带因报 Err（调用点在 boot 链验收之后，正常
-/// 到不了这里——失败即文件系统级异常，fail-closed 不带病记账）。
+/// 平台事实表 = `--contracts` join、接线档 = 接线布局推导产物。装配单成员名取
+/// `profiles/` 组件之后的相对路径（支持 kind 子目录）；`machine` 是最终机型名
+/// （`--machine` 覆盖后），决定 `hardware/machines/<machine>.toml` 成员名。任何
+/// 一条定位失败都带因报 Err（调用点在 boot 链验收之后，正常到不了这里——失败即
+/// 文件系统级异常，fail-closed 不带病记账）。
 pub fn rr3_truth_locations(
     profile_path: &Path,
     contracts_dir: &Path,
     wiring_path: &Path,
     chip: &str,
+    machine: &str,
 ) -> Result<Vec<Rr3TruthSetLocation>, String> {
     let abs = rr3_profile_abs(profile_path)?;
-    let Some(stem) = abs.file_stem().and_then(std::ffi::OsStr::to_str) else {
-        return Err(format!("装配单 {} 无文件名", abs.display()));
-    };
-    let names = rr3_truth_names(stem, chip);
+    let profile_rel = rr3_profile_rel(&abs, rr3_profiles_root(&abs)?);
+    let names = rr3_truth_names(&profile_rel, chip, machine);
     // 与 names 同序逐条映射（成员名生成与定位映射一一对应，错位即成员集判等红）
     let paths = rr3_truth_paths(&abs, contracts_dir, wiring_path, chip);
     debug_assert_eq!(names.len(), paths.len(), "真值集成员名与定位映射错位");

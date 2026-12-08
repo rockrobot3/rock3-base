@@ -139,15 +139,23 @@ fn domain_toml_loader() {
     }
 }
 
-/// 单层目录取档（对拍矩阵用：profiles/ 与 hardware/machines/axis/ 都是平铺）。
+/// 递归取档（对拍矩阵用：profiles/ 分四类嵌套，hardware/machines/axis/ 平铺；
+/// `profiles/index.toml` 是目录索引不是装配单，排除）。
 fn rr3_repo_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("toml"))
-        .collect();
+    let mut out: Vec<std::path::PathBuf> = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().and_then(|x| x.to_str()) == Some("toml")
+                && p.file_name().and_then(|x| x.to_str()) != Some("index.toml")
+            {
+                out.push(p);
+            }
+        }
+    }
     out.sort();
     out
 }

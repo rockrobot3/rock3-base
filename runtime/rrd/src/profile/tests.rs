@@ -29,13 +29,13 @@ use fixtures::*;
 /// 成员名单有变必须改 [`rr3_truth_set`] 本体并同步三处消费方，本用例红即拦截。
 #[test]
 fn runtime_set_pinned() {
-    let distro = rr3_profile_parse(include_str!("../../../../../profiles/distro.toml"))
+    let distro = rr3_profile_parse(include_str!("../../../../../profiles/variants/distro.toml"))
         .expect("真仓 distro 装配单必须合法");
-    let t = rr3_truth_set(&distro, "distro");
+    let t = rr3_truth_set(&distro, "profiles/variants/distro.toml", "distro");
     assert_eq!(
         t.files,
         vec![
-            "profiles/distro.toml",
+            "profiles/variants/distro.toml",
             "contracts/topics.toml",
             "contracts/slots.toml",
             "contracts/roles.toml",
@@ -45,15 +45,51 @@ fn runtime_set_pinned() {
         ]
     );
     assert_eq!(t.dirs, vec!["hardware/machines/axis"]);
-    let rtos = rr3_profile_parse(include_str!("../../../../../profiles/esp32-mini.toml"))
-        .expect("真仓 esp32-mini 装配单必须合法");
-    let t2 = rr3_truth_set(&rtos, "esp32-mini");
+    let rtos = rr3_profile_parse(include_str!(
+        "../../../../../profiles/variants/esp32-mini.toml"
+    ))
+    .expect("真仓 esp32-mini 装配单必须合法");
+    let t2 = rr3_truth_set(&rtos, "profiles/variants/esp32-mini.toml", "esp32-mini");
     assert!(
         t2.files
             .contains(&"contracts/platform/esp32.toml".to_string()),
         "chip 选册成员随装配单 [platform].chip 变（esp32-mini → esp32）"
     );
     assert_eq!(t2.dirs, vec!["hardware/machines/axis"]);
+}
+
+/// 缺顶层 `machine` 键必须明确报错（不得静默回落装配单文件名 stem）。
+#[test]
+fn machine_key_required() {
+    let root = Root::new("machine-missing");
+    let p = root.dir.join("profiles/no-machine.toml");
+    std::fs::write(&p, GOOD).expect("写无 machine 的装配单");
+    let e = rr3_profile_machine(&p).unwrap_err();
+    assert!(e.contains("machine"), "缺键须点名 machine: {e}");
+    assert!(e.contains("no-machine.toml"), "报错须带装配单路径: {e}");
+}
+
+/// `machine` 覆盖生效：给定覆盖名时接线档取 `hardware/machines/<覆盖名>.toml`，
+/// 缺省仍读装配单顶层 machine。
+#[test]
+fn machine_override_wins() {
+    let root = Root::new("machine-override");
+    let p = root.write_profile("default.toml", GOOD);
+    assert_eq!(
+        crate::wiring::rr3_wiring_path(&p).unwrap(),
+        root.dir.join("hardware/machines/default.toml"),
+        "缺省用装配单 machine"
+    );
+    let alt = crate::wiring::rr3_wiring_path_for(&p, "pi4b-host").unwrap();
+    assert_eq!(
+        alt,
+        root.dir.join("hardware/machines/pi4b-host.toml"),
+        "--machine 覆盖须改接线档选择"
+    );
+    assert!(
+        crate::wiring::rr3_wiring_path_for(&p, "../escape").is_err(),
+        "覆盖名不得含路径分隔符"
+    );
 }
 
 /// 真值集三方成员判等（基-40／⑨-z 判据实体）：装载面清单
@@ -64,18 +100,19 @@ fn runtime_set_pinned() {
 /// platform/ join 选册、接线档 = 接线布局推导原样记账。
 #[test]
 fn truth_set_same_set() {
-    let distro = rr3_profile_parse(include_str!("../../../../../profiles/distro.toml"))
+    let distro = rr3_profile_parse(include_str!("../../../../../profiles/variants/distro.toml"))
         .expect("真仓 distro 装配单必须合法");
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let profile_path = repo.join("profiles/distro.toml");
+    let profile_path = repo.join("profiles/variants/distro.toml");
     let contracts_dir = repo.join("contracts");
     let wiring_path = repo.join("hardware/machines/distro.toml");
-    let t = rr3_truth_set(&distro, "distro");
+    let t = rr3_truth_set(&distro, "profiles/variants/distro.toml", "distro");
     let locs = rr3_truth_locations(
         &profile_path,
         &contracts_dir,
         &wiring_path,
         &distro.platform_chip,
+        "distro",
     )
     .expect("真仓七成员应全部定位成功");
     let members: Vec<String> = locs.iter().map(|l| l.member.clone()).collect();

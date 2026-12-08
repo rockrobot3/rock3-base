@@ -100,7 +100,12 @@ fn rr3_boot_build(
     // 装配快照（`rr3.ctl.wiring` 判据源）：四路装载期校验全部过完后的唯一收账点；
     // clone 进快照交给 daemon 定格 OnceLock，装载面之后的文件改动进不了本进程应答。
     let snapshot = rr3_boot_snapshot(
-        &f.abs, &f.profile, &f.wiring, &f.devices, &f.roles, axis_files,
+        &f.wiring_abs,
+        &f.profile,
+        &f.wiring,
+        &f.devices,
+        &f.roles,
+        axis_files,
     );
 
     Ok(Rr3ProfileBoot {
@@ -142,7 +147,7 @@ fn rr3_boot_gate(
     abs: &Path,
 ) -> Result<Rr3BootGate, String> {
     let pin_ids: BTreeSet<String> = profile.pins.iter().map(|p| p.rr3_pin_id()).collect();
-    let root = rr3_profile_root(abs)?.to_path_buf();
+    let root = super::plan::rr3_profiles_root(abs)?.to_path_buf();
     let inp = Rr3BootInput {
         profile,
         table,
@@ -219,20 +224,12 @@ fn rr3_boot_load(
     })
 }
 
-/// modules-root：装配单须在 `<root>/profiles/` 下（manifest entry 的相对根）。
-fn rr3_profile_root(abs: &Path) -> Result<&Path, String> {
-    abs.parent().and_then(Path::parent).ok_or_else(|| {
-        format!(
-            "装配单 {} 无法定位 modules-root（须在 <root>/profiles/ 下）",
-            abs.display()
-        )
-    })
-}
-
 /// 装配快照构造（纯值、不碰全局态）：四路装载件与派生面 clone 进同生命周期的快照，
 /// 住处由调用方拍（daemon 定格 OnceLock，见 [`crate::assembly`] 模块头注）。
+/// `profile_name` 取最终接线档名（= `--machine` 覆盖后的机型名），不再取装配单
+/// 文件 stem。
 fn rr3_boot_snapshot(
-    abs: &Path,
+    wiring_abs: &Path,
     profile: &Rr3Profile,
     wiring: &crate::wiring::Rr3Wiring,
     devices: &Rr3DeviceTable,
@@ -240,7 +237,7 @@ fn rr3_boot_snapshot(
     axis: Vec<crate::axis::Rr3AxisFile>,
 ) -> crate::assembly::Rr3AssemblySnapshot {
     crate::assembly::Rr3AssemblySnapshot {
-        profile_name: abs
+        profile_name: wiring_abs
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or_default()

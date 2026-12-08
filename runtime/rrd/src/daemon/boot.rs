@@ -68,13 +68,15 @@ pub(super) fn rr3_daemon_boot(cfg: &RrdConfig) -> Result<Rr3DaemonBoot, String> 
 /// --profile 正门：契约定位 → 装配链装载 → 日志环/快照/真值集记账定格
 fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3DaemonBoot, String> {
     // 格位/角色/器件契约与主题契约同目录（--contracts 运行期落点，T5）；接线档按
-    // 装机布局由装配单推导（hardware/machines/<machine>.toml，§4.3）
+    // 装机布局由最终 machine 推导（hardware/machines/<machine>.toml，§4.3）。
+    // machine 缺省读装配单顶层键，`--machine` 给定时以它为准（同一装配单对多台物理机）。
     let contracts = crate::topics_load::rr3_contracts_dir(cfg.contracts.as_deref());
     let slots = contracts.join("slots.toml");
     let roles = contracts.join("roles.toml");
     let devices = contracts.join("devices.toml");
     let platform = contracts.join("platform");
-    let wiring = crate::wiring::rr3_wiring_path(profile)?;
+    let machine_override = cfg.machine.as_deref();
+    let (wiring, machine) = crate::wiring::rr3_wiring_locate(profile, machine_override)?;
     let boot =
         crate::profile::rr3_boot_inputs(profile, &slots, &roles, &devices, &wiring, &platform)?;
     // 日志环容量一次定格（批N5 件二 F-30）：装配单 [runtime].log_ring_cap；首份胜出。
@@ -91,7 +93,7 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
         );
     }
     let d = rr3_boot_degrade(&boot);
-    rr3_boot_freeze(profile, &contracts, &wiring, &boot)?;
+    rr3_boot_freeze(profile, &contracts, &wiring, &machine, &boot)?;
     Ok(Rr3DaemonBoot {
         manifests: boot.manifests,
         degraded: d.missing_slots,
@@ -156,12 +158,19 @@ fn rr3_boot_freeze(
     profile: &std::path::Path,
     contracts: &std::path::Path,
     wiring: &std::path::Path,
+    machine: &str,
     boot: &crate::profile::Rr3ProfileBoot,
 ) -> Result<(), String> {
     if let Some(s) = boot.snapshot.clone() {
         crate::assembly::rr3_assembly_set(s);
     }
-    let cs = crate::contracts::rr3_contracts_scan(profile, contracts, wiring, &boot.platform_chip)?;
+    let cs = crate::contracts::rr3_contracts_scan(
+        profile,
+        contracts,
+        wiring,
+        &boot.platform_chip,
+        machine,
+    )?;
     if crate::contracts::rr3_contracts_set(cs) {
         rr3_log(
             "真值集记账定格：契约四册 Z-4 账＋真值集七成员基-40 账（rr3.ctl.contracts 自检判据锚）",

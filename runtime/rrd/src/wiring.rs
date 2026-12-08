@@ -49,30 +49,40 @@ pub struct Rr3Wiring {
     pub wires: Vec<Rr3Wire>,
 }
 
-/// 由装配单路径推导接线档路径（daemon 的接线；与 modules-root 同一布局纪律，
-/// 见模块头注释）。装配单必须已存在（canonicalize 同 [`crate::profile::
-/// rr3_profile_abs`] 口径——装机现场读不到装配单，接线路径无从谈起）。
-pub fn rr3_wiring_path(profile: &std::path::Path) -> Result<PathBuf, String> {
+/// 解析最终 machine 并给出接线档路径（与 modules-root 同一布局纪律，见模块
+/// 头注释）：`<root>/hardware/machines/<machine>.toml`。machine 缺省读装配单顶层
+/// `machine` 键（缺键即明确报错，不回落文件名 stem），`Some` 为 `--machine` 覆盖。
+/// 返回 (路径, 最终 machine)——boot 与自检要的正是这两件，单点解析不各自重读
+/// 装配单造第二真值点。
+pub fn rr3_wiring_locate(
+    profile: &std::path::Path,
+    machine: Option<&str>,
+) -> Result<(PathBuf, String), String> {
     let abs = crate::profile::rr3_profile_abs(profile)?;
-    let Some(stem) = abs.file_stem().and_then(std::ffi::OsStr::to_str) else {
-        return Err(format!("装配单 {} 无文件名", abs.display()));
-    };
-    let root = rr3_hardware_root(&abs)?;
-    Ok(root
+    let machine = machine
+        .map(str::to_string)
+        .map_or_else(|| crate::profile::rr3_profile_machine(&abs), Ok)?;
+    if !crate::profile::rr3_machine_ok(&machine) {
+        return Err(format!(
+            "machine 值「{machine}」非法（须为字母数字与 -_，不得含路径分隔符）"
+        ));
+    }
+    let root = crate::profile::rr3_profiles_root(&abs)?;
+    let path = root
         .join("hardware")
         .join("machines")
-        .join(format!("{stem}.toml")))
+        .join(format!("{machine}.toml"));
+    Ok((path, machine))
 }
 
-/// 装配单的两级父目录（`<root>/profiles/` 的 root），推不出即点名。
-fn rr3_hardware_root(abs: &std::path::Path) -> Result<&std::path::Path, String> {
-    let Some(root) = abs.parent().and_then(std::path::Path::parent) else {
-        return Err(format!(
-            "装配单 {} 无法定位 hardware-root（须在 <root>/profiles/ 下）",
-            abs.display()
-        ));
-    };
-    Ok(root)
+/// 由装配单路径推导接线档路径（不看 `--machine` 覆盖）。
+pub fn rr3_wiring_path(profile: &std::path::Path) -> Result<PathBuf, String> {
+    rr3_wiring_locate(profile, None).map(|(path, _)| path)
+}
+
+/// 指定最终 machine 的接线档路径（`--machine` 覆盖入口）。
+pub fn rr3_wiring_path_for(profile: &std::path::Path, machine: &str) -> Result<PathBuf, String> {
+    rr3_wiring_locate(profile, Some(machine)).map(|(path, _)| path)
 }
 
 /// [[wire]] 九字段词表（§4.3 定形）：全键必填，未知键点名

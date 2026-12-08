@@ -20,12 +20,13 @@ mod parse;
 
 pub(crate) use boot::{
     rr3_assemble_scan, rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text,
-    rr3_demand_budget, rr3_demand_expand, rr3_memory_budget, rr3_power_gaps,
+    rr3_demand_budget, rr3_demand_expand, rr3_machine_ok, rr3_memory_budget, rr3_power_gaps,
+    rr3_profiles_root,
 };
 pub use boot::{
     rr3_boot_inputs, rr3_boot_with_probe, rr3_domain_apply, rr3_evidence_check, rr3_key_line_apply,
-    rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet, Rr3TruthSetLocation,
-    RR3_CONTRACT_BOOKS,
+    rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
+    Rr3TruthSetLocation, RR3_CONTRACT_BOOKS,
 };
 #[cfg(test)]
 pub(crate) use model::RR3_DOMAIN_KEYS;

@@ -23,7 +23,7 @@ Environment=RR3_REBOOT_OK=1
 # 装载门的 fail-closed 是两个层次，勿混）。amixer 缺席或卡名 `Device` 不在（换声卡）时
 # 静默跳过，失败原因进 journal 可查。出厂轨 S99rrd 的 start 段同语义同源（件一）。
 ExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%
-ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/distro.toml
+ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/variants/distro.toml
 # always（0.0.6 批F5b R12 与方案目标形态同批落）：reboot 自身退出也拉起；判死重启
 # 退避由 rrd 内层 watchdog/supervisor 管，systemd 这层只兜底，2s 足够
 Restart=always

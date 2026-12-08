@@ -42,7 +42,7 @@ fn classic_hardware(v: &toml::Value) {
         Some("wlan0"),
         "pi4b-host-esp32-classic link_ifname 漂移"
     );
-    // 板侧十一键：与 profiles/esp32-mini.toml 逐值对齐（classic 板同一线束）。
+    // 板侧十一键：与 profiles/variants/esp32-mini.toml 逐值对齐（classic 板同一线束）。
     for (k, expected) in [
         ("i2c_sda", "21"),
         ("i2c_scl", "22"),
@@ -127,14 +127,14 @@ fn classic_pins(v: &toml::Value) {
     );
 }
 
-/// Pi 4B 宿主 × classic 板（W2/T1）：`profiles/pi4b-host-esp32-classic.toml` 钉**差异面**
+/// Pi 4B 宿主 × classic 板（W2/T1）：`profiles/rigs/pi4b-host-esp32-classic.toml` 钉**差异面**
 /// （host 档 / chip / 宿主两键 + 板侧十一键同源 / 十一格绑定 / 恰一条 [[pin]] = MAX7219）。
 /// 完整形状由 default/distro 测试与 rrd 装载门共同覆盖；线束与档位漂移即红。
 #[test]
 fn pi4b_pins_t1_harness() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("profiles/pi4b-host-esp32-classic.toml"))
-        .expect("profiles/pi4b-host-esp32-classic.toml 必须存在（W2/T1）");
+    let text = std::fs::read_to_string(root.join("profiles/rigs/pi4b-host-esp32-classic.toml"))
+        .expect("profiles/rigs/pi4b-host-esp32-classic.toml 必须存在（W2/T1）");
     let v: toml::Value = toml::from_str(&text).expect("pi4b-host-esp32-classic.toml 必须可解析");
 
     classic_basics(&v);
@@ -143,7 +143,7 @@ fn pi4b_pins_t1_harness() {
     classic_pins(&v);
 }
 
-/// Pi 4B 宿主 × ESP32-S3 N16R8 板（W2/T2）：`profiles/pi4b-host-esp32s3.toml` 钉
+/// Pi 4B 宿主 × ESP32-S3 N16R8 板（W2/T2）：`profiles/rigs/pi4b-host-esp32s3.toml` 钉
 /// **差异面**（板侧十一键为 S3 真值；宿主侧与 classic 档同源；十一格绑定/在位；
 /// 恰一条 [[pin]] = MAX7219）。与 classic 档的差异只允许发生在 [hardware] 板侧键。
 /// T2 基线：schema 5 / host 档 / Pi 4 板 / distro 快路轨。
@@ -222,8 +222,8 @@ fn t2_shape(v: &toml::Value) {
 #[test]
 fn pi4b_pins_t2_harness() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("profiles/pi4b-host-esp32s3.toml"))
-        .expect("profiles/pi4b-host-esp32s3.toml 必须存在（W2/T2）");
+    let text = std::fs::read_to_string(root.join("profiles/rigs/pi4b-host-esp32s3.toml"))
+        .expect("profiles/rigs/pi4b-host-esp32s3.toml 必须存在（W2/T2）");
     let v: toml::Value = toml::from_str(&text).expect("pi4b-host-esp32s3.toml 必须可解析");
     t2_basics(&v);
     t2_hardware(&v);
@@ -351,7 +351,7 @@ fn n44_pins(v: &toml::Value) {
     );
 }
 
-/// Pi 4B 独立 host-only（N44）：`profiles/pi4b-host.toml` 钉**差异面**——host 档、
+/// Pi 4B 独立 host-only（N44）：`profiles/rigs/pi4b-host.toml` 钉**差异面**——host 档、
 /// 无外部板（[hardware] 零板侧键）、本地末梢只有 MAX7219（[[pin]] ui.face.spi）
 /// 与 USB 声卡回放；act/sense 无末梢，bindings/enabled/present 三源一致为七格
 /// 三模块（connect/interact/brain）。net.bt 是 placeholder 不进生产装配面。
@@ -359,8 +359,8 @@ fn n44_pins(v: &toml::Value) {
 #[test]
 fn pi4b_n44_harness() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("profiles/pi4b-host.toml"))
-        .expect("profiles/pi4b-host.toml 必须存在（N44）");
+    let text = std::fs::read_to_string(root.join("profiles/rigs/pi4b-host.toml"))
+        .expect("profiles/rigs/pi4b-host.toml 必须存在（N44）");
     let v: toml::Value = toml::from_str(&text).expect("pi4b-host.toml 必须可解析");
 
     n44_basics(&v);

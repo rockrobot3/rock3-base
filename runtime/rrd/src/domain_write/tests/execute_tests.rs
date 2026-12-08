@@ -86,7 +86,13 @@ fn fixture() -> Fixture {
     std::fs::create_dir_all(dir.join("hardware/machines/axis")).unwrap();
     std::fs::create_dir_all(dir.join("docs/evidence")).unwrap();
     let profile = dir.join("profiles/test.toml");
-    std::fs::write(&profile, PROFILE).unwrap();
+    // 夹具机名 = test（与 hardware/machines/test.toml、axis/test-pan.toml 对齐）；
+    // 共享 testdata 默认 machine=default，这里按本夹具覆盖。
+    std::fs::write(
+        &profile,
+        PROFILE.replace("machine = \"default\"", "machine = \"test\""),
+    )
+    .unwrap();
     std::fs::write(
         dir.join("contracts/slots.toml"),
         include_str!(concat!(

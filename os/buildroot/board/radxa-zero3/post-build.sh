@@ -20,7 +20,7 @@
 #
 # 安装位与 deb 快路轨同根 /usr/lib/rockrobot3（rrd.service 头注"两轨同一组安装位"
 # 纪律，基-23 由假变真）：这不只是口径美观——rrd 装载链由装配单路径上两级推导
-# modules-root（profile.rs），S99rrd 传 --profile /usr/lib/rockrobot3/profiles/distro.toml
+# modules-root（profile.rs），S99rrd 传 --profile /usr/lib/rockrobot3/profiles/variants/distro.toml
 # 后 manifests 必然落 /usr/lib/rockrobot3/modules/<名>/module.toml，模块装机位不同根
 # 即 spawn 必败。数据面 /var/lib/rr3/staging 不随根动（rr_staging 分区挂载点，
 # 分区布局与OTA槽位.md 钉死，属分区布局不属安装位）。
@@ -72,12 +72,24 @@ if [ ! -x "$PACK" ]; then
 	echo "post-build.sh: ERROR：$PACK 缺席——宿主 rr3-pack 须随 BINARIES_DIR 注入（两轨同一装配程序）" >&2
 	exit 1
 fi
+# 档位名 → 仓根相对装配单路径（ADR-0034：profiles/<kind>/<名>.toml；兼容平铺）。
+# rr3-pack --profile 收相对路径，装机位随相对路径落位。
+RR3_PROFILE_NAME="${RR3_PROFILE:-distro}"
+PROFILE_REL=""
+for cand in "$REPO_ROOT/profiles/$RR3_PROFILE_NAME.toml" \
+	"$REPO_ROOT"/profiles/*/"$RR3_PROFILE_NAME.toml"; do
+	[ -f "$cand" ] && PROFILE_REL="${cand#"$REPO_ROOT"/}" && break
+done
+if [ -z "$PROFILE_REL" ]; then
+	echo "post-build.sh: ERROR：缺装配单 profiles/*/${RR3_PROFILE_NAME}.toml（RR3_PROFILE=${RR3_PROFILE_NAME}）" >&2
+	exit 1
+fi
 "$PACK" --payload "$BINARIES_DIR" --repo "$REPO_ROOT" \
-	--install-root "$TARGET" --profile "${RR3_PROFILE:-distro}" || {
+	--install-root "$TARGET" --profile "$PROFILE_REL" || {
 	echo "post-build.sh: ERROR：rr3-pack 目标根装配失败（见上一条点名）" >&2
 	exit 1
 }
-echo "post-build.sh: 产物/模块/真值集已由 rr3-pack 装配（profile=${RR3_PROFILE:-distro}）"
+echo "post-build.sh: 产物/模块/真值集已由 rr3-pack 装配（profile=${PROFILE_REL}）"
 
 # ---- 2. fstab：内核伪文件系统 + /var/run tmpfs + data / staging 挂载 ----------
 # sysfs 必须显式列出：本轨是 BusyBox init，唯一的伪文件系统挂载器是 inittab 的
@@ -170,7 +182,7 @@ case "$1" in
 		if ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \
 			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \
-			--profile /usr/lib/rockrobot3/profiles/distro.toml; then
+			--profile /usr/lib/rockrobot3/profiles/variants/distro.toml; then
 			echo "S99rrd: 守护壳启动失败（start-stop-daemon 非 0）；手工复现与日志路径见下"
 		fi
 		# 启动自检（批341/批469）：-b 后台化后输出不落串口，装载门拒起时现场
@@ -184,7 +196,7 @@ case "$1" in
 				echo "S99rrd: rrd 运行中（pid=${cpid}）"
 			else
 				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；rrd 控制台见 /var/log/rrd-console.log；手工复现："
-				echo "  /usr/bin/rrd-supervise /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/distro.toml"
+				echo "  /usr/bin/rrd-supervise /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/variants/distro.toml"
 			fi
 		) &
 		;;

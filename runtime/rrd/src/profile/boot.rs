@@ -14,9 +14,13 @@ mod reject;
 // `profile_edit`——超长文件按"装载 / 校验 / 手术"三分的首刀。
 pub use crate::profile_edit::{rr3_domain_apply, rr3_key_line_apply};
 pub use load::{rr3_boot_inputs, rr3_boot_with_probe};
-pub(crate) use plan::{rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text};
+pub(crate) use plan::rr3_profiles_root;
+pub(crate) use plan::{
+    rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text, rr3_machine_ok,
+};
 pub use plan::{
-    rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet, Rr3TruthSetLocation, RR3_CONTRACT_BOOKS,
+    rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
+    Rr3TruthSetLocation, RR3_CONTRACT_BOOKS,
 };
 pub use reject::rr3_evidence_check;
 pub(crate) use reject::{

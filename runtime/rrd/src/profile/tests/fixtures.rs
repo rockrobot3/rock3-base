@@ -144,6 +144,20 @@ impl Root {
     /// 校验⑦要求装机档必在，缺省给 GOOD_WIRING，反例随后覆写。
     pub(super) fn write_profile(&self, name: &str, text: &str) -> PathBuf {
         let p = self.dir.join("profiles").join(name);
+        let stem = Path::new(name)
+            .file_stem()
+            .and_then(std::ffi::OsStr::to_str)
+            .expect("夹具装配单须有文件名");
+        // 夹具默认注入顶层 machine = 文件名 stem（真实装配单均显式带该键）；
+        // 缺键红例另走 raw 写文件，不经此注入。
+        let text = if text
+            .lines()
+            .any(|l| l.trim_start().starts_with("machine ="))
+        {
+            text.to_string()
+        } else {
+            format!("machine = \"{stem}\"\n{text}")
+        };
         std::fs::write(&p, text).expect("写装配单");
         self.write_wiring(&p, GOOD_WIRING);
         p
@@ -194,7 +208,7 @@ impl Drop for Root {
 /// 顺带把路径推导钉进每条用例。平台表目录同样走编译期真值（rr-registry 常量，
 /// 与真仓 contracts/platform 同一册——夹具不复制契约，真值同源纪律）。
 pub(super) fn boot_inputs(p: &Path) -> Result<Rr3ProfileBoot, String> {
-    let wiring = crate::wiring::rr3_wiring_path(p).expect("夹具装配单必须能推导接线档");
+    let wiring = fixture_wiring(p);
     rr3_boot_inputs(
         p,
         Path::new(RR3_CONTRACT_SLOTS_PATH),
@@ -205,12 +219,30 @@ pub(super) fn boot_inputs(p: &Path) -> Result<Rr3ProfileBoot, String> {
     )
 }
 
+/// 夹具接线档路径：正常走装载链同一推导（读装配单顶层 machine）；装配单本身
+/// 不可读/超界（如超界拒收用例）时退回 `<root>/hardware/machines/<stem>.toml`，
+/// 让带帽读取在 `rr3_boot_inputs` 里报出被测的那条错，而不是在此提前 panic。
+fn fixture_wiring(p: &Path) -> std::path::PathBuf {
+    if let Ok(w) = crate::wiring::rr3_wiring_path(p) {
+        return w;
+    }
+    let stem = p
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("machine");
+    p.parent()
+        .and_then(|x| x.parent())
+        .unwrap_or_else(|| Path::new("."))
+        .join("hardware/machines")
+        .join(format!("{stem}.toml"))
+}
+
 /// 同 [`boot_inputs`]，探测件注入版（MC-4 门禁用例）。
 pub(super) fn boot_inputs_with_probe(
     p: &Path,
     probe: &dyn crate::probe::Rr3Probe,
 ) -> Result<Rr3ProfileBoot, String> {
-    let wiring = crate::wiring::rr3_wiring_path(p).expect("夹具装配单必须能推导接线档");
+    let wiring = fixture_wiring(p);
     rr3_boot_with_probe(
         p,
         Path::new(RR3_CONTRACT_SLOTS_PATH),
@@ -292,7 +324,7 @@ safety_core_interval_ms = 1000
     r#"
 # [supplies.budget]（schema 4，校验⑩ 分母）：栈预算 = 2× 现役 16KB 任务 + 余量
 # （board.rs THREAD_STACK/MIC_THREAD_STACK 同源）；堆三键 = ESP32-S3 数据表推算
-# 的演练实例，对账归 0.0.7 真板。heap_reserved_bytes 与 profiles/esp32-mini.toml
+# 的演练实例，对账归 0.0.7 真板。heap_reserved_bytes 与 profiles/variants/esp32-mini.toml
 # 同账同值（批N4 件二 N-13 ②：16384 UART2_TX_RING + 65536 audio_q 峰值 + 512 渲染
 # + 16384 板侧配置服务预留 = 98816——演练形状随真值面同批，防夹具与真值分叉）。
 [supplies.budget]

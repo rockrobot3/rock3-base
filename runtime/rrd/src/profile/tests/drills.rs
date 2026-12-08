@@ -11,14 +11,14 @@ use std::path::Path;
 
 use super::*;
 
-/// 真仓 default 机 drill：profiles/default.toml + hardware/machines/default.toml
+/// 真仓 default 机 drill：profiles/reference/default.toml + hardware/machines/default.toml
 /// 过完整装载门——⑦-a 的四个 pin_id（act.axis.pwm.pan/act.led.gpio/
 /// act.relay.gpio/power.battery.meter）、⑦-b 的三域名（batt/rail5v/rail3v3）、
 /// ⑦-d 的 SG90-3P 全部命中仓内真值（跨档对账的三份真值两两闭合）。
 #[test]
 fn def_wiring_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/default.toml");
+    let p = repo.join("profiles/reference/default.toml");
     let wiring = crate::wiring::rr3_wiring_path(&p).expect("真仓装配单可推导");
     assert!(
         wiring.exists(),
@@ -29,20 +29,20 @@ fn def_wiring_drill() {
     assert_eq!(boot.manifests.len(), 6, "enabled_slots 六模块（升序）");
 }
 
-/// 真仓 distro 机 drill：profiles/distro.toml + hardware/machines/distro.toml
+/// 真仓 distro 机 drill：profiles/variants/distro.toml + hardware/machines/distro.toml
 /// （与 default 同板同接线的镜像）过完整装载门——镜像双轨各自对各自的装配单
 /// 闭合（distro.toml 的 pin/域集真值 + 同一 devices.toml mate 集），镜像漂移
 /// 即此测试红；装机 deb 面由此件随 rr3-pack 入包（Z-4）。
 #[test]
 fn distro_wiring_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/distro.toml");
+    let p = repo.join("profiles/variants/distro.toml");
     let boot = boot_inputs(&p).expect("distro 机装配单+接线档必须过完整装载门（host 档）");
     assert_eq!(boot.manifests.len(), 6, "enabled_slots 六模块（升序）");
 }
 
 /// F-B 桥接微型形态装配演练（0.0.5 批K H4/R3-D6）：对仓内真件
-/// `profiles/esp32-mini.toml` + 真 contracts/slots.toml 走完整 boot 输入装配——
+/// `profiles/variants/esp32-mini.toml` + 真 contracts/slots.toml 走完整 boot 输入装配——
 /// 查册/形状门、G6 档位一致性、L-10 tier↔tier_scope 全过；三格自洽
 /// （missing 空 = present/bindings/enabled_slots 三源一致）、装配段扫描零缺口、
 /// boot 队列恰为两模块、[hardware] 板侧配置三键直给进注入文本（批N4 件七(b)）。
@@ -52,7 +52,7 @@ fn distro_wiring_drill() {
 #[test]
 fn esp32_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/esp32-mini.toml");
+    let p = repo.join("profiles/variants/esp32-mini.toml");
     let boot = boot_inputs(&p).expect("esp32-mini 装配单必须过完整装载门（rtos 档）");
     let mods: Vec<String> = boot
         .manifests
@@ -96,14 +96,14 @@ fn esp32_boot_drill() {
     );
 }
 
-/// Pi 4B 板端点装配演练（W4/P0-C，批N43）：`profiles/pi4b-board.toml` + 真契约走
+/// Pi 4B 板端点装配演练（W4/P0-C，批N43）：`profiles/rigs/pi4b-board.toml` + 真契约走
 /// 完整 boot 输入装配——校验①②⑨ 全过（N43-1 判据）；板端点恰 rr3-act 一模块、
 /// act.servo 一格；[[pin]] pan/tilt 双轴成对（role_missing 空 = 校验②无缺角色）；
 /// [hardware] 板侧四键原样进 RR3_HAL_BINDINGS 注入文本（rtos 档直给）。
 #[test]
 fn pi4b_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/pi4b-board.toml");
+    let p = repo.join("profiles/rigs/pi4b-board.toml");
     let boot = boot_inputs(&p).expect("pi4b-board 装配单必须过完整装载门（rtos 薄板档）");
     let mods: Vec<String> = boot
         .manifests
@@ -146,14 +146,14 @@ fn pi4b_boot_drill() {
     );
 }
 
-/// Pi 4B 独立 host-only 装配演练（N44）：`profiles/pi4b-host.toml` + 真契约走
+/// Pi 4B 独立 host-only 装配演练（N44）：`profiles/rigs/pi4b-host.toml` + 真契约走
 /// 完整 boot 输入装配——host 档三模块（connect/interact/brain，升序）、八格在位、
 /// [[pin]] 仅 MAX7219；[hardware] 两键 + SPI 派生键进注入文本；本机无 act/sense
 /// 末梢，故不出现板侧十一键。
 #[test]
 fn pi4b_host_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/pi4b-host.toml");
+    let p = repo.join("profiles/rigs/pi4b-host.toml");
     let boot = boot_inputs(&p).expect("pi4b-host 装配单必须过完整装载门（host 档）");
     let mods: Vec<String> = boot
         .manifests
@@ -213,7 +213,7 @@ fn mod_names(boot: &Rr3ProfileBoot) -> Vec<String> {
 
 fn solo_boot() -> Rr3ProfileBoot {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/pi4b-solo.toml");
+    let p = repo.join("profiles/products/pi4b-solo.toml");
     boot_inputs(&p).expect("pi4b-solo 装配单必须过完整装载门（host 档）")
 }
 
@@ -269,7 +269,7 @@ fn solo_hal_injected(boot: &Rr3ProfileBoot) {
     );
 }
 
-/// Pi 4B 单板全链装配演练（W5-1）：`profiles/pi4b-solo.toml` + 真契约走完整
+/// Pi 4B 单板全链装配演练（W5-1）：`profiles/products/pi4b-solo.toml` + 真契约走完整
 /// boot 输入装配——host 档五模块（act/brain/connect/interact/sense，升序）、
 /// 十格在位、[[pin]] 两条（pan PWM + OLED I2C）；[hardware] 两键 + 派生键
 /// （pwm_chip/pwm_channel/i2c_bus/oled_addr）进注入文本。
@@ -301,7 +301,7 @@ fn esp32s3_boot_drill() {
 
 fn s3_boot() -> Rr3ProfileBoot {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let p = repo.join("profiles/esp32s3-mini.toml");
+    let p = repo.join("profiles/products/esp32s3-mini.toml");
     boot_inputs(&p).expect("esp32s3-mini 装配单+接线档必须过完整装载门（rtos 档）")
 }
 

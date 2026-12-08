@@ -131,7 +131,7 @@ sudo reboot                             # 判据 6：重启自恢复（systemd e
 |---|---|
 | 板联网 | 房间 WiFi（NetworkManager keyfile 首启注入：initramfs 前置 cpio 段 + `rdinit=/wifi-hook.sh` 写 keyfile 后 `exec /init` 交还正常启动——USB RNDIS/CDC 路线在 macOS 端驱动废 + 串口无 getty，均判死弃用）；bootfs 注入脚手架**已于 2026-10-07 拆除并复验**：config/cmdline 还原备份、initramfs 剥钩子段（cmp 一致）→ 冷启动**无脚手架自主联网**（WXYYBG wlan0 activated，keyfile 持久化生效）+ 六模块 running + boots 15→16 累积 |
 | 验证① counters/重启回归 | 含 brain 新 deb 装机 → counters 跨 rrd 重启自增（11→14）→ `sudo reboot` 后 `{"boots":15}` **跨整机重启累积**（批E' 修复健康复验）；`rrd.service` enabled，冷启动六模块全新 running |
-| 验证② brain 随 deb 进 boot | `profiles/distro.toml` cognition 四格绑定 + payload 补 pkg 树后：六模块全 `running`（`rr3-brain` task=7，`python3 -m rr3_brain` 真进程，shim `RR3_BRAIN_CONFIG`/`PYTHONPATH` 双装机绝对注入）；`denied_publish = 0`；reboot 冷启动复验同绿 |
+| 验证② brain 随 deb 进 boot | `profiles/variants/distro.toml` cognition 四格绑定 + payload 补 pkg 树后：六模块全 `running`（`rr3-brain` task=7，`python3 -m rr3_brain` 真进程，shim `RR3_BRAIN_CONFIG`/`PYTHONPATH` 双装机绝对注入）；`denied_publish = 0`；reboot 冷启动复验同绿 |
 | 验证③ build-onboard.sh 实测 | 全链 exit 0：①板上依赖门（apt `rustc 1.85.1` ≥1.82 门过 + `libasound2-dev` 1.2.14 + pkg-config）→ ②rsync 源码同步 → ③`cargo fetch --locked`（crates.io 直连，sense/interact 各自 manifest）→ ④板上 release 构建 `--features alsa` 两件（1m58s）→ ⑤产物归位 payload → ⑥动态 ELF aarch64 + ldd 含 libasound 断言。音频件换装验收仍归批F5a（洞 M，修订版 6 拆分），本批只证构建能力 |
 | 验证④ 麦克风 | **USB 麦阵列未采购**（R22 修订版 6 定案：PS3 Eye 或同级 ≥2 麦多通道 UAC 阵列；I2S HAT 存档备选）——真麦采集/DoA/换装验收按 R14 口径诚实标注：sense 板上运行仍是 sim 音源，多通道下混 mono 的真件验收归批F4/F5a |
 | 真板暴露缺陷（同批结清） | ①`cp -R src dst`（dst 不存在）BSD 下摊平包树——brain pkg 装机层级丢一截，两组装脚本改"dst 已存在 + 尾斜杠"；②shim 缺 `RR3_BRAIN_CONFIG` 注入——装机布局多一层 `pkg/`，brain config 回退按"包上一级"指到虚位，rr3-pack shim 补 config 位注入 + 单测同步；③build-onboard.sh ③ 段在仓库根 `cargo fetch`——分立 workspace 无根 manifest，改对两个构建 manifest 各自 fetch；④rr-hal `linux.rs` `errno()` 按 Option 解构（alsa-gated 代码从未被宿主编译踩过，R13 musl×alsa 互斥），改裸 i32 |
@@ -222,7 +222,7 @@ act: intent: trace=1 servo angle=45，state#1 已发
   静默生效，症状是"怎么喊都不回应"，排查代价极高。本步把该面变成**可机械判定**。
 - 操作步骤：`bash tools/deploy/verify-board-config.sh --repo . --remote pi@<板地址> --profile pi4b-solo`
   （仓根执行；装机根缺省 `/usr/lib/rockrobot3`，与两轨安装位一致；`--profile`
-  只比该机型装配单与板级资产——deb 按机型只装一份 `profiles/<name>.toml`）。
+  只比该机型装配单与板级资产——deb 按机型只装一份 `profiles/<kind>/<name>.toml`）。
 - 预期输出：每模块每 config 文件一行 `PASS <模块>/<文件> sha=<12 位>`，末行
   `结论：装机面（模块 config / 装配单 / systemd unit / 板级资产）与仓内一致`。
 - 判定标准：退出码 0（全 PASS）。任一行 `DRIFT`/`MISS` 即未过。
@@ -260,7 +260,7 @@ act: intent: trace=1 servo angle=45，state#1 已发
 |---|---|
 | 硬件 | MAX7219 双位级联点阵（两片级联，`RR3_MAX7219_CHIPS = 2`），SPI 接线 VCC/GND/DIN(GPIO10 MOSI)/CS(GPIO8 CE0)/CLK(GPIO11 SCLK)，`dtparam=spi=on` 在位；**pin 1 = 靠 3.5mm 音频孔端**（接线方向教训见运维教训 3） |
 | 后端实装 | [linux_display.rs](../../../../base/runtime/rr-hal/src/linux_display.rs)：spidev UAPI（模式 0 / MSB / 8bit / 1MHz），CS 包络由内核 `write()` 管理；init 序列 DISPLAYTEST→SCANLIMIT→DECODE→INTENSITY→SHUTDOWN；惰性 ensure + `last` 快照承载读回语义；ioctl 号/包组装纯函数单测 + temp 树错误传播测试 |
-| 键位 | descriptor 十键批：`spi_device` 进 `Rr3HalBindings` + `RR3_ASSEMBLE_DESC_KEYS` + contract 钉死表（**两处同批**纪律）；`profiles/distro.toml` 补 `spi_device = "/dev/spidev0.0"`；face 装配 `desc_key = "spi_device"` |
+| 键位 | descriptor 十键批：`spi_device` 进 `Rr3HalBindings` + `RR3_ASSEMBLE_DESC_KEYS` + contract 钉死表（**两处同批**纪律）；`profiles/variants/distro.toml` 补 `spi_device = "/dev/spidev0.0"`；face 装配 `desc_key = "spi_device"` |
 | 硬证据 | `systemctl restart rrd` 六模块 running 后：`rr3-interact` 进程 `fd 5 -> /dev/spidev0.0`（Rust HAL 真实开设备，非脚本演示）；`denied_publish = 0`；面板/动画秀（python 预验六节目）→ Rust 后端同屏出帧 |
 
 **真板暴露问题（同批结清）**：

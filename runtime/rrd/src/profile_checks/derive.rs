@@ -37,7 +37,7 @@ fn rr3_wordform_prefix(platform: &Rr3PlatformTable, key: &str) -> Result<String,
 /// 留空/控制器词形不合都红。gpio_led_line 与 gpio_relay_line 同取 physical[0]，由
 /// 角色声明区分（两角色不共用同一派生键名，不歧义）；spi_device 由词形段前缀
 /// （总线号）+ channel（片选号）合成 /dev/spidev<N>.<M>，与旧 [hardware] 直给值
-/// （profiles/distro.toml 链④真件档）逐字节对齐；oled_addr 与 ina219_addr 同取
+/// （profiles/variants/distro.toml 链④真件档）逐字节对齐；oled_addr 与 ina219_addr 同取
 /// addr（I2C 7-bit 从地址，两器件不共用键名）。
 pub(super) fn rr3_pin_derive_value(
     pin: &Rr3PinEntry,

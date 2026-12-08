@@ -328,11 +328,17 @@ fn rr3_domain_relog(paths: &Rr3DomainWritePaths, boot: &crate::profile::Rr3Profi
     let Some(dir) = paths.slots.parent().map(PathBuf::from) else {
         return true;
     };
+    let machine = paths
+        .wiring
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default();
     match crate::contracts::rr3_contracts_scan(
         &paths.profile,
         &dir,
         &paths.wiring,
         &boot.platform_chip,
+        machine,
     )
     .and_then(crate::contracts::rr3_contracts_rebook)
     {

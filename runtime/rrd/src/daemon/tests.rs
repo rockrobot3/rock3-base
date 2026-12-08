@@ -197,7 +197,7 @@ fn boot_marks_counts() {
     let s = rr3_boot_summary(
         "rtos",
         "esp32",
-        "/usr/lib/rockrobot3/profiles/esp32-mini.toml",
+        "/usr/lib/rockrobot3/profiles/variants/esp32-mini.toml",
         1,
         0,
         0,

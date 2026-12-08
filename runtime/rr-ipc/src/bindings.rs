@@ -38,7 +38,7 @@ pub const RR3_BOARD_BINDING_UART2_TX: &str = "uart2_tx";
 pub const RR3_BOARD_BINDING_UART2_RX: &str = "uart2_rx";
 
 /// LEDC pan（水平）轴信号脚 GPIO 编号键（舵机驱动装配对账；批N9 件五——与
-/// profiles/esp32-mini.toml [[pin]] physical 同源同值，rtos 档 [pins] 派生落位后退役）
+/// profiles/variants/esp32-mini.toml [[pin]] physical 同源同值，rtos 档 [pins] 派生落位后退役）
 pub const RR3_BOARD_BINDING_LEDC_PAN: &str = "ledc_pan";
 
 /// LEDC tilt（俯仰）轴信号脚 GPIO 编号键（同 [`RR3_BOARD_BINDING_LEDC_PAN`]）

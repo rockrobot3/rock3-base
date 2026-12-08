@@ -44,7 +44,7 @@ fn mini_watchdog(supplies: &toml::Table) {
 }
 
 /// [supplies.budget] 三数键（schema 4，校验⑩ 分母）：取值 = 声明预算位，与
-/// profiles/esp32-mini.toml 注释同源（board 任务栈 + S3 内部 SRAM 堆上限 +
+/// profiles/variants/esp32-mini.toml 注释同源（board 任务栈 + S3 内部 SRAM 堆上限 +
 /// UART2_TX_RING 常驻 + audio_q 峰值 + 渲染 + 配置服务预留）。
 fn mini_budget(supplies: &toml::Table) {
     let budget = supplies
@@ -204,7 +204,7 @@ fn mini_tier_scope(
     }
 }
 
-/// F-B 桥接微型形态（0.0.5 批K R3-D6 / H4+C2）：`profiles/esp32-mini.toml` 第二形态
+/// F-B 桥接微型形态（0.0.5 批K R3-D6 / H4+C2）：`profiles/variants/esp32-mini.toml` 第二形态
 /// 装配自洽 pin。证命题："裁剪 = 改数据"——件码、对外主题、slots.toml 零改动，本文件只加数据。
 /// 三格微型形态：恰好 audio.capture/audio.vad → rr3-sense、act.servo → rr3-act；
 /// 不启用 net.*（桥即链路）与 cognition.*（认知在 host，理由 = 模块设计索引 §10 F-B 行）；
@@ -217,7 +217,7 @@ fn esp32_mini_shape() {
     let table = rr_registry::rr3_slot_parse(&slots_toml());
     let manifests: std::collections::BTreeMap<String, toml::Value> =
         module_manifest_values().into_iter().collect();
-    let text = std::fs::read_to_string(root.join("profiles/esp32-mini.toml")).unwrap();
+    let text = std::fs::read_to_string(root.join("profiles/variants/esp32-mini.toml")).unwrap();
     let v: toml::Value = toml::from_str(&text).expect("esp32-mini.toml 必须可解析");
 
     mini_schema(&v);
@@ -255,7 +255,7 @@ fn esp32_mini_shape() {
     mini_tier_scope(&v, &bound, &present, &table);
 }
 
-/// S3 微型形态（W1/T2）：`profiles/esp32s3-mini.toml` 与 esp32-mini 同形态、异线束。
+/// S3 微型形态（W1/T2）：`profiles/products/esp32s3-mini.toml` 与 esp32-mini 同形态、异线束。
 /// 本测试只钉**差异面**（chip / [hardware] 十一键 / 双轴物理脚 / 绑定面），形态与
 /// 预算的完整形状由 esp32-mini 测试和 rrd 装载门共同覆盖；线束漂移即红。
 /// S3 档的 schema / tier / chip 三基线。
@@ -328,8 +328,8 @@ fn s3_harness(v: &toml::Value, root: &std::path::Path) {
 #[test]
 fn esp32s3_s3_harness() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("profiles/esp32s3-mini.toml"))
-        .expect("profiles/esp32s3-mini.toml 必须存在（W1/T2）");
+    let text = std::fs::read_to_string(root.join("profiles/products/esp32s3-mini.toml"))
+        .expect("profiles/products/esp32s3-mini.toml 必须存在（W1/T2）");
     let v: toml::Value = toml::from_str(&text).expect("esp32s3-mini.toml 必须可解析");
     s3_basics(&v);
     s3_harness(&v, &root);

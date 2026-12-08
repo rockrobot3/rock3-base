@@ -7,8 +7,11 @@ use super::*;
 fn defaults_constants() {
     // 装配面必选门（基-23）后"纯缺省"不再可解析：本用例只关心与装配面无关的
     // 默认值，走 --profile 正门满足必选门（manifests 缺省空断言由它保住）
-    let cfg =
-        rr3_cli_parse_env(&a(&["--profile", "/root/profiles/default.toml"]), &env_none).unwrap();
+    let cfg = rr3_cli_parse_env(
+        &a(&["--profile", "/root/profiles/reference/default.toml"]),
+        &env_none,
+    )
+    .unwrap();
     // M-6：原来这里还有一行 `assert_eq!(cfg.socket, rr3_default_socket(&env_none))`，
     // 两边同走一个函数、恒真（自证），删掉。真正起锚作用的是下面与契约常量的对账。
     assert_eq!(
@@ -36,6 +39,28 @@ fn defaults_constants() {
 fn boot_pass_verbatim() {
     boot_role_verbatim();
     boot_role_rejections();
+}
+
+/// `--machine`（ADR-0034 裁定 3）：缺省 None（用装配单 machine），给定则原样进
+/// cfg；空值/疑似开关/含路径分隔符一律拒。
+#[test]
+fn machine_override_parse() {
+    let dflt = rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &env_none).unwrap();
+    assert_eq!(dflt.machine, None, "缺省不得预填机型名");
+    let over = rr3_cli_parse_env(
+        &a(&["--manifest", "/m/d.toml", "--machine", "pi4b-host-esp32s3"]),
+        &env_none,
+    )
+    .unwrap();
+    assert_eq!(over.machine.as_deref(), Some("pi4b-host-esp32s3"));
+    for bad in ["", "--socket", "../escape", "a/b"] {
+        let e = rr3_cli_parse_env(
+            &a(&["--manifest", "/m/d.toml", "--machine", bad]),
+            &env_none,
+        )
+        .unwrap_err();
+        assert!(e.contains("--machine"), "{e}");
+    }
 }
 
 /// env 覆盖必须生效（rrd 与模块用同一个 env 键找总线，spec §4）——但覆盖的是**注入的表**：

@@ -1,4 +1,5 @@
 schema_version = 5
+machine = "default"
 
 [os]
 route = "distro"

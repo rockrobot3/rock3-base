@@ -146,7 +146,7 @@ fn board_pins(v: &toml::Value, root: &std::path::Path) {
     }
 }
 
-/// Pi 4B 板端点（W4/P0-C）：`profiles/pi4b-board.toml` 钉**差异面**——rtos 薄板档
+/// Pi 4B 板端点（W4/P0-C）：`profiles/rigs/pi4b-board.toml` 钉**差异面**——rtos 薄板档
 /// （host 单轴描述符不能容纳双轴，见文件头 N43-1 审查裁定）、chip=raspberry-pi-4、
 /// [[pin]] pan/tilt 成对（pwm0 通道 0/1、GPIO12/13）、[hardware] 板侧四键、恰一格
 /// act.servo（bindings/enabled/present 三源一致）。完整装载链由 rrd 的 boot drill
@@ -155,8 +155,8 @@ fn board_pins(v: &toml::Value, root: &std::path::Path) {
 fn pi4b_pins_w4_harness() {
     let root = repo_root();
     let table = rr_registry::rr3_slot_parse(&slots_toml());
-    let text = std::fs::read_to_string(root.join("profiles/pi4b-board.toml"))
-        .expect("profiles/pi4b-board.toml 必须存在（W4/P0-C）");
+    let text = std::fs::read_to_string(root.join("profiles/rigs/pi4b-board.toml"))
+        .expect("profiles/rigs/pi4b-board.toml 必须存在（W4/P0-C）");
     let v: toml::Value = toml::from_str(&text).expect("pi4b-board.toml 必须可解析");
 
     board_basics(&v);

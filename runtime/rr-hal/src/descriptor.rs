@@ -55,7 +55,7 @@ pub struct Rr3HalBindings {
     /// 与 `i2c_bus` 两键齐备 = 显示面走 OLED 档；缺一回落 `spi_device`。
     pub oled_addr: Option<u8>,
     /// I2C 数据线 GPIO 编号（板侧自愈路径；esp32-mini = 21，真值源
-    /// profiles/esp32-mini.toml [hardware]，经桥 rr3.set_bindings 注入板侧）
+    /// profiles/variants/esp32-mini.toml [hardware]，经桥 rr3.set_bindings 注入板侧）
     pub i2c_sda: Option<u8>,
     /// I2C 时钟线 GPIO 编号（板侧自愈路径；esp32-mini = 22）
     pub i2c_scl: Option<u8>,

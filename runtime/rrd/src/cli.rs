@@ -40,6 +40,10 @@ pub struct RrdConfig {
     /// 默认 None → 编译期常量（仓内开发零变化）；deb 装机后编译期路径不存在，
     /// payload 由 `--contracts /usr/lib/rockrobot3/contracts` 指向包内真值。
     pub contracts: Option<PathBuf>,
+    /// 物理机器覆盖（`--machine <name>`）：缺省 None = 用装配单顶层 `machine`；
+    /// 给定时以它为准（同一装配单对多台物理机），用于定位
+    /// `hardware/machines/<machine>.toml` 与轴档机型前缀。
+    pub machine: Option<String>,
 }
 
 /// 装配面必选门（基-23，L-31 的出口）：既无 `--profile` 又无 `--manifest` 即拒。
@@ -49,7 +53,7 @@ pub struct RrdConfig {
 /// 不变，只是"两可都不选"从此不是合法启动方式。拒绝发生在 parse 处，非 0 退出。
 const ASSEMBLY_SURFACE_REQUIRED: &str = "启动缺装配面：--profile（装机正门）与 --manifest（调试后门）至少给其一——两者都不给时装载门整体不跑（rrd 空起、十条校验零判定位），基-23 起不再合法";
 
-const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>]\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。";
+const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--machine <name>] [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>]\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--machine 覆盖装配单顶层 machine（同一装配单对多台物理机）；缺省用装配单 machine。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。";
 
 /// `--pre-register-timeout-ms` 的上界（5min）：超长值会让注册读超时形同虚设
 /// （连接可长期占用并发槽），boot 核对线程也会跟着长睡；5min 已远超任何真实
@@ -82,12 +86,13 @@ fn need_value(flag: &str, args: &[String], i: usize) -> Result<String, String> {
 
 /// 路径型开关取值：以 `-` 开头的一律当"下一个开关名"拒掉，不作值。
 /// 否则 `rrd --socket --topics-overlay` 会把 `--topics-overlay` 当成套接字路径吞下，
-/// 叠加层静默丢失（fail-open）。数字型开关由 `parse_ms` 拒 `-…`，口径一致。
+/// 叠加层静默丢失（fail-open）。数字型开关由 `parse_ms` 拒 `-…`，口径一致；
+/// `--machine` 的机型名同理（`-` 在名字中间合法，作首字符即疑似开关）。
 fn need_path_value(flag: &str, args: &[String], i: usize) -> Result<String, String> {
     let raw = need_value(flag, args, i)?;
     if raw.starts_with('-') {
         return Err(format!(
-            "{flag} 缺参数：收到疑似开关的 {raw}（路径值不得以 - 开头）\n{USAGE}"
+            "{flag} 缺参数：收到疑似开关的 {raw}（值不得以 - 开头）\n{USAGE}"
         ));
     }
     Ok(raw)
@@ -129,6 +134,7 @@ pub fn rr3_cli_parse_env(
         watchdog_tick_ms: 200,
         boot_role: "resident".to_string(),
         contracts: None,
+        machine: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -173,12 +179,13 @@ fn rr3_cli_arg(cfg: &mut RrdConfig, args: &[String], i: usize) -> Result<usize, 
 
 /// 开关 → 族处理器（路径/数值/杂项三族；未知开关由查表失败点名）。
 type Rr3ArgHandler = fn(&mut RrdConfig, &[String], usize) -> Result<usize, String>;
-const RR3_ARG_HANDLERS: [(&str, Rr3ArgHandler); 11] = [
+const RR3_ARG_HANDLERS: [(&str, Rr3ArgHandler); 12] = [
     ("--socket", rr3_cli_path),
     ("--topics-overlay", rr3_cli_path),
     ("--contracts", rr3_cli_path),
     ("--profile", rr3_cli_path),
     ("--manifest", rr3_cli_path),
+    ("--machine", rr3_cli_machine),
     ("--restart-base-ms", rr3_cli_num),
     ("--pre-register-timeout-ms", rr3_cli_num),
     ("--watchdog-tick-ms", rr3_cli_num),
@@ -296,6 +303,19 @@ fn rr3_cli_misc(cfg: &mut RrdConfig, args: &[String], i: usize) -> Result<usize,
         }
         other => Err(format!("未知选项 {other}\n{USAGE}")),
     }
+}
+
+/// `--machine`：物理机器覆盖名；疑似开关由 `need_path_value` 拒、字符集由
+/// [`crate::profile::rr3_machine_ok`] 拒（与装配单 machine 键同一道闸）。
+fn rr3_cli_machine(cfg: &mut RrdConfig, args: &[String], i: usize) -> Result<usize, String> {
+    let raw = need_path_value("--machine", args, i)?;
+    if !crate::profile::rr3_machine_ok(&raw) {
+        return Err(format!(
+            "--machine 需为机型名（字母数字与 -_，不得含路径分隔符），收到「{raw}」\n{USAGE}"
+        ));
+    }
+    cfg.machine = Some(raw);
+    Ok(i + 2)
 }
 
 /// boot-role 取值：形状门过后原样透传（**不校验取值**，E-6）。

@@ -41,36 +41,76 @@ fn devices_mates_pinned() {
     }
 }
 
-/// profiles/ 机型集合 pin（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）
+/// profiles/index.toml 装配单集合 pin（ADR-0034 裁定 3；新增机型须同批改本 pin 与
+/// 该机型的形状测试，C2 批K）。同时校验每份装配单 file 在册、顶层 machine 与索引一致。
 fn profile_set(root: &std::path::Path) {
-    let profiles = root.join("profiles");
-    let mut profile_files: Vec<String> = std::fs::read_dir(&profiles)
-        .expect("profiles/ 目录必须存在（ADR-0012 裁定 3 产物）")
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_str().unwrap().to_string())
-        .filter(|n| n.ends_with(".toml"))
-        .collect();
-    profile_files.sort();
+    let text = std::fs::read_to_string(root.join("profiles/index.toml"))
+        .expect("profiles/index.toml 必须存在（ADR-0034 裁定 3 产物）");
+    let idx: toml::Value = toml::from_str(&text).expect("profiles/index.toml 必须可解析");
     assert_eq!(
-        profile_files,
-        vec![
-            "default.toml".to_string(),
-            "distro.toml".to_string(),
-            "esp32-mini.toml".to_string(),
-            "esp32s3-mini.toml".to_string(),
-            "pi4b-board.toml".to_string(),
-            "pi4b-host-esp32-classic.toml".to_string(),
-            "pi4b-host-esp32s3.toml".to_string(),
-            "pi4b-host.toml".to_string(),
-            "pi4b-solo.toml".to_string(),
-        ],
-        "profiles/ 机型集合漂移（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）"
+        idx.get("schema").and_then(toml::Value::as_integer),
+        Some(1),
+        "profiles/index.toml schema 漂移"
     );
+    let entries = idx
+        .get("profile")
+        .and_then(toml::Value::as_array)
+        .expect("profiles/index.toml 缺 [[profile]]");
+    let field = |e: &toml::Value, k: &str| {
+        e.get(k)
+            .and_then(toml::Value::as_str)
+            .unwrap_or_else(|| panic!("[[profile]] 缺 {k}"))
+            .to_string()
+    };
+    let mut got: Vec<String> = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{}|{}|{}|{}|{}",
+                field(e, "name"),
+                field(e, "kind"),
+                field(e, "mode"),
+                field(e, "machine"),
+                field(e, "file")
+            )
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            "default|reference|host|default|reference/default.toml".to_string(),
+            "distro|variant|host|distro|variants/distro.toml".to_string(),
+            "esp32-mini|variant|rtos|esp32-mini|variants/esp32-mini.toml".to_string(),
+            "esp32s3-mini|product|rtos|esp32s3-mini|products/esp32s3-mini.toml".to_string(),
+            "pi4b-board|rig|rtos|pi4b-board|rigs/pi4b-board.toml".to_string(),
+            "pi4b-host-esp32-classic|rig|host|pi4b-host-esp32-classic|rigs/pi4b-host-esp32-classic.toml".to_string(),
+            "pi4b-host-esp32s3|rig|host|pi4b-host-esp32s3|rigs/pi4b-host-esp32s3.toml".to_string(),
+            "pi4b-host|rig|host|pi4b-host|rigs/pi4b-host.toml".to_string(),
+            "pi4b-solo|product|host|pi4b-solo|products/pi4b-solo.toml".to_string(),
+        ],
+        "profiles/index.toml 装配单集合漂移（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）"
+    );
+    // 每份装配单 file 必须在册，且顶层 machine 与索引一致（ADR-0034 裁定 3）
+    for e in entries {
+        let file = field(e, "file");
+        let machine = field(e, "machine");
+        let p = root.join("profiles").join(&file);
+        let ptxt = std::fs::read_to_string(&p)
+            .unwrap_or_else(|_| panic!("{} 必须存在（index 登记）", p.display()));
+        let pv: toml::Value = toml::from_str(&ptxt).expect("装配单必须可解析");
+        assert_eq!(
+            pv.get("machine").and_then(toml::Value::as_str),
+            Some(machine.as_str()),
+            "{} 顶层 machine 与 index 不一致",
+            p.display()
+        );
+    }
 }
 
-/// 读装配单并解析（缺文件/坏语法当场 panic，消息点名机型）
-fn load_profile(root: &std::path::Path, name: &str, msg: &str) -> toml::Value {
-    let text = std::fs::read_to_string(root.join("profiles").join(format!("{name}.toml"))).unwrap();
+/// 读装配单并解析（仓根相对路径；缺文件/坏语法当场 panic，消息点名机型）
+fn load_profile(root: &std::path::Path, rel: &str, msg: &str) -> toml::Value {
+    let text = std::fs::read_to_string(root.join(rel)).unwrap();
     toml::from_str(&text).expect(msg)
 }
 
@@ -213,7 +253,11 @@ fn def_real_modules() {
     let root = repo_root();
     let table = rr_registry::rr3_slot_parse(&slots_toml());
     profile_set(&root);
-    let v = load_profile(&root, "default", "default.toml 必须可解析");
+    let v = load_profile(
+        &root,
+        "profiles/reference/default.toml",
+        "reference/default.toml 必须可解析",
+    );
     default_route(&v);
     default_schema(&v);
     default_tier(&v);
@@ -334,7 +378,11 @@ fn distro_body_layer() {
     let table = rr_registry::rr3_slot_parse(&slots_toml());
     let manifests: std::collections::BTreeMap<String, toml::Value> =
         module_manifest_values().into_iter().collect();
-    let v = load_profile(&root, "distro", "distro.toml 必须可解析");
+    let v = load_profile(
+        &root,
+        "profiles/variants/distro.toml",
+        "variants/distro.toml 必须可解析",
+    );
     distro_route(&v);
     distro_schema(&v);
     distro_supplies(&v);

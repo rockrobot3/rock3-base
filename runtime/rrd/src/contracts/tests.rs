@@ -100,11 +100,11 @@ fn audit_booked(
     // 四册齐而平台事实表缺席，第二段记账照样红（基-40 成员完整性是记账前提）
     let miss_dir = std::env::temp_dir().join(format!("rrd-contracts-miss-{}", std::process::id()));
     std::fs::create_dir_all(&miss_dir).expect("建缺册目录");
-    let e = rr3_contracts_scan(profile_path, &miss_dir, wiring_path, chip)
+    let e = rr3_contracts_scan(profile_path, &miss_dir, wiring_path, chip, stem)
         .expect_err("缺真值集成员必须拒记账");
     assert!(e.contains("记账读失败") && e.contains("topics.toml"), "{e}");
 
-    let snap = rr3_contracts_scan(profile_path, contracts, wiring_path, chip)
+    let snap = rr3_contracts_scan(profile_path, contracts, wiring_path, chip, stem)
         .expect("真值集七成员齐全应记账成功");
     assert_eq!(snap.entries.len(), 4);
     assert_eq!(snap.entries[0].file, "topics.toml");

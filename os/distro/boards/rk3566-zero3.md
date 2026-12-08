@@ -2,7 +2,7 @@
 
 - **状态**：**待硬件（RK3566 未到货）**。本文件是到货即用清单，不是实测回执；
   真板证据未取得前，任何"已通过"结论都不成立。
-- **目标机型**：`profiles/default.toml`（参考机全配）与 `profiles/distro.toml`
+- **目标机型**：`profiles/reference/default.toml`（参考机全配）与 `profiles/variants/distro.toml`
   （发行版快路），两者 `chip = "rk3566"`、`tier = "host"`、`hal_backend = "linux"`。
 - **平台事实**：`contracts/platform/rk3566.toml` 仍是演练实例，引脚/ADC/互斥
   取值待器件核对；`hardware/default/wiring.toml`、`hardware/distro/wiring.toml`
@@ -51,7 +51,7 @@ cat /proc/cmdline | tr ' ' '\n' | grep '^root='
 
 ```bash
 systemctl cat rrd | grep ExecStart
-# 期望含 --socket /var/run/rock3-ipc.sock --contracts ... --profile /usr/lib/rockrobot3/profiles/default.toml
+# 期望含 --socket /var/run/rock3-ipc.sock --contracts ... --profile /usr/lib/rockrobot3/profiles/variants/distro.toml
 ```
 
 ## 2. 起链与首轮巡检

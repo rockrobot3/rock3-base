@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Pi 4B 单板全链档（W5-1）：`profiles/pi4b-solo.toml` 的形状钉。
+//! Pi 4B 单板全链档（W5-1）：`profiles/products/pi4b-solo.toml` 的形状钉。
 //!
 //! 与 pi4b-host 的差别是补齐全链缺的两格（audio.capture/vad 与 act.servo），
 //! 且**不**依赖外部板：无板侧十一键、无桥。形状漂移即红。
@@ -160,8 +160,8 @@ fn solo_consistency(v: &toml::Value) {
 #[test]
 fn pi4b_solo_chain() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("profiles/pi4b-solo.toml"))
-        .expect("profiles/pi4b-solo.toml 必须存在（W5-1）");
+    let text = std::fs::read_to_string(root.join("profiles/products/pi4b-solo.toml"))
+        .expect("profiles/products/pi4b-solo.toml 必须存在（W5-1）");
     let v: toml::Value = toml::from_str(&text).expect("pi4b-solo.toml 必须可解析");
     solo_basics(&v);
     solo_hardware(&v);
