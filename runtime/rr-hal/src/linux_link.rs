@@ -6,11 +6,13 @@
 //!
 //! 一轮两次调用（terse `-t`）：① `dev show <if>` 取 STATE=100 即 up、CONNECTION、TYPE；
 //! ② up 且 wifi 时 `dev wifi list --rescan no` 取 `*` 行，SIGNAL 按 q/2−100 近似折算；
-//! 缓存空/失败 → SSID 回落 CONNECTION、RSSI None，不编造。
+//! 缓存空/失败 → SSID 回落 CONNECTION（仅 wifi）、RSSI None，不编造。
 //!
 //! 分工同 sim：NM 承载配网与重连，模块侧只读翻转上报；`up=false` 时 ssid/rssi 强制 None。
+//! 非 wifi 在链同样不上报 ssid——CONNECTION 是有线也有的连接名，不是广播名（批834）。
 //!
-//! 超时：每次调用受模块 `timeout_ms` 管住——到点 kill 并显式回错；管道读同套 deadline。
+//! 超时：每次调用受模块 `timeout_ms` 管住——到点 kill 并显式回错；管道读各挂一档
+//! `timeout`（与 conventions 的"各读独立一档"同口径，均为幸存孙进程兜底）。
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -162,9 +164,10 @@ fn rr3_wifi_pick(list: &str, st: &mut Rr3LinkState) {
     }
 }
 
-/// 断链时 SSID 强制 None（同 sim 断链语义）；在线取活动连接名作候选。
+/// 断链或非 wifi 强制 None（同 sim 断链语义）；在线 wifi 取活动连接名作候选
+/// ——GENERAL.CONNECTION 是连接配置名，有线设备也有，不能当广播名上报（批834）。
 fn rr3_link_ssid(show: &str, up: bool) -> Option<Rr3SsidText> {
-    if !up {
+    if !up || rr3_nm_field(show, "GENERAL.TYPE") != Some("wifi") {
         return None;
     }
     rr3_nm_field(show, "GENERAL.CONNECTION")
@@ -305,6 +308,36 @@ mod tests {
             "SSID 取 IN-USE 行真名"
         );
         assert_eq!(st.rssi_dbm, Some(-57), "SIGNAL 87 经 q/2-100 换算");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 非 wifi 在链不上报 ssid（批834）：GENERAL.CONNECTION 是有线也有的连接名，
+    /// 旧序会把 `Wired connection 1` 当 SSID 上报；TYPE 非 wifi 时 wifi list 不调用
+    /// （若误调，脚本会给出 `*:Home:80` 让断言失败）。
+    #[test]
+    fn wired_no_ssid() {
+        let dir = rr3_test_link_dir("wired");
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake-nmcli-wired");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\n\
+             for a in \"$@\"; do\n\
+             \x20 if [ \"$a\" = \"show\" ]; then\n\
+             \x20   printf 'GENERAL.STATE:100 (connected)\\nGENERAL.CONNECTION:Wired connection 1\\nGENERAL.TYPE:ethernet\\n'; exit 0\n\
+             \x20 fi\n\
+             done\n\
+             printf '*:Home:80\\n'\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let dev = Rr3LinuxNmLink::rr3_linux_link_new("eth0", &script, RR3_TEST_NM_TIMEOUT);
+        let st = rr3_test_txtbsy_retry(|| dev.state()).unwrap();
+        assert!(st.up, "STATE=100 即在链");
+        assert!(st.ssid.is_none(), "有线连接名不得当 SSID: {:?}", st.ssid);
+        assert!(st.rssi_dbm.is_none(), "非 wifi 无 RSSI");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
