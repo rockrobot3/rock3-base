@@ -49,6 +49,14 @@ fn counters_rej_new_old() {
     extra.insert("overflow".to_string(), 1u64);
     assert!(!r.rr3_reg_ctr_merge("m", &extra), "越界新键不产生变化");
     assert!(!r.rr3_reg_counters().contains_key("m/overflow"));
+    assert!(r.ctr_cap_noted, "首次越界必须点名");
+    let mut extra2 = BTreeMap::new();
+    extra2.insert("overflow2".to_string(), 1u64);
+    assert!(!r.rr3_reg_ctr_merge("m", &extra2));
+    assert!(
+        r.ctr_cap_noted,
+        "点名只一次：标志保持（后续越界不重复刷屏，标题所承诺的判据在此钉住）"
+    );
     let mut old = BTreeMap::new();
     old.insert("k0".to_string(), 5u64);
     assert!(r.rr3_reg_ctr_merge("m", &old), "既有键仍可累加");
