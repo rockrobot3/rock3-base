@@ -153,6 +153,25 @@ fn rollback_ok_env_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// env 配置读入带上界（批830）：超界按坏档拒，不整读
+#[cfg(unix)]
+#[test]
+fn env_oversize_rej() {
+    let (cfg, dir) = rb_fixture("capenv");
+    std::fs::write(
+        &cfg,
+        vec![b'x'; (crate::read::RR3_CFG_FILE_MAX + 1) as usize],
+    )
+    .unwrap();
+    let (err, code) = rr3_env_dev(&cfg).unwrap_err();
+    assert_eq!(code, ExitCode::from(1));
+    assert!(
+        err.contains("读 env 配置") && err.contains("过大"),
+        "超界须点名读面与上界: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 冗余双份 env（config 两条）必须 fail-closed 拒绝：单份写会假绿（批692）。
 #[cfg(unix)]
 #[test]

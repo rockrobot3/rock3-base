@@ -30,3 +30,33 @@ pub(crate) fn rr3_read_text(path: &Path, max: u64) -> Result<String, String> {
     let bytes = rr3_read_capped(path, max)?;
     String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("rr3-ota-read-{}-{tag}", std::process::id()))
+    }
+
+    /// 恰好压线合法；多 1 字节按坏档拒
+    #[test]
+    fn exact_and_oversize() {
+        let p = tmp("cap");
+        std::fs::write(&p, b"12345678").unwrap();
+        assert_eq!(rr3_read_text(&p, 8).unwrap(), "12345678");
+        let e = rr3_read_text(&p, 7).expect_err("超界必须拒");
+        assert!(e.contains("过大"), "{e}");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// 非 UTF-8 单列，不折成空文本
+    #[test]
+    fn non_utf8_rej() {
+        let p = tmp("utf8");
+        std::fs::write(&p, [0xff, 0xfe]).unwrap();
+        let e = rr3_read_text(&p, 8).expect_err("非 UTF-8 必须拒");
+        assert!(e.contains("非 UTF-8"), "{e}");
+        let _ = std::fs::remove_file(&p);
+    }
+}
