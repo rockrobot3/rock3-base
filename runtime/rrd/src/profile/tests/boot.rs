@@ -10,3 +10,4 @@ mod hardware;
 mod missing;
 mod pins;
 mod probe;
+mod read_cap;

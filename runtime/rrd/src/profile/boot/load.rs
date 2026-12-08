@@ -13,6 +13,7 @@ use super::reject::{rr3_boot_checks, Rr3BootInput};
 use crate::profile_checks::{
     rr3_axis_load, rr3_hal_bindings, rr3_manifests, rr3_role_gaps, rr3_slot_gaps,
 };
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
 
 mod tables;
 use tables::*;
@@ -252,10 +253,11 @@ fn rr3_boot_snapshot(
     }
 }
 
-/// 装配单装载：绝对化 → 读文本 → 解析（形状不合逐条点名，一条不静默放行）
+/// 装配单装载：绝对化 → 带帽读文本（批817）→ 解析（形状不合逐条点名，
+/// 一条不静默放行）。
 fn rr3_load_profile(path: &Path) -> Result<(PathBuf, Rr3Profile), String> {
     let abs = rr3_profile_abs(path)?;
-    let text = std::fs::read_to_string(&abs)
+    let text = rr3_text_read(&abs, RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读不到装配单 {}: {e}", abs.display()))?;
     let profile = rr3_profile_parse(&text).map_err(|errs| {
         errs.iter()
@@ -282,7 +284,7 @@ fn rr3_load_wiring(path: &Path) -> Result<(PathBuf, crate::wiring::Rr3Wiring), S
 /// 平台事实表装载：按 [platform].chip 选册，读不到/形状坏逐条点名拒 boot（不降级）
 fn rr3_load_platform(dir: &Path, chip: &str) -> Result<Rr3PlatformTable, String> {
     let path = dir.join(rr3_platform_file(chip));
-    let text = std::fs::read_to_string(&path).map_err(|e| {
+    let text = rr3_text_read(&path, RR3_TEXT_FILE_MAX).map_err(|e| {
         format!(
             "读不到平台事实表 {}（[platform].chip = {chip} 的选册）: {e}",
             path.display()

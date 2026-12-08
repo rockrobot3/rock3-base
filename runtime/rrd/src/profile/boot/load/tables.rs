@@ -8,6 +8,8 @@ use rr_registry::{
     rr3_dev_parse, rr3_role_parse, rr3_slot_parse, Rr3DeviceTable, Rr3RoleTable, Rr3SlotTable,
 };
 
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
+
 /// 格位契约装载 + 空表/形状门（查册真值 = rr-registry 那一册，与 CI 全集层同源）
 pub(super) fn rr3_load_slots(path: &Path) -> Result<Rr3SlotTable, String> {
     let (abs, text) = rr3_boot_text(path, "格位契约")?;
@@ -80,11 +82,12 @@ pub(super) fn rr3_load_devices(path: &Path) -> Result<Rr3DeviceTable, String> {
     Ok(devices)
 }
 
-/// 契约册装载前两步：绝对化 + 读文本（两处失败同一句"读不到{what}"）。
+/// 契约册装载前两步：绝对化 + 带帽读文本（失败同一句"读不到{what}"；批817
+/// 起读面走 `crate::read`，接线/器件/格位/角色四册共用同一上界）。
 pub(super) fn rr3_boot_text(path: &Path, what: &str) -> Result<(PathBuf, String), String> {
     let abs =
         std::fs::canonicalize(path).map_err(|e| format!("读不到{what} {}: {e}", path.display()))?;
-    let text = std::fs::read_to_string(&abs)
+    let text = rr3_text_read(&abs, RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读不到{what} {}: {e}", abs.display()))?;
     Ok((abs, text))
 }
