@@ -58,7 +58,7 @@ fn zero_read_bail() {
 }
 
 /// 构造一条与板面 mic.rs 同形的 Event 帧（seal/还原链路与收流端同源 rr-ipc；
-/// 与 tools/rr3-audio-rec 测试同款 helper——同值锚定的测试侧孪生）。
+/// 与 tools/probes/rr3-audio-rec 测试同款 helper——同值锚定的测试侧孪生）。
 fn board_like_frame(seq: u32, pcm: &[u8], dst: u64) -> Rr3Frame {
     let body = serde_json::json!({
         "topic": RR3_AUDIO_TOPIC,

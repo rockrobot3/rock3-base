@@ -68,7 +68,7 @@ pub fn rr3_hal_power() -> (Box<dyn Rr3Power>, &'static str) {
 }
 
 /// 按环境选轨压/域压读数面（批N2 件五，P-9 归属搬家——机制不动、归属搬家：
-/// 轨压采样与双阈值判定核的机制本体已在板 crate 真跑（`tools/esp32-periph-base`
+/// 轨压采样与双阈值判定核的机制本体已在板 crate 真跑（`tools/firmware/esp32-periph-base`
 /// 的 `RailMonitor`/`RailJudge`），宿主侧今日只立选择入口）。今日全后端落占位
 /// （使用时以 `Unsupported` 回错，fail-closed）：宿主真件（INA219 电压/电流面）
 /// 归 0.0.7 真件批（status.md 敞口表 12 行），届时照 [`rr3_hal_power`] 模板接

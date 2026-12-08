@@ -117,7 +117,7 @@ fn rr3_evt_topic(v: &Value) -> Result<(), String> {
 }
 
 /// Event 帧解析（四道门全过才 Ok，任一失败 Err 点名——与板侧 frame_recv 同款
-/// fail-closed 口径；与 tools/rr3-audio-rec `parse_audio_event` 同值锚定）：
+/// fail-closed 口径；与 tools/probes/rr3-audio-rec `parse_audio_event` 同值锚定）：
 /// dst=宿主门 → payload Event 类型门 → topic 门 → 字段/b64 门。
 pub(super) fn rr3_esp32_evt_parse(
     hdr: &Rr3Header,

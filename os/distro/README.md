@@ -16,7 +16,7 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
 [`docs/status.md`](../../../docs/status.md)，本文件不记进度）：
 
 - `payload/` —— payload 装配胶水（如需）：打包器实体在
-  [`tools/rr3-pack`](../../../tools/rr3-pack)（0.0.2 T5，Rust 独立工程，staging 装配
+  [`tools/cli/rr3-pack`](../../../tools/cli/rr3-pack)（0.0.2 T5，Rust 独立工程，staging 装配
   纯函数本机可单测、真出包调 dpkg-deb）——把 `base/runtime` 交叉产物（rrd、rr3-ctl、
   `rr3-modules/<name>/{bin,manifest.toml}`）与仓内契约/装配单/systemd 单元打成 .deb
   （OCI image 属后置批次，分发裁定见 ADR-0013）；CI 真装冒烟走 `distro-smoke` job

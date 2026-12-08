@@ -12,7 +12,7 @@ pub enum Rr3SimWave {
     /// 全零静音
     Silence,
     /// 1s 正弦 + 1s 静音循环：VAD 周期性发 onset/offset（≈2s 一轮），
-    /// 多轮对话闭环（tools/sim --brain）的驱动源。门控按**绝对帧序号**
+    /// 多轮对话闭环（tools/sim/rr3-sim --brain）的驱动源。门控按**绝对帧序号**
     /// （`idx/声道数/rate` 的偶秒有声——帧才是音频时间，交错样点序号会在
     /// 多通道下把窗口折半，批F4 真板实测教训），与 Sine 同一确定性纪律
     Burst,

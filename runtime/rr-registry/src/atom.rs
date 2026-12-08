@@ -90,7 +90,7 @@ fn rr3_atom_slots_path(manifest: &Path) -> PathBuf {
 }
 
 /// 校验单个 atom.toml 文件：读文件 → 定位并解析 `contracts/slots.toml` → 全量校验。
-/// 生成器（tools/mkmodule）staging 回灌与 CI 用；路径须位于仓内以找到契约。
+/// 生成器（tools/cli/rr3-mkmod）staging 回灌与 CI 用；路径须位于仓内以找到契约。
 pub fn rr3_atom_gate(path: &Path) -> Vec<String> {
     let (text, slots_text) = match rr3_atom_texts(path) {
         Ok(v) => v,

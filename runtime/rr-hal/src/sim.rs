@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! sim 音频后端：主机联调与 CI 的虚拟麦克风 / 虚拟扬声器（architecture.md §5）。
 //!
-//! 兑现 `tools/sim` devices.rs "波形注入（正弦/噪声）" 的承诺：四模式
+//! 兑现 `tools/sim/rr3-sim` devices.rs "波形注入（正弦/噪声）" 的承诺：四模式
 //! [`Rr3SimWave`]——`Sine`（440Hz、幅度 12000，必过 VAD 起音阈值）、`Noise`
 //! （确定性 xorshift，幅度 ±8000）、`Silence`（全零）、`Burst`（1s 正弦 + 1s
 //! 静音循环，VAD 周期性发 onset/offset，供多轮对话闭环联调）。两个后端都是

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 板面音频会话握手（机制单点，自 tools/rr3-audio-rec 上提）。
+//! 板面音频会话握手（机制单点，自 tools/probes/rr3-audio-rec 上提）。
 //!
 //! 板面音频会话的行命令协议（`AUDIO OFF`/`AUDIO ON` + 行应答）与开口/断流重连
 //! 纪律常量，收流端（rr3-audio-rec）与宿主音频源后端（rr-hal esp32audio）共用——

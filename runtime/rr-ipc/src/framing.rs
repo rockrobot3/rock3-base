@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 拆帧器（批D④ 判据② 收流线程化的机制面上提）：大块裸字节 → 整帧，纯内存。
 //!
-//! 上提事实源 `tools/rr3-audio-rec/src/main.rs`（原收流端本地件，2026-10-18 A 批
+//! 上提事实源 `tools/probes/rr3-audio-rec/src/main.rs`（原收流端本地件，2026-10-18 A 批
 //! 随 rr-hal esp32 音频源后端共用而单点化）：机制面只做"对齐 magic + 头层解析
 //! 定长 + 按 plen 切整帧"，头校验全数交 [`Rr3Header::from_bytes`]（零第二份帧
 //! 语义）；失步恢复 = 从坏帧起点弃 4B magic 续扫（原分相读接缝 resync 的内存版

@@ -353,7 +353,7 @@ SIGKILL 2s 兜底；systemctl kill 后 6s 六模块恢复
 
 ```bash
 rsync -a --delete --exclude target/ ./ pi@<host>:~/rr3-src/
-ssh pi@<host> 'cd ~/rr3-src/tools/rr3-audio-rec && \
+ssh pi@<host> 'cd ~/rr3-src/tools/probes/rr3-audio-rec && \
   CARGO_TARGET_DIR=/tmp/rr3-target cargo build --release && \
   sudo install -m 0755 /tmp/rr3-target/release/rr3-audio-rec /usr/local/bin/'
 ```

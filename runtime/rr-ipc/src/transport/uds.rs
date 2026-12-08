@@ -115,7 +115,7 @@ impl Rr3UdsListener {
         }
     }
 
-    /// 客户端连接入口（M3 起的模块、`tools/sim` 的假设备都走这里）。
+    /// 客户端连接入口（M3 起的模块、`tools/sim/rr3-sim` 的假设备都走这里）。
     pub fn rr3_connect(path: &Path) -> io::Result<UnixStream> {
         UnixStream::connect(path)
     }
