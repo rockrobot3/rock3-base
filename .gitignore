@@ -1,0 +1,15 @@
+# 叶子仓（ADR-0032）：构建产物与本地文件不入库。
+**/target/
+**/build/
+**/__pycache__/
+**/*.py[cod]
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
