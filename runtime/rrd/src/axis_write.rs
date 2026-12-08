@@ -21,6 +21,8 @@ use crate::axis::{rr3_act_prof_parse, rr3_act_profile_load, Rr3AxisFile};
 // 落盘序随写盘面 unix 门（counters/axis 同径，批N9 件一补钉；run 的接线位同门）
 #[cfg(unix)]
 use crate::axis::rr3_act_prof_store;
+#[cfg(unix)]
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
 
 /// 写入参数：`--profile` 装配单（pin_id 全集与形态名的唯一输入）＋
 /// `--candidate` 候选档案（十四键平表全文）。
@@ -115,7 +117,7 @@ fn rr3_aw_layout(cfg: &Rr3AxisWriteArgs) -> Result<(BTreeSet<String>, PathBuf), 
 #[cfg(unix)]
 fn rr3_aw_profile(cfg: &Rr3AxisWriteArgs) -> Result<crate::profile::Rr3Profile, String> {
     let profile_abs = crate::profile::rr3_profile_abs(&cfg.profile)?;
-    let profile_text = std::fs::read_to_string(&profile_abs)
+    let profile_text = rr3_text_read(&profile_abs, RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读不到装配单 {}: {e}", profile_abs.display()))?;
     crate::profile::rr3_profile_parse(&profile_text).map_err(|errs| {
         format!(
@@ -134,7 +136,7 @@ fn rr3_aw_candidate(
     axis_dir: &Path,
 ) -> Result<(Rr3AxisFile, PathBuf), String> {
     let candidate_path = crate::profile::rr3_profile_abs(&cfg.candidate)?;
-    let candidate_text = std::fs::read_to_string(&candidate_path)
+    let candidate_text = rr3_text_read(&candidate_path, RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读不到候选档案 {}: {e}", candidate_path.display()))?;
     let file = rr3_act_prof_parse(
         &candidate_text,

@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[cfg(unix)]
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
+
 /// axis 落点写编排：**必须复用** [`crate::axis_write::rr3_axis_write_run`]（其头注
 /// 第 15-16 行："批N4 面板接线时复用同一函数（§7'落盘只许有一份实现'，第二条写
 /// 路径即红"）——本函数只做"读旧档 → 单键手术 → 产 tmp 候选档"，十四键全判据、
@@ -142,12 +145,16 @@ fn rr3_axis_must_exist(axis_path: PathBuf) -> Result<PathBuf, (Rr3StatusCode, St
 
 /// 旧值提取：装载域拿（pin 外键核同一份判据；装载红 = 坏档，拒——
 /// axis_write_run 的"坏目标不覆盖"在下游还会挡一道，这里先点名）。
+/// 唯一调用方 [`rr3_axis_write_prep`] 在 unix 门内，本函数同门（批818 归位：
+/// 此前它在 Windows 编面是无人调用的死代码，且让带帽读取的 unix 导入悬空）。
+#[cfg(unix)]
 fn rr3_axis_old(
     paths: &Rr3DomainWritePaths,
     axis_path: &Path,
 ) -> Result<Value, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    let text = std::fs::read_to_string(&paths.profile)
+    // 批818：写口重读装配单带上界（与 boot/plan 同一入口）。
+    let text = rr3_text_read(&paths.profile, RR3_TEXT_FILE_MAX)
         .map_err(|e| invalid(format!("读不到装配单 {}: {e}", paths.profile.display())))?;
     let profile = crate::profile::rr3_profile_parse(&text).map_err(|errs| {
         invalid(format!(
@@ -184,13 +191,11 @@ pub(super) fn rr3_axis_stage(
     n: u64,
 ) -> Result<PathBuf, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    let new_text = crate::profile::rr3_key_line_apply(
-        &std::fs::read_to_string(axis_path)
-            .map_err(|e| invalid(format!("读不到轴档 {}: {e}", axis_path.display())))?,
-        "current_ceil_ma",
-        &n.to_string(),
-    )
-    .map_err(invalid)?;
+    // 批818：手术前重读同样带帽——档在两道门之间被换大也不整读。
+    let old_text = rr3_text_read(axis_path, RR3_TEXT_FILE_MAX)
+        .map_err(|e| invalid(format!("读不到轴档 {}: {e}", axis_path.display())))?;
+    let new_text = crate::profile::rr3_key_line_apply(&old_text, "current_ceil_ma", &n.to_string())
+        .map_err(invalid)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())

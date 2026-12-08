@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[cfg(unix)]
+use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
+
 /// 证据容器根（§6.1：modules-root 同一条 `<root>/profiles/` 布局纪律推导出
 /// `<root>/docs/evidence`；与装载期⑥-e 文件半边同一条推导）。推不出两级父目录
 /// = 装配单路径形状破，**拒**——旧序退回相对路径 `docs/evidence`，root 侧写口
@@ -177,7 +180,8 @@ fn rr3_profile_load(
     paths: &Rr3DomainWritePaths,
 ) -> Result<(String, crate::profile::Rr3Profile), (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    let text = std::fs::read_to_string(&paths.profile)
+    // 批818：写口重读装配单带上界——daemon 写面内存不由文件体量决定。
+    let text = rr3_text_read(&paths.profile, RR3_TEXT_FILE_MAX)
         .map_err(|e| invalid(format!("读不到装配单 {}: {e}", paths.profile.display())))?;
     let profile = crate::profile::rr3_profile_parse(&text).map_err(|errs| {
         invalid(format!(

@@ -429,3 +429,51 @@ fn axis_rej_miss_file() {
     assert_eq!(code, Rr3StatusCode::Invalid);
     assert!(msg.contains("不在场"), "{msg}");
 }
+
+/// domain 写口：装配单超界按坏档拒（批818），原档逐字不动
+#[cfg(unix)]
+#[test]
+fn domain_profile_oversize_rej() {
+    let fx = fixture();
+    write_evidence(&fx.dir, "对拍", 1);
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&fx.paths.profile, &big).unwrap();
+    let mut p = rr3_write_parse(&json!({
+        "target": "domain", "name": "rail5v", "key": "armed",
+        "value": true, "evidence": "对拍/0001"
+    }))
+    .unwrap();
+    p.confirm = Some(true);
+    let (code, msg) = rr3_write_execute(&fx.paths, &p).expect_err("超界装配单必须拒");
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(
+        msg.contains("读不到装配单") && msg.contains("过大"),
+        "{msg}"
+    );
+    assert_eq!(
+        std::fs::read(&fx.paths.profile).unwrap(),
+        big,
+        "拒写不得动原档"
+    );
+}
+
+/// axis 写口：轴档超界按坏档拒（批818），原档逐字不动
+#[cfg(unix)]
+#[test]
+fn axis_file_oversize_rej() {
+    let fx = fixture();
+    write_evidence(&fx.dir, "对拍", 1);
+    let axis_path = fx.dir.join("hardware/test/axis/pan.toml");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&axis_path, &big).unwrap();
+    let mut p = rr3_write_parse(&json!({
+        "target": "axis", "name": "pan", "key": "current_ceil_ma",
+        "value": 700, "evidence": "对拍/0001"
+    }))
+    .unwrap();
+    p.confirm = Some(true);
+    let (code, msg) = rr3_write_execute(&fx.paths, &p).expect_err("超界轴档必须拒");
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(msg.contains("过大"), "{msg}");
+    assert_eq!(std::fs::read(&axis_path).unwrap(), big, "拒写不得动原档");
+}

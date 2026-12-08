@@ -228,3 +228,29 @@ fn parse_rej_flags() {
         "{e}"
     );
 }
+
+/// 超界装配单按坏档拒（批818：写面读入带上界，不整读）
+#[test]
+fn profile_oversize_rej() {
+    let root = Root::new("bigprof");
+    let profile = root.dir.join("profiles/default.toml");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&profile, big).expect("写超界装配单");
+    let candidate = root.write_candidate(&candidate_text(90));
+    let e = rr3_axis_write_run(&args_of(&profile, &candidate)).expect_err("超界装配单必须拒");
+    assert!(e.contains("读不到装配单") && e.contains("过大"), "{e}");
+    assert!(!root.target().exists(), "拒写不许落档案");
+}
+
+/// 超界候选档案按坏档拒（批818）：判据面先拒，目标位一个字节都不动
+#[test]
+fn candidate_oversize_rej() {
+    let root = Root::new("bigcand");
+    let profile = root.profile();
+    let candidate = root.dir.join("candidate-big.toml");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(&candidate, big).expect("写超界候选档案");
+    let e = rr3_axis_write_run(&args_of(&profile, &candidate)).expect_err("超界候选必须拒");
+    assert!(e.contains("读不到候选档案") && e.contains("过大"), "{e}");
+    assert!(!root.target().exists(), "拒写不许落档案");
+}
