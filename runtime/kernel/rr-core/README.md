@@ -1,6 +1,6 @@
 # rr-core —— 机制核切片：总线语义层
 
-承 [ADR-0018](../../../../docs/process/adr/ADR-0018-跨操作系统移植-机制核与主承载层分离.md)
+承 [ADR-0018](../../../../docs/docs-rock/process/adr/ADR-0018-跨操作系统移植-机制核与主承载层分离.md)
 裁定 1，0.0.5 第 II 轮批D₁ 落地。`no_std`（core+alloc）可达：裸金属目标（如
 xtensa-esp32-none-elf）可编译；不读时钟、不睡眠、不碰 io——时间戳与 task 号
 全部由调用方注入。

@@ -2,7 +2,7 @@
 
 在此目录执行 `cargo check --workspace` / `cargo test --workspace`。
 
-crate 按依赖方向分六层（[ADR-0034](../../docs/process/adr/ADR-0034-目录标准化-叶子仓内部结构与命名.md)
+crate 按依赖方向分六层（[ADR-0034](../../docs/docs-rock/process/adr/ADR-0034-目录标准化-叶子仓内部结构与命名.md)
 裁定 2），层与成员的机器可读真值是 [`../layers.toml`](../layers.toml)：
 
 | 层 | crate | 职责 |
@@ -25,8 +25,8 @@ crate 按依赖方向分六层（[ADR-0034](../../docs/process/adr/ADR-0034-目�
 | `services/` | `rr-registry` | manifest 字段字典与校验器、主题注册表 `Rr3TopicSet`、前缀归属规则——rrd 与 rr3-mkmod 共用 |
 
 每个 crate 内部的文件级事实见各自 `README.md`；**做到哪一步、还缺哪一手不写在 README**，
-唯一落点 [`docs/status.md`](../../docs/status.md)。测试条数只登记在
-[`docs/process/conventions.md`](../../docs/process/conventions.md) §2。
+唯一落点 [`docs/status.md`](../../docs/docs-rock/status.md)。测试条数只登记在
+[`docs/process/conventions.md`](../../docs/docs-rock/process/conventions.md) §2。
 
 依赖预算：只用 `[workspace.dependencies]` 里已声明的 `toml`、`async-trait`、`serde_json`，
 不引入 tokio/regex/nix/mio。当前边与其真实 `use` 处：`toml` → rr-registry（`schema.rs` /

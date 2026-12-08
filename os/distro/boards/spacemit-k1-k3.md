@@ -7,8 +7,8 @@
   独立开发板"的目标形态之间的差距，逐条列在 §1 与 §3。
 - **目标机型**：`riscv64gc-unknown-linux-gnu`（gnu 档，apt 交叉 gcc + QEMU）；
   `mode = gnu`、`assert = any`、`extra = with-brain`。
-- **关联**：[ADR-0013](../../../../docs/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
-  [ADR-0018](../../../../docs/process/adr/ADR-0018-跨操作系统移植-机制核与主承载层分离.md) ·
+- **关联**：[ADR-0013](../../../../docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
+  [ADR-0018](../../../../docs/docs-rock/process/adr/ADR-0018-跨操作系统移植-机制核与主承载层分离.md) ·
   [RK3566 平台册](rk3566-zero3.md)（同形状参照） ·
   [profiles 说明](../../../../profiles/README.md)
 

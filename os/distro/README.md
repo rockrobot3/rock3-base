@@ -13,7 +13,7 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
 | 定位 | 开发与功能收口先行 | M1 终态：可复现、可出厂 |
 
 **本目录要交出的文件**（有没有落、算哪一档属实况，唯一落点
-[`docs/status.md`](../../../docs/status.md)，本文件不记进度）：
+[`docs/status.md`](../../../docs/docs-rock/status.md)，本文件不记进度）：
 
 - `payload/` —— payload 装配胶水（如需）：打包器实体在
   [`tools/cli/rr3-pack`](../../../tools/cli/rr3-pack)（0.0.2 T5，Rust 独立工程，staging 装配
@@ -28,10 +28,10 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   **到货即用清单，真板未取证**；[boards/spacemit-k1-k3.md](boards/spacemit-k1-k3.md)——进迭时空
   RISC-V，**只有代码面（交叉腿/镜像门/发布腿），平台表与装配单全缺**，缺口逐条在册）。
   微型形态（ESP32 classic / ESP32-S3，rtos 档、无发行版）不属本目录：实操笔记住
-  [docs/reference/esp32板卡笔记.md](../../../docs/reference/esp32板卡笔记.md)（**只覆盖
+  [docs/reference/esp32板卡笔记.md](../../../docs/docs-rock/reference/esp32板卡笔记.md)（**只覆盖
   classic**；S3 数据面齐、实操笔记待真板后按同形状新建，见该笔记"平台册范围"段）。
 
-模块层与 OS 层的边界语义见 [ADR-0013](../../../docs/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)；
+模块层与 OS 层的边界语义见 [ADR-0013](../../../docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)；
 机型选择（哪些格位、哪个 profile）不落在本层——那是 `profiles/`（ADR-0012 装配单）的活。
 
 ## HAL env 键位总表（0.0.5 增补轮四 批W7，A3）

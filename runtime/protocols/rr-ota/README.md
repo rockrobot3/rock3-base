@@ -2,7 +2,7 @@
 
 本 crate 交出"双轨"的**类型形状**（ADR-0007 决策二：整镜像 A/B 与模块级更新各一条轨道），
 slot 切换与断电安全动作要随 Buildroot 镜像一起落地——那部分属实况，唯一落点
-[`docs/status.md`](../../../../docs/status.md)，本文件不记进度。
+[`docs/status.md`](../../../../docs/docs-rock/status.md)，本文件不记进度。
 
 | 类型/常量 | 含义 |
 |---|---|
@@ -13,4 +13,4 @@ slot 切换与断电安全动作要随 Buildroot 镜像一起落地——那部�
 
 标签的**唯一事实源在本 crate 的代码里**，`base/ota/` 的布局文档与 `rr3-ota-ctl` 都引用那份常量、
 不重抄。测试：`cargo test -p rr-ota`（由 check.sh 的 ①b 覆盖），
-条数只登记在 [`docs/process/conventions.md`](../../../../docs/process/conventions.md) §2。
+条数只登记在 [`docs/process/conventions.md`](../../../../docs/docs-rock/process/conventions.md) §2。

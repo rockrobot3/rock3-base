@@ -5,14 +5,14 @@
     rr3-ota-ctl/   ← bin rr3-ota-ctl（独立 Rust 工程）
 
 分区集合、两条更新轨道、切换与回滚链、断电安全约束见
-[docs/design/分区布局与OTA槽位.md](../../docs/design/分区布局与OTA槽位.md)。
+[docs/design/分区布局与OTA槽位.md](../../docs/docs-rock/design/分区布局与OTA槽位.md)。
 
 标签的**唯一事实源在代码里**：`base/runtime/protocols/rr-ota/src/lib.rs` 的
 `Rr3Slot::rr3_slot_label` 与 `RR3_OTA_SLOT_NAMES` / `RR3_OTA_STAGING_PARTITION`。
 文档与 CLI 都引用那份常量而不重抄，所以"文档说 rr_a、代码用 rr_x"这种分家
 在结构上不可能发生；`cargo test -p rr-ota` 的用例把标签、对合律与
 genimage.cfg / extlinux.conf 真工件逐字钉死（条数只登记在
-[`docs/process/conventions.md`](../../docs/process/conventions.md) §2）。
+[`docs/process/conventions.md`](../../docs/docs-rock/process/conventions.md) §2）。
 
     cargo run -q --manifest-path base/ota/rr3-ota-ctl/Cargo.toml --bin rr3-ota-ctl -- slots
     # rr_a peer=rr_b / rr_b peer=rr_a / rr_factory peer=rr_factory / rr_staging (模块级暂存，无对侧)
@@ -30,7 +30,7 @@ genimage.cfg / extlinux.conf 真工件逐字钉死（条数只登记在
 root=LABEL 标签（原子落盘）。槽位镜像写入（往 rr_b 落整镜像）随升级下载链
 另批落地；U-Boot 环境变量写侧（bootcount / bootlimit / altbootcmd 自动回滚链）
 与块设备/挂载探测仍是**板上件**，未实装、不 claim——语义与板上核对项清单见
-[分区布局与OTA槽位.md](../../docs/design/分区布局与OTA槽位.md) 增补段。在实板验证通过之前，这条
+[分区布局与OTA槽位.md](../../docs/docs-rock/design/分区布局与OTA槽位.md) 增补段。在实板验证通过之前，这条
 命令链具备"切过去"的能力，尚不具备"失败自动回得来"的保障。
 
 容量不在本目录冻结（本机无 Buildroot 与板子，凭想象写下的 size 是最贵的那种错误）。
@@ -71,4 +71,4 @@ root=LABEL 标签（原子落盘）。槽位镜像写入（往 rr_b 落整镜像
 先验签、再临时件复核、fsync 临时件、rename、fsync 父目录；块设备/槽位写入、`rr3.ctl.ota`
 在线入口与 U-Boot 回滚链仍归 M6 板上批。公钥按 `ota/keys/<key_id>.pub`
 随安装树只读分发，私钥永不进镜像、仓库与设备。文法与信任模型见
-[ADR-0026](../../docs/process/adr/ADR-0026-OTA镜像签名与验签链.md)。
+[ADR-0026](../../docs/docs-rock/process/adr/ADR-0026-OTA镜像签名与验签链.md)。
