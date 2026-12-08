@@ -4,6 +4,10 @@
 //! 本 crate 只服务工具面（mkmodule 回灌、CI 校验器），但仍守同一条读面纪律：
 //! 读错/超界/非 UTF-8 在整读前按坏档拒，路径前缀由调用方按各自文案拼装。
 //! 上界与 rrd `RR3_TEXT_FILE_MAX`、模块侧 `RR3_BOOT_FILE_MAX` 同口径。
+//!
+//! 为什么保留自身副本（批832）：契约层出边为 0（不反向依赖运行时 crate），而
+//! rrd 反向依赖本 crate——并到 `rr_ipc::read` 会给本 crate 新增一条出边。机制、
+//! 文案与上界口径与之一致，两份同由 `read_face` 门（⑨-aa）扫面。
 
 use std::fs::File;
 use std::io::Read;

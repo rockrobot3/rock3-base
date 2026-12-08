@@ -67,13 +67,13 @@ pub(super) fn rr3_read_bytes(path: &Path, what: &str) -> Result<Vec<u8>, (String
     rr3_read_capped(path, what, sign::RR3_OTA_MANIFEST_MAX as u64)
 }
 
-/// 签名面读入口：上界与失败文案按签名面口径包一层（机制在 [`crate::read`]）。
+/// 签名面读入口：上界与失败文案按签名面口径包一层（机制在 `rr_ipc::read`）。
 pub(super) fn rr3_read_capped(
     path: &Path,
     what: &str,
     max: u64,
 ) -> Result<Vec<u8>, (String, ExitCode)> {
-    crate::read::rr3_read_capped(path, max).map_err(|e| {
+    rr_ipc::read::rr3_bytes_read(path, max).map_err(|e| {
         (
             format!("读{what} {} 失败：{e}", path.display()),
             ExitCode::from(1),

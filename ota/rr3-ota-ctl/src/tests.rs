@@ -67,7 +67,7 @@ fn switch_rej_oversize() {
     let path = dir.join("extlinux.conf");
     std::fs::write(
         &path,
-        vec![b'x'; (crate::read::RR3_CFG_FILE_MAX + 1) as usize],
+        vec![b'x'; (crate::bootconf_cmd::RR3_CFG_FILE_MAX + 1) as usize],
     )
     .unwrap();
     let (m, c) = rr3_cmd_switch(Rr3Slot::SlotB, &path).unwrap_err();
@@ -160,7 +160,7 @@ fn env_oversize_rej() {
     let (cfg, dir) = rb_fixture("capenv");
     std::fs::write(
         &cfg,
-        vec![b'x'; (crate::read::RR3_CFG_FILE_MAX + 1) as usize],
+        vec![b'x'; (crate::bootconf_cmd::RR3_CFG_FILE_MAX + 1) as usize],
     )
     .unwrap();
     let (err, code) = rr3_env_dev(&cfg).unwrap_err();

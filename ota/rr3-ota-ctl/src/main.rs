@@ -14,7 +14,6 @@
 
 mod args;
 mod bootconf_cmd;
-mod read;
 mod sign_cmd;
 
 use std::process::ExitCode;

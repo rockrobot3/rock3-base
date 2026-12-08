@@ -13,6 +13,9 @@ use rr_ota::Rr3Slot;
 
 use crate::args::{rr3_use, rr3_val_arg};
 
+/// 引导配置/env 配置的上界（64 KiB）：两者都是行级短文本，超界即误指或坏档。
+pub(crate) const RR3_CFG_FILE_MAX: u64 = 64 * 1024;
+
 /// 目标标签解析：在册标签映射槽位；不在册标签属用法错（exit 2）
 pub(crate) fn rr3_slot_arg(label: &str) -> Result<Rr3Slot, String> {
     Rr3Slot::rr3_slot_from_label(label)
@@ -79,8 +82,8 @@ fn rr3_cmd_factory(path: &Path) -> Result<String, (String, ExitCode)> {
 
 /// 读引导配置 + 判当前槽：`why` 是业务拒文案前缀（两子命令各自口径）。
 fn rr3_conf_slot(path: &Path, why: &str) -> Result<(String, Rr3Slot), (String, ExitCode)> {
-    // 批827：引导配置读入带上界（与密钥/签名面同一带帽入口）。
-    let text = crate::read::rr3_read_text(path, crate::read::RR3_CFG_FILE_MAX)
+    // 批832：读面机制收口到 `rr_ipc::read`（与密钥/签名面同一入口）。
+    let text = rr_ipc::read::rr3_text_read(path, RR3_CFG_FILE_MAX)
         .map_err(|e| (format!("读引导配置 {path:?} 失败: {e}"), ExitCode::from(1)))?;
     let from = bootconf::rr3_bootconf_slot(&text)
         .map_err(|e| (format!("{why}：{e}"), ExitCode::from(1)))?;
@@ -193,8 +196,8 @@ fn rr3_env_mutate(
 /// 覆盖，写首份而 U-Boot 读另一份时"已上膛/已解除"就是假绿。多副本写未实现
 /// 前一律拒绝并点名，不静默只写首条。
 pub(crate) fn rr3_env_dev(cfg: &Path) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
-    // 批827：env 配置读入带上界（多副本布局拒逻辑不变）。
-    let text = crate::read::rr3_read_text(cfg, crate::read::RR3_CFG_FILE_MAX)
+    // 批832：env 配置读入走同一带帽入口（多副本布局拒逻辑不变）。
+    let text = rr_ipc::read::rr3_text_read(cfg, RR3_CFG_FILE_MAX)
         .map_err(|e| (format!("读 env 配置 {cfg:?} 失败: {e}"), ExitCode::from(1)))?;
     let mut devs = bootenv::rr3_env_cfg_parse(&text)
         .map_err(|e| (format!("拒绝 env 配置 {cfg:?}：{e}"), ExitCode::from(1)))?;

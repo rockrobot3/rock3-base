@@ -49,6 +49,10 @@ pub mod audio_session;
 // evidence 同径 cfg 门——消费面（rrd 计数/档案、面板凭据）都在宿主 std 语境。
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod persist;
+// 带帽读取（批832）：与 persist 同址的文件面机制（读上界 / 写序各一份）。
+// 消费面（rrd、rr3-ota-ctl）与 persist 同径，故 cfg 门一致。
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub mod read;
 // transport 层拆门（批J G1，ADR-0018 修订 3 ①）：窄缝 bytestream（Rr3ByteStream）
 // 与帧缓冲 buf（alloc 面）在裸金属目标（target_os="none"，如 0.0.7 层① 的
 // xtensa-esp32-none-elf）上可达——"板侧接总线 = 实现两个 usize 方法"由此成立；
