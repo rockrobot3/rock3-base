@@ -185,7 +185,13 @@ pub fn rr3_bootconf_store(path: &Path, text: &str) -> Result<(), String> {
 
 /// 回读核对：整文件读回与期望逐字节比对；首个差异偏移进错误串。
 fn rr3_bootconf_verify(path: &Path, want: &[u8]) -> Result<(), String> {
-    let got = std::fs::read(path).map_err(|e| format!("回读 {} 失败: {e}", path.display()))?;
+    // 批824：回读只需 `want.len()+1` 字节——多读 1 字节即足以判"比期望长"，
+    // 读取量由期望文本决定，不由盘上文件体量决定。
+    use std::io::Read;
+    let mut got = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(want.len() as u64 + 1).read_to_end(&mut got))
+        .map_err(|e| format!("回读 {} 失败: {e}", path.display()))?;
     if got == want {
         return Ok(());
     }
@@ -371,6 +377,17 @@ mod tests {
             e.contains("回读不一致") && e.contains("+14B"),
             "差异偏移要点名: {e}"
         );
+    }
+
+    /// 回读带上界（批824）：盘上文件远长于期望时只读 `期望+1` 字节，按
+    /// 不一致点名——读取量由期望文本决定，不由盘上体量决定。
+    #[test]
+    fn verify_read_capped() {
+        let tmp = TmpDir::new("verifycap");
+        let path = tmp.0.join("extlinux.conf");
+        fs::write(&path, vec![b'x'; 1 << 20]).expect("写超长档");
+        let e = rr3_bootconf_verify(&path, b"root=LABEL=rr_a").unwrap_err();
+        assert!(e.contains("回读不一致"), "超长档必须判不一致: {e}");
     }
 
     /// 并发落盘（B46）：两个写方各自持一份完整文本同时落盘，最终文件只许是

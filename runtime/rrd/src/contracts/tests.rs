@@ -151,6 +151,18 @@ fn audit_drift_missing(contracts: &std::path::Path) {
     );
     std::fs::write(contracts.join("topics.toml"), "# t1\n").expect("还原册");
 
+    // 坏档（超界，批824）：按"不可读或超界"点名，不当作被删
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+    std::fs::write(contracts.join("topics.toml"), &big).expect("写超界册");
+    let checks = rr3_contracts_checks();
+    let bad = checks
+        .iter()
+        .find(|c| c.item == "contract:topics.toml")
+        .unwrap();
+    assert_eq!(bad.pass, RR3_CHECK_FAIL);
+    assert!(bad.reason.contains("不可读或超界"), "{}", bad.reason);
+    std::fs::write(contracts.join("topics.toml"), "# t1\n").expect("还原册");
+
     // 齐全破：boot 后文件被删；其余册逐条点名不连坐
     std::fs::remove_file(contracts.join("roles.toml")).expect("删册");
     let checks = rr3_contracts_checks();

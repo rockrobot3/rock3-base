@@ -19,13 +19,13 @@ pub const RR3_TEXT_FILE_MAX: u64 = 1024 * 1024;
 
 /// 带帽读尽（最多 `max` 字节）并解码 UTF-8（包内 bin 亦经本入口，不另写一份）。
 pub fn rr3_text_read(path: &Path, max: u64) -> Result<String, Error> {
-    let bytes = rr3_text_bytes(path, max)?;
+    let bytes = rr3_bytes_read(path, max)?;
     String::from_utf8(bytes)
         .map_err(|e| Error::new(ErrorKind::InvalidData, format!("非 UTF-8: {e}")))
 }
 
-/// 带帽读尽 + 上界判定（`max + 1` 是探测位，恰好 `max` 字节合法）。
-fn rr3_text_bytes(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
+/// 带帽读尽字节（摘要/比对面用；批824）：读取量由 `max` 决定，不由文件体量。
+pub fn rr3_bytes_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
     let f = File::open(path)?;
     let mut bytes = Vec::new();
     f.take(max + 1).read_to_end(&mut bytes)?;

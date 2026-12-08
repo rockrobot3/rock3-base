@@ -153,8 +153,9 @@ fn rr3_contract_entry(
     f: &str,
 ) -> Result<Rr3ContractsEntry, String> {
     let path = contracts_dir.join(f);
-    let bytes =
-        std::fs::read(&path).map_err(|e| format!("契约四册记账读失败 {}: {e}", path.display()))?;
+    // 批824：记账读带上界（契约册是 KB 级文本；坏档/误指不整读）。
+    let bytes = crate::read::rr3_bytes_read(&path, crate::read::RR3_TEXT_FILE_MAX)
+        .map_err(|e| format!("契约四册记账读失败 {}: {e}", path.display()))?;
     Ok(Rr3ContractsEntry {
         file: f.to_string(),
         path,
@@ -180,7 +181,7 @@ fn rr3_truth_entries(
 
 /// 单成员记账：读字节 → sha256 + 长度，读不到即 Err（真值集成员刚被装载面读过）。
 fn rr3_truth_entry(loc: crate::profile::Rr3TruthSetLocation) -> Result<Rr3TruthSetEntry, String> {
-    let bytes = std::fs::read(&loc.path)
+    let bytes = crate::read::rr3_bytes_read(&loc.path, crate::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("真值集记账读失败 {}: {e}", loc.path.display()))?;
     Ok(Rr3TruthSetEntry {
         member: loc.member,
@@ -232,14 +233,23 @@ fn rr3_book_sha(item: String, e: &Rr3ContractsEntry, now: &str) -> Rr3AssemblyCh
 /// sha 不等 = sha 对破、等 = pass。
 fn rr3_book_row(e: &Rr3ContractsEntry) -> Rr3AssemblyCheck {
     let item = format!("contract:{}", e.file);
-    match std::fs::read(&e.path) {
+    match crate::read::rr3_bytes_read(&e.path, crate::read::RR3_TEXT_FILE_MAX) {
         Ok(bytes) => rr3_book_sha(item, e, &rr3_sha256_hex(&bytes)),
-        Err(_) => Rr3AssemblyCheck {
+        Err(err) => Rr3AssemblyCheck {
             item,
             pass: RR3_CHECK_FAIL,
-            reason: "文件缺失——boot 装载面验收后包内契约被删（Z-4 齐全破）".to_string(),
+            reason: rr3_book_miss(&err),
         },
     }
+}
+
+/// 四册重读失败因：缺件照旧点名"文件缺失"；超界/非 UTF-8/读错另点名，
+/// 不把坏档说成被删（批824）。
+fn rr3_book_miss(err: &std::io::Error) -> String {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        return "文件缺失——boot 装载面验收后包内契约被删（Z-4 齐全破）".to_string();
+    }
+    format!("文件不可读或超界——boot 装载面验收后包内契约被换坏（Z-4 齐全破）: {err}")
 }
 
 /// 真值集 pass 前件：缺表与漂表皆空。
@@ -292,7 +302,8 @@ fn rr3_parts_note(parts: &mut Vec<String>, label: &str, names: &[String]) {
 fn rr3_truth_scan(truth_set: &[Rr3TruthSetEntry]) -> (Vec<String>, Vec<String>) {
     let (mut missing, mut drifted) = (Vec::new(), Vec::new());
     for t in truth_set {
-        match std::fs::read(&t.path) {
+        // 批824：重读带上界；读不到/超界统一记"缺册"（成员账只问可用性）。
+        match crate::read::rr3_bytes_read(&t.path, crate::read::RR3_TEXT_FILE_MAX) {
             Ok(bytes) => rr3_truth_drift(t, &bytes, &mut drifted),
             Err(_) => missing.push(t.member.clone()),
         }
