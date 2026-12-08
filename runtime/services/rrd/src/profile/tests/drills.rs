@@ -42,7 +42,7 @@ fn distro_wiring_drill() {
 }
 
 /// F-B 桥接微型形态装配演练（0.0.5 批K H4/R3-D6）：对仓内真件
-/// `profiles/variants/esp32-mini.toml` + 真 contracts/slots.toml 走完整 boot 输入装配——
+/// `profiles/variants/esp32-mini.toml` + 真 contracts/capability/slots.toml 走完整 boot 输入装配——
 /// 查册/形状门、G6 档位一致性、L-10 tier↔tier_scope 全过；三格自洽
 /// （missing 空 = present/bindings/enabled_slots 三源一致）、装配段扫描零缺口、
 /// boot 队列恰为两模块、[hardware] 板侧配置三键直给进注入文本（批N4 件七(b)）。

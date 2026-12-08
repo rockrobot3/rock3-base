@@ -13,8 +13,8 @@ fn repo_root() -> PathBuf {
 }
 
 fn topics_toml() -> String {
-    std::fs::read_to_string(repo_root().join("contracts/topics.toml"))
-        .expect("contracts/topics.toml 必须存在（Task 4 产物）")
+    std::fs::read_to_string(repo_root().join("contracts/messaging/topics.toml"))
+        .expect("contracts/messaging/topics.toml 必须存在（Task 4 产物）")
 }
 
 // 集成测试目标是 crate root，子模块按 tests/ 解析（而非 contract/），故显式给路径。
@@ -55,10 +55,10 @@ fn staged(tag: &str, text: String) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rr3-mf-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("modules/rr3-sense")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts")).unwrap();
+    std::fs::create_dir_all(dir.join("contracts/messaging")).unwrap();
     std::fs::copy(
-        repo_root().join("contracts/topics.toml"),
-        dir.join("contracts/topics.toml"),
+        repo_root().join("contracts/messaging/topics.toml"),
+        dir.join("contracts/messaging/topics.toml"),
     )
     .unwrap();
     let m = dir.join("modules/rr3-sense/module.toml");
@@ -95,8 +95,8 @@ fn facts_of(texts: &[String]) -> Vec<rr_registry::Rr3DependsFacts> {
 // ---------- 能力格查册门（ADR-0012 裁定 5②）：manifest 与 profile 双侧对 slots.toml 查册 ----------
 
 fn slots_toml() -> String {
-    std::fs::read_to_string(repo_root().join("contracts/slots.toml"))
-        .expect("contracts/slots.toml 必须存在（ADR-0012 裁定 1 产物）")
+    std::fs::read_to_string(repo_root().join("contracts/capability/slots.toml"))
+        .expect("contracts/capability/slots.toml 必须存在（ADR-0012 裁定 1 产物）")
 }
 
 /// modules/ 六模块的 (模块名, manifest 根 Value)，按名字升序
@@ -240,7 +240,7 @@ fn assert_chip(v: &toml::Value, chip: &str, what: &str) {
             .and_then(|p| p.get("chip"))
             .and_then(toml::Value::as_str),
         Some(chip),
-        "{what} chip 漂移（平台表选 contracts/platform/{chip}.toml）"
+        "{what} chip 漂移（平台表选 hardware/soc/{chip}.toml）"
     );
 }
 
@@ -344,11 +344,11 @@ fn bindings_walk<'a>(
 /// 层同判）：[[pin]] 的 role 外键查册、direction 与角色一致、instance 有无与
 /// per_instance 相符；[hardware] 不得出现八物理键（门 n 稳态判据的 CI 侧 pin——
 /// 运行期判在 rrd 装载，两轴缺一即带病；spi_device 批N3 件六随 SPI 词形进表）。
-/// 读 contracts/roles.toml（角色册真值）。
+/// 读 contracts/capability/roles.toml（角色册真值）。
 fn load_roles(root: &std::path::Path) -> rr_registry::Rr3RoleTable {
     rr_registry::rr3_role_parse(
-        &std::fs::read_to_string(root.join("contracts/roles.toml"))
-            .expect("读 contracts/roles.toml"),
+        &std::fs::read_to_string(root.join("contracts/capability/roles.toml"))
+            .expect("读 contracts/capability/roles.toml"),
     )
 }
 

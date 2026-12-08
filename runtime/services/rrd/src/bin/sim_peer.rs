@@ -2,7 +2,7 @@
 //! sim-peer —— 基座测试夹具二进制（spec §6 / R5）。
 //!
 //! 它是**第二个真进程**：走 rrd 的线上入口完成注册→心跳→发布→退场，用来证明协议层不是
-//! "测试自己跟自己说话"。不进 `modules/`、不进 `contracts/topics.toml`。
+//! "测试自己跟自己说话"。不进 `modules/`、不进 `contracts/messaging/topics.toml`。
 //!
 //! 为什么是 `rrd` 包里的一个 `[[bin]]` 而不是独立 workspace 成员：测试要用
 //! `env!("CARGO_BIN_EXE_sim_peer")` 拿到它的绝对路径（manifest 的 entry 门禁要绝对路径，

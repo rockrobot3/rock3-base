@@ -33,7 +33,7 @@ bash tools/deploy/build-riscv-image.sh --push
 
 | 面 | 现状 | 补齐动作 |
 |---|---|---|
-| `contracts/platform/<平台>.toml` | **缺**（现有 esp32 / esp32s3 / raspberry-pi-4 / rk3566 四册） | 按控制器词表 / ADC 脚集 / input-only 脚集 / 冲突矩阵建册；未核对项如实标"演练实例" |
+| `hardware/soc/<平台>.toml` | **缺**（现有 esp32 / esp32s3 / raspberry-pi-4 / rk3566 四册） | 按控制器词表 / ADC 脚集 / input-only 脚集 / 冲突矩阵建册；未核对项如实标"演练实例" |
 | `profiles/<kind>/<档>.toml` | **缺** | 参考 `profiles/reference/default.toml` 形状建 riscv 档（`chip` / `tier` / `hal_backend` / faces / bindings） |
 | `hardware/<档>/wiring.toml` | **缺** | 接线档与 `[pins]` 派生视图；阈值/额定先写声明预算位，标注待万用表 |
 | `hardware/<档>/axis/*.toml` | **缺** | 轴档案真板标定后才建，缺省只警告（见 RK3566 册 §0 同口径） |

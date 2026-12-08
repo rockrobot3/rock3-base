@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! payload 体前缀：前 2 字节 = `Rr3PayloadType` 的冻结枚举值（LE），其后是 JSON 体。
 //!
-//! 契约把这一位显式留给 M2（`contracts/envelope.schema.json` 的
+//! 契约把这一位显式留给 M2（`contracts/wire/envelope.schema.json` 的
 //! `x-rock3-deferred: ["payload_body_encoding"]`）。本模块就是那个落点：
 //! 帧分派的依据来自头之外的固定宽度字段，而不是"看 JSON 里有没有某个键"——
 //! 后者等于把鉴权路径交给发送方可伪造的内容（详见计划"与 spec 的偏离 4"）。

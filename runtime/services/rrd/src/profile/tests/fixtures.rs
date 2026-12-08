@@ -63,7 +63,7 @@ mux_group = []
 /// 校验⑦ 反例用 `write_wiring` 覆写。
 pub(super) const GOOD_WIRING: &str = include_str!("../../testdata/wiring_bottom.toml");
 
-/// 全部规则走真的 contracts/slots.toml 与 contracts/roles.toml（查册真值同源），
+/// 全部规则走真的 contracts/capability/slots.toml 与 contracts/capability/roles.toml（查册真值同源），
 /// 夹具落 pid 唯一临时目录
 pub(super) struct Root {
     pub(super) dir: PathBuf,
@@ -206,7 +206,7 @@ impl Drop for Root {
 /// 测试本地帮手：真契约三册（slots/roles/devices）+ 由装配单路径推导的接线档
 /// （`hardware/machines/<machine>.toml`）——与 daemon `--profile` 正门同一条推导路，
 /// 顺带把路径推导钉进每条用例。平台表目录同样走编译期真值（rr-registry 常量，
-/// 与真仓 contracts/platform 同一册——夹具不复制契约，真值同源纪律）。
+/// 与真仓 hardware/soc 同一册——夹具不复制契约，真值同源纪律）。
 pub(super) fn boot_inputs(p: &Path) -> Result<Rr3ProfileBoot, String> {
     let wiring = fixture_wiring(p);
     rr3_boot_inputs(
@@ -257,11 +257,11 @@ pub(super) fn boot_inputs_with_probe(
 /// 平台事实表真值点（校验③④⑤⑧的判据前件，esp32 真形态实例——与
 /// rr-registry 平台单测同一 include 路径，真值同源不复制）。
 pub(super) fn platform_esp32_text() -> &'static str {
-    include_str!("../../../../../../../contracts/platform/esp32.toml")
+    include_str!("../../../../../../../hardware/soc/esp32.toml")
 }
 
 /// 平台文本注入版帮手（施工图 Task 4 Interfaces）：platform 文本落 Root 临时
-/// 目录的 `platform/<chip>.toml`——与 daemon 的 contracts/platform/ 选册同布局，
+/// 目录的 `platform/<chip>.toml`——与 daemon 的 hardware/soc/ 选册同布局，
 /// chip 固定 esp32（本组用例的夹具装配单都声明 chip = "esp32"）。
 pub(super) fn rr3_profile_from_text_with_platform(
     tag: &str,

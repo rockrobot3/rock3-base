@@ -271,7 +271,7 @@ fn s3_basics(v: &toml::Value) {
             .and_then(|p| p.get("chip"))
             .and_then(toml::Value::as_str),
         Some("esp32s3"),
-        "esp32s3-mini chip 漂移（平台表选 contracts/platform/esp32s3.toml）"
+        "esp32s3-mini chip 漂移（平台表选 hardware/soc/esp32s3.toml）"
     );
 }
 

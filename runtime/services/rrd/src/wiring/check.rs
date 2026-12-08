@@ -9,7 +9,7 @@ use super::{Rr3Wire, Rr3Wiring};
 
 impl Rr3Wiring {
     /// 装载期校验⑦ 的跨档判据（⑦-a/b/d，后果 = 拒）：pin_id 集来自 [pins]、
-    /// 域名集来自 [[supplies.domain]]、mate 集来自 contracts/devices.toml——
+    /// 域名集来自 [[supplies.domain]]、mate 集来自 contracts/capability/devices.toml——
     /// 三份真值各归其主，由调用方（boot 装配链）携带进来，本函数不读盘。
     /// ⑦-c（额定加总）待件 demands 数据面（批N2）同链补。
     pub fn rr3_wiring_check(

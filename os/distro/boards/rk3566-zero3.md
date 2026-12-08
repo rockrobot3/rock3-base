@@ -4,7 +4,7 @@
   真板证据未取得前，任何"已通过"结论都不成立。
 - **目标机型**：`profiles/reference/default.toml`（参考机全配）与 `profiles/variants/distro.toml`
   （发行版快路），两者 `chip = "rk3566"`、`tier = "host"`、`hal_backend = "linux"`。
-- **平台事实**：`contracts/platform/rk3566.toml` 仍是演练实例，引脚/ADC/互斥
+- **平台事实**：`hardware/soc/rk3566.toml` 仍是演练实例，引脚/ADC/互斥
   取值待器件核对；`hardware/default/wiring.toml`、`hardware/distro/wiring.toml`
   同理。
 - **关联**：[ADR-0013](../../../../docs/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
@@ -83,7 +83,7 @@ journalctl -u rrd -n 80 --no-pager
 ## 4. 未闭环项（到货前不得冒领）
 
 1. `hardware/{default,distro}/axis/*.toml` 未标定；当前轴档案缺失只警告。
-2. `contracts/platform/rk3566.toml` 的 gpiochip/引脚/ADC/互斥取值待器件核对。
+2. `hardware/soc/rk3566.toml` 的 gpiochip/引脚/ADC/互斥取值待器件核对。
 3. `wiring.toml` 的额定/阈值是声明预算位，待万用表与负载实测。
 4. M6：U-Boot 回滚链真载体、槽位镜像写入、`fw_env.config` 布局、vfat rename
    断电窗口均未在 RK3566 上验证。

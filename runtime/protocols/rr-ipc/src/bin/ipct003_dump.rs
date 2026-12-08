@@ -2,7 +2,7 @@
 //! IPC-T-003 跨架构对拍夹具（x86 与 aarch64 字节布局一致，ADR-0006 后果项）。
 //!
 //! 打印七行 `<name> <hex 小写>`：
-//! - `header`：与 [`contracts/golden/event-header-128.hex`](../../../../contracts/golden/event-header-128.hex)
+//! - `header`：与 [`contracts/wire/golden/event-header-128.hex`](../../../../contracts/wire/golden/event-header-128.hex)
 //!   同一条头的 128 字节（opcode=SEND / trace=0x12345678 / ts=100 / src=7 / dst=0 / payload_len=96）；
 //! - `request`/`response`/`event`/`stream`/`notification`：五种 payload 类型各一**整帧**
 //!   （128B 头 + 2 字节类型前缀 + 定长定值体），头字段同 golden 但 payload_len 取真实值；

@@ -7,7 +7,7 @@
 use super::*;
 
 // include_str! 以本文件所在目录为基准：src/devices → src → rr-registry → runtime → base → 仓库根
-const CONTRACT: &str = include_str!("../../../../../../contracts/devices.toml");
+const CONTRACT: &str = include_str!("../../../../../../contracts/capability/devices.toml");
 
 /// 契约必须解析成 6 条器件，逐条点名断言（与 contract.rs 的形状 pin 同源、彼此独立）
 #[test]

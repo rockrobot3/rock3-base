@@ -14,20 +14,20 @@ use std::path::PathBuf;
 /// base/runtime/<crate> → 仓库根）
 pub const RR3_CONTRACT_SLOTS_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/slots.toml"
+    "/../../../../contracts/capability/slots.toml"
 );
 
 /// 契约角色表定位（与 slots.toml 同目录，增补轮六 §4.1）
 pub const RR3_CONTRACT_ROLES_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/roles.toml"
+    "/../../../../contracts/capability/roles.toml"
 );
 
 /// 契约器件词表定位（与 roles.toml 同目录，增补轮六 §4.1b——校验⑦-d 的 mate 集
 /// 判定源；探测期取值域消费归 L-14/出厂自检，装载期不认型号，D10a）
 pub const RR3_CONTRACT_DEVICES_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/devices.toml"
+    "/../../../../contracts/capability/devices.toml"
 );
 
 /// 只认 schema_version = 5（4→5 为破坏性变更：`[runtime]` rrd 运行参数段进场——
@@ -113,7 +113,7 @@ pub(crate) const RR3_PIN_DERIVED_KEYS: [&str; 9] = [
 
 /// [[pin]] 条目字段词表（§4.2 [pins] 段；role 的 requires 域即此表子集——
 /// 门 a 六表对账的第 5 张表）。批N3 件八起十一键：`device` 器件型号词进场
-/// （外键 → contracts/devices.toml，门 o 装载侧执法 + 校验③-c 精化判据字段）。
+/// （外键 → contracts/capability/devices.toml，门 o 装载侧执法 + 校验③-c 精化判据字段）。
 /// crate 内可见：assembly.rs 渲染完整性测试用门 d 同源词表逐键断言（不抄第二份清单）。
 pub(crate) const RR3_PIN_KEYS: [&str; 11] = [
     "role",
@@ -240,11 +240,11 @@ pub struct Rr3Domain {
 /// 留空即红（校验①-b 按 roles.requires 逐项判）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rr3PinEntry {
-    /// 角色外键 → contracts/roles.toml（校验①-a 查册）
+    /// 角色外键 → contracts/capability/roles.toml（校验①-a 查册）
     pub role: String,
     /// 多实例名（per_instance=true 必填、false 禁填；如舵机 pan/tilt）
     pub instance: String,
-    /// 控制器名（取值 ∈ 平台在册控制器词表，校验⑧-b——词表 = contracts/platform/
+    /// 控制器名（取值 ∈ 平台在册控制器词表，校验⑧-b——词表 = hardware/soc/
     /// <chip>.toml 的 [[controller]]，批N1 基-22 已在册；host 档词形派生的前缀
     /// 同源读该表 [controller_wordform] 段，实-6 (a)）
     pub controller: String,
@@ -260,7 +260,7 @@ pub struct Rr3PinEntry {
     pub rail: String,
     /// I2C 从地址（0x 前缀十六进制；power.battery.meter 类角色用，校验⑨ 互校随批N2）
     pub addr: String,
-    /// 器件型号词（批N3 件八，外键 → contracts/devices.toml——门 o 装载侧执法 +
+    /// 器件型号词（批N3 件八，外键 → contracts/capability/devices.toml——门 o 装载侧执法 +
     /// 校验③-c 精化判据字段：同 (bus, addr) 的多条 pin 须同 device 且型号在册，
     /// P-5 共读源形态由此可判。空串 = 未给（requires 不含 device 的角色不填）
     pub device: String,
@@ -290,7 +290,7 @@ pub struct Rr3Profile {
     /// [platform].tier：本机档位（host / rtos / bare，ADR-0018 修订 1 三档）
     pub platform_tier: String,
     /// [platform].chip：平台事实表外键（§4.6，批N1 基-22）——校验③④⑤⑧按它选
-    /// contracts/platform/<chip>.toml（fail-closed：表读不到/形状坏都拒 boot）
+    /// hardware/soc/<chip>.toml（fail-closed：表读不到/形状坏都拒 boot）
     pub platform_chip: String,
     /// [bindings]：格位 → 模块名（只允许 body/cognition 层格位）
     pub bindings: BTreeMap<String, String>,

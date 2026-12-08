@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 主题集：owner + topic 名 + kind + status 的集合视图。
 //!
-//! 生产真相只有 `contracts/topics.toml`。`rr3_topic_merge` 只服务**测试叠加层**
+//! 生产真相只有 `contracts/messaging/topics.toml`。`rr3_topic_merge` 只服务**测试叠加层**
 //! （spec §6 / R6）：叠加层不得覆盖生产条目，topic 名撞车即整册作废并点名冲突。
 //! 空主题集是契约事故，不是放行许可证。
 //!
@@ -16,7 +16,7 @@ use toml::Value;
 /// 两个校验面共读：set 面 `rr3_topic_check` 与文本面 `rr3_topics_chk`（批638）。
 pub(crate) const RR3_TOPIC_STATUS: [&str; 3] = ["normal", "placeholder", "retired"];
 
-/// 契约主题总数（`contracts/topics.toml` 的钉数单点）。增删主题必须同批改这里；
+/// 契约主题总数（`contracts/messaging/topics.toml` 的钉数单点）。增删主题必须同批改这里；
 /// 三处消费面（本文件单测、`tests/contract.rs`、rrd `topics_load` 单测）共读同一
 /// 常量——此前三份字面量各抄一份，改表必漏一处（2026-11-09 B18）。
 pub const RR3_CONTRACT_TOPIC_COUNT: usize = 44;
@@ -49,7 +49,7 @@ fn rr3_topic_owners(root: &Value) -> Vec<String> {
         .collect()
 }
 
-/// 解析一份主题文本（`contracts/topics.toml` 与叠加层同构，共用同一解析器，不写第二套）
+/// 解析一份主题文本（`contracts/messaging/topics.toml` 与叠加层同构，共用同一解析器，不写第二套）
 pub fn rr3_topic_parse(text: &str) -> Rr3TopicSet {
     let Ok(root) = toml::from_str::<Value>(text) else {
         return Rr3TopicSet::default();
@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     // include_str! 以本文件所在目录为基准：src → rr-registry → runtime → base → 仓库根
-    const CONTRACT: &str = include_str!("../../../../../contracts/topics.toml");
+    const CONTRACT: &str = include_str!("../../../../../contracts/messaging/topics.toml");
     // 叠加层夹具落在 workspace 根的 tests/fixtures/（刻意不进 modules/、不进 contracts/）
     const OVERLAY: &str = include_str!("../../../tests/fixtures/sim-topics.toml");
 
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(
             set.topics.len(),
             RR3_CONTRACT_TOPIC_COUNT,
-            "契约 topic 数与钉数单点不一致（改 contracts/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
+            "契约 topic 数与钉数单点不一致（改 contracts/messaging/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
         );
         assert_eq!(set.owners.len(), 8, "契约 owner 数");
         assert!(!set.rr3_topic_is_empty());

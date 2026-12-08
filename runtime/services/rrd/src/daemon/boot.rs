@@ -71,10 +71,10 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
     // 装机布局由最终 machine 推导（hardware/machines/<machine>.toml，§4.3）。
     // machine 缺省读装配单顶层键，`--machine` 给定时以它为准（同一装配单对多台物理机）。
     let contracts = crate::topics_load::rr3_contracts_dir(cfg.contracts.as_deref());
-    let slots = contracts.join("slots.toml");
-    let roles = contracts.join("roles.toml");
-    let devices = contracts.join("devices.toml");
-    let platform = contracts.join("platform");
+    let slots = contracts.join(crate::profile::RR3_CONTRACT_BOOKS[1]);
+    let roles = contracts.join(crate::profile::RR3_CONTRACT_BOOKS[2]);
+    let devices = contracts.join(crate::profile::RR3_CONTRACT_BOOKS[3]);
+    let platform = crate::profile::rr3_platform_dir(&contracts);
     let machine_override = cfg.machine.as_deref();
     let (wiring, machine) = crate::wiring::rr3_wiring_locate(profile, machine_override)?;
     let boot =

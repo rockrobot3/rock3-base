@@ -3,7 +3,7 @@
 //! 装配单正门（`--profile`）的线级证据（0.0.2 方案 D2/T3，Q3 裁定；ADR-0009/0012）。
 //!
 //! 与 `profile.rs` 的 9 条单测分工：单测在库层钉解析/查册/缺格判定的**判定逻辑**
-//! （真 contracts/slots.toml + 夹具文本，库层不 spawn）；这里起**真 rrd 子进程**走
+//! （真 contracts/capability/slots.toml + 夹具文本，库层不 spawn）；这里起**真 rrd 子进程**走
 //! 完整装配链 → plan_boot 仲裁 → supervisor spawn，钉的是"环节接起来之后线上
 //! 看得见的三件事"：
 //! - P1 满配：enabled_slots 决定起谁——三条 spawn 行 + ctl.status 轮询到全 running；
@@ -44,7 +44,7 @@ use serde_json::json;
 use support::*;
 
 /// 满配装配单（P1/P2/P3 的底稿）：三个格位各绑一件、bindings 与 enabled_slots 互认领。
-/// 格位名取自真 `contracts/slots.toml`（act.servo / power.charger / cognition.llm）——
+/// 格位名取自真 `contracts/capability/slots.toml`（act.servo / power.charger / cognition.llm）——
 /// 查册真值与 CI 全集层同源，夹具不得自造格位。`[os]` 段运行期不读（ADR-0012 裁定 3），
 /// 放在这里恰恰是为了证明"带着它也能过"。schema_version=2 起三新段必填
 ///（[platform]/[supplies]/[slots]，ADR-0018 修订 1）；present 只声明 bindings 用的
@@ -205,7 +205,7 @@ fn miss_slot_name_boot() {
     rrd.rr3_assert_no_log("spawn rr3-pb pid=", Duration::from_millis(300));
 }
 
-/// P3 — 非法装配单：enabled_slots 引用未在册格位（sensor.wifi 不在 contracts/slots.toml，
+/// P3 — 非法装配单：enabled_slots 引用未在册格位（sensor.wifi 不在 contracts/capability/slots.toml，
 /// 在册的是 net.wifi——差一个字符，恰好证明查册不是前缀匹配）→ 查册门在 bind 之前
 /// 致命，非 0 退出、套接字无残迹。直接 Command 起 rrd：这一路连监听行都不会有，
 /// `RrdTest` 的就绪等待根本等不到，管道收两端才是对的读法。

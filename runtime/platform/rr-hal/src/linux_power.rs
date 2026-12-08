@@ -37,7 +37,7 @@ const INA219_REG_CURRENT: u8 = 0x04;
 /// INA219 寄存器：校准（写 16-bit 校准值后电流寄存器的读数才有物理意义）
 const INA219_REG_CALIBRATION: u8 = 0x05;
 
-/// 器件在位的机器判据：`contracts/devices.toml` INA219 的
+/// 器件在位的机器判据：`contracts/capability/devices.toml` INA219 的
 /// `id_reg = { addr = 0x00, expect = 0x399F }`（配置寄存器上电复位值，datasheet
 /// 定值）。契约是不可运行时的静态文件，此处按机器判据抄值并以用例钉死。
 pub const RR3_INA219_ID_EXPECT: u16 = 0x399F;
@@ -326,7 +326,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// 器件 ID 判据钉死 `contracts/devices.toml` 的 `id_reg`（0x00 / 0x399F）：
+    /// 器件 ID 判据钉死 `contracts/capability/devices.toml` 的 `id_reg`（0x00 / 0x399F）：
     /// 契约与代码分家时这条先红
     #[test]
     fn id_judge_contract() {

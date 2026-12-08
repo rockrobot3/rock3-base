@@ -75,14 +75,23 @@ fn parse_rej_bad_closed() {
 fn paths_set_entries() {
     let ts = vec![
         ts_entry("profiles/esp32-mini.toml", "/x/profiles/esp32-mini.toml"),
-        ts_entry("contracts/topics.toml", "/x/contracts/topics.toml"),
-        ts_entry("contracts/slots.toml", "/x/contracts/slots.toml"),
-        ts_entry("contracts/roles.toml", "/x/contracts/roles.toml"),
-        ts_entry("contracts/devices.toml", "/x/contracts/devices.toml"),
         ts_entry(
-            "contracts/platform/esp32.toml",
-            "/x/contracts/platform/esp32.toml",
+            "contracts/messaging/topics.toml",
+            "/x/contracts/messaging/topics.toml",
         ),
+        ts_entry(
+            "contracts/capability/slots.toml",
+            "/x/contracts/capability/slots.toml",
+        ),
+        ts_entry(
+            "contracts/capability/roles.toml",
+            "/x/contracts/capability/roles.toml",
+        ),
+        ts_entry(
+            "contracts/capability/devices.toml",
+            "/x/contracts/capability/devices.toml",
+        ),
+        ts_entry("hardware/soc/esp32.toml", "/x/hardware/soc/esp32.toml"),
         ts_entry(
             "hardware/machines/esp32-mini.toml",
             "/x/hardware/machines/esp32-mini.toml",
@@ -90,8 +99,8 @@ fn paths_set_entries() {
     ];
     let p = rr3_write_paths(&ts).expect("七成员应推全六路");
     assert_eq!(p.profile, PathBuf::from("/x/profiles/esp32-mini.toml"));
-    assert_eq!(p.slots, PathBuf::from("/x/contracts/slots.toml"));
-    assert_eq!(p.platform_dir, PathBuf::from("/x/contracts/platform"));
+    assert_eq!(p.slots, PathBuf::from("/x/contracts/capability/slots.toml"));
+    assert_eq!(p.platform_dir, PathBuf::from("/x/hardware/soc"));
     assert_eq!(
         p.wiring,
         PathBuf::from("/x/hardware/machines/esp32-mini.toml")
@@ -108,7 +117,7 @@ fn paths_rej_miss_name() {
         "/x/profiles/esp32-mini.toml",
     )];
     let e = rr3_write_paths(&ts).expect_err("缺契约册必须拒");
-    assert!(e.contains("contracts/slots.toml"), "{e}");
+    assert!(e.contains("contracts/capability/slots.toml"), "{e}");
 }
 
 /// 同类成员重复 = 记账形状破：写口拒，不静默取首条（那会把写落到错误文件）

@@ -1,7 +1,7 @@
 # 仅测试用的主题叠加层（spec §6 / R6）：不是生产放行口，只有 rrd 带 --topics-overlay 时才装载。
-# 与 contracts/topics.toml 同构，故 rr-registry 复用同一套解析与形状检查。
+# 与 contracts/messaging/topics.toml 同构，故 rr-registry 复用同一套解析与形状检查。
 # 落位：与 rr3-sima/rr3-simb 两份夹具 manifest 都在 base/runtime/tests 下——
-# 刻意不进 modules/、不进 contracts/topics.toml（不吃 7 owner / 21 topic 的 pin 代价）。
+# 刻意不进 modules/、不进 contracts/messaging/topics.toml（不吃 7 owner / 21 topic 的 pin 代价）。
 schema_version = 1
 
 [[owner]]

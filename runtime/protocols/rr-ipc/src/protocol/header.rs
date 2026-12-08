@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A-IPC 128B 定长消息头（Layout C）常量与编解码。
 //!
-//! 偏移/长度必须与 `contracts/envelope.schema.json` 的 `x-offset-table` 完全一致，
+//! 偏移/长度必须与 `contracts/wire/envelope.schema.json` 的 `x-offset-table` 完全一致，
 //! 由本模块 `tests` 在 `cargo test` 时机器校验。
 
 mod enums;
@@ -301,7 +301,7 @@ const fn put_le(buf: &mut [u8], off: usize, v: u64, len: usize) {
 // 目录动一层不再炸机制核）——"路径无关"须注入后才成立（裁-12）。
 const GOLDEN_HEADER_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/golden/event-header-128.hex"
+    "/../../../../contracts/wire/golden/event-header-128.hex"
 ));
 
 /// golden 文件前 256 hex 字符（文件 257 字节含尾换行，运行期测试另有全文校验）。
@@ -358,7 +358,7 @@ const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
 
 const _: () = assert!(
     bytes_eq(&golden_header_bytes(), &rr3_golden_hdr_hex()),
-    "rr-ipc 编码器输出与 contracts/golden/event-header-128.hex 不一致——契约字节冻结被破坏（改动编码器或头布局必须同步重出 golden）"
+    "rr-ipc 编码器输出与 contracts/wire/golden/event-header-128.hex 不一致——契约字节冻结被破坏（改动编码器或头布局必须同步重出 golden）"
 );
 
 #[cfg(test)]

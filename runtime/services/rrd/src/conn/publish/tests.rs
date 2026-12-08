@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 兜底钩子与生产契约的同一性：两个主题常量必须能在 `contracts/topics.toml`
+//! 兜底钩子与生产契约的同一性：两个主题常量必须能在 `contracts/messaging/topics.toml`
 //! 里按 owner=rr3-power 查到。
 
 use super::*;

@@ -6,7 +6,7 @@ use crate::topics::rr3_topic_parse;
 
 const CONTRACT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/topics.toml"
+    "/../../../../contracts/messaging/topics.toml"
 ));
 const OVERLAY: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

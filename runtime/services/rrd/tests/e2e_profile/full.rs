@@ -114,11 +114,11 @@ fn contracts_truth(c: &Value) {
             .collect::<Vec<_>>(),
         vec![
             "profiles/default.toml",
-            "contracts/topics.toml",
-            "contracts/slots.toml",
-            "contracts/roles.toml",
-            "contracts/devices.toml",
-            "contracts/platform/rk3566.toml",
+            "contracts/messaging/topics.toml",
+            "contracts/capability/slots.toml",
+            "contracts/capability/roles.toml",
+            "contracts/capability/devices.toml",
+            "hardware/soc/rk3566.toml",
             "hardware/machines/default.toml",
         ],
         "七成员点名 = 装载面真值集成员序: {ts:?}"

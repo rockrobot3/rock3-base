@@ -6,7 +6,7 @@
 //! 供机制核切片（`rr-core` 总线语义层）在裸金属目标上组装帧使用。
 //! "读满一帧 / 整帧一次提交"的 io 半边仍在 [`crate::transport::frame`]。
 //!
-//! 字节级事实源是 `contracts/envelope.schema.json`（歧义裁定见 `contracts/README.md`）。
+//! 字节级事实源是 `contracts/wire/envelope.schema.json`（歧义裁定见 `contracts/README.md`）。
 
 // no_std 显式化（0.0.7 批B 同款）：std prelude 不随 `#![no_std]` 隐式注入
 extern crate alloc;
@@ -118,7 +118,7 @@ mod tests {
     fn golden() -> Vec<u8> {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/golden/event-header-128.hex"
+            "/../../../../contracts/wire/golden/event-header-128.hex"
         );
         let s = std::fs::read_to_string(path).expect("读不到 golden hex");
         let s = s.trim();

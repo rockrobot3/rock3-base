@@ -13,16 +13,16 @@ mod unknown;
 
 pub use unknown::rr3_no_unknown_keys;
 
-/// 从 manifest 路径向上定位 `contracts/topics.toml`
+/// 从 manifest 路径向上定位 `contracts/messaging/topics.toml`
 fn rr3_contract_path(manifest: &Path) -> PathBuf {
     manifest
         .ancestors()
-        .find(|a| a.join("contracts/topics.toml").is_file())
-        .map(|root| root.join("contracts/topics.toml"))
-        .unwrap_or_else(|| PathBuf::from("contracts/topics.toml"))
+        .find(|a| a.join("contracts/messaging/topics.toml").is_file())
+        .map(|root| root.join("contracts/messaging/topics.toml"))
+        .unwrap_or_else(|| PathBuf::from("contracts/messaging/topics.toml"))
 }
 
-/// 校验单个 module.toml（与 contracts/topics.toml 交叉校验）——旧签名、旧行为
+/// 校验单个 module.toml（与 contracts/messaging/topics.toml 交叉校验）——旧签名、旧行为
 pub fn rr3_manifest_gate(path: &Path) -> Rr3ValidationReport {
     let mut report = Rr3ValidationReport::default();
     let Some(text) = rr3_manifest_text(path, &mut report.errors) else {
@@ -261,7 +261,7 @@ fn rr3_chk_declared(
     errs: &mut Vec<String>,
 ) {
     // F2：events.publishes 与 rpc.exposes 都必须在主题集
-    // （contracts/topics.toml，CI 检查③）注册，未注册的 RPC 名不再放行。
+    // （contracts/messaging/topics.toml，CI 检查③）注册，未注册的 RPC 名不再放行。
     // F3：主题集为空的内核入口已由两个包装 fail-closed（rr3_topic_
     // is_empty 护栏）——空注册表不得让成员检查被空洞满足。
     if !rr3_decl_gate(spec) {

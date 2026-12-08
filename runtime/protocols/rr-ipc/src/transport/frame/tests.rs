@@ -91,7 +91,7 @@ fn read_rej_crc() {
 fn golden() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/golden/event-header-128.hex"
+        "/../../../../contracts/wire/golden/event-header-128.hex"
     );
     let s = std::fs::read_to_string(path)
         .expect("读不到 golden hex")

@@ -114,7 +114,7 @@ fn rr3_pin_str_miss(i: usize, k: &str) -> String {
             format!("pin #{i}.addr 应为字符串（0x 前缀十六进制；\"合法不适用\"显式写 \"none\"）")
         }
         "device" => format!(
-            "pin #{i}.device 应为字符串（器件型号词，外键 → contracts/devices.toml——批N3 件八）"
+            "pin #{i}.device 应为字符串（器件型号词，外键 → contracts/capability/devices.toml——批N3 件八）"
         ),
         _ => format!("pin #{i}.failsafe 应为字符串（release/hold/driven_low/driven_high）"),
     }

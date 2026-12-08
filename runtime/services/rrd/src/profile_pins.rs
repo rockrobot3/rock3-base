@@ -13,7 +13,7 @@ use rr_registry::{Rr3DeviceTable, Rr3PlatformTable, Rr3RoleTable};
 use crate::profile::{Rr3Domain, Rr3PinEntry, Rr3Profile};
 
 /// 装载期校验⑤-a/⑤-b/⑧-b（增补轮六 §5，后果 = 拒；施工图 Task 4）：方向与能力
-/// 合法、控制器在册，判据真值 = 平台事实表（`contracts/platform/<chip>.toml`，
+/// 合法、控制器在册，判据真值 = 平台事实表（`hardware/soc/<chip>.toml`，
 /// 基-22）。三条判定逐条可判：
 /// - ⑧-b `pin.controller ∈ 平台在册控制器词表`（词表不是器件型号，D10a 同族；
 ///   controller 留空的缺失语义归校验①-b requires 判，此处不重复点名）；
@@ -53,7 +53,7 @@ fn rr3_pin_caps(
             .any(|c| c == &pin.controller)
     {
         errs.push(format!(
-            "{label} controller \"{}\" 不在平台 {plat} 的在册控制器词表（校验⑧-b——词表源 contracts/platform/{plat}.toml 的 [[controller]]，装配单不得自造控制器）",
+            "{label} controller \"{}\" 不在平台 {plat} 的在册控制器词表（校验⑧-b——词表源 hardware/soc/{plat}.toml 的 [[controller]]，装配单不得自造控制器）",
             pin.controller
         ));
     }
@@ -178,7 +178,7 @@ pub(crate) fn rr3_pin_occupancy(
     errs
 }
 
-/// 门 o 装载侧执法：device 非空即在册（型号词取值域 = contracts/devices.toml
+/// 门 o 装载侧执法：device 非空即在册（型号词取值域 = contracts/capability/devices.toml
 /// 在册名单，装配单不得自造——单条 pin 也判，与共址无关）。
 fn rr3_pin_dev_check(
     label: &str,
@@ -188,7 +188,7 @@ fn rr3_pin_dev_check(
 ) {
     if !pin.device.is_empty() && !devices.rr3_dev_contains(&pin.device) {
         errs.push(format!(
-            "{label} device \"{}\" 未在器件词表在册（门 o：device 外键 → contracts/devices.toml，装配单不得自造型号词）",
+            "{label} device \"{}\" 未在器件词表在册（门 o：device 外键 → contracts/capability/devices.toml，装配单不得自造型号词）",
             pin.device
         ));
     }

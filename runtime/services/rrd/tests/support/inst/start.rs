@@ -23,7 +23,7 @@ impl RrdTest {
         )
     }
 
-    /// **不带** `--topics-overlay` 的起法：在册的只有 `contracts/topics.toml` 那 21 条生产主题。
+    /// **不带** `--topics-overlay` 的起法：在册的只有 `contracts/messaging/topics.toml` 那 21 条生产主题。
     /// 专治"叠加层被当成生产放行口"（K4）：夹具命名空间 `rr3-sima/*` 在这里根本不存在，
     /// 而生产命名空间的 owner 又不是夹具模块 → 两种拒法都必须在**生产口径**下成立。
     /// 套接字名与 `rr3_start` 同一套 pid+tag 唯一名规则（Global Constraints 8）。

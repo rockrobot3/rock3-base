@@ -11,7 +11,7 @@ macro_rules! repo_file {
     };
 }
 
-const CONTRACT: &str = repo_file!("contracts/slots.toml");
+const CONTRACT: &str = repo_file!("contracts/capability/slots.toml");
 
 fn slots() -> Rr3SlotTable {
     rr3_slot_parse(CONTRACT)

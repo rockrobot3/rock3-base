@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::RR3_HOST_TASK;
 
-/// 音频 PCM 上行主题（在册 stream L1：contracts/topics.toml；事实源
+/// 音频 PCM 上行主题（在册 stream L1：contracts/messaging/topics.toml；事实源
 /// modules/rr3-sense composite::`RR3_PCM_TOPIC`，本 crate 不加依赖边，同值锚定）。
 pub(super) const RR3_AUDIO_TOPIC: &str = "rr3-sense/audio/pcm";
 /// 坏帧打点周期：首条立即点名（证明坏帧形态），其后每累计 `RR3_ERR_LOG_EVERY`

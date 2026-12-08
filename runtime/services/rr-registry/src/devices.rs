@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 器件型号词表（增补轮六 §4.1b）：`contracts/devices.toml` 的集合视图。
+//! 器件型号词表（增补轮六 §4.1b）：`contracts/capability/devices.toml` 的集合视图。
 //!
-//! 生产真相只有 `contracts/devices.toml`。本文件实现它的装载与形状检查：
+//! 生产真相只有 `contracts/capability/devices.toml`。本文件实现它的装载与形状检查：
 //! `wire.mate` 对账（校验⑦-d 的 mate 集判定源）、`peak_ma` 与件 demands 互校
 //! （校验⑨，批N2）、器件级在位探测的 `id_reg` 数据源（§12.1/L-14）都查这张表。
 //! 装载期不认具体器件型号（D10a）不与本章冲突：装载期只查 mate 外键闭合，

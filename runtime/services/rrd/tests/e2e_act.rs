@@ -31,7 +31,7 @@ mod phases;
 use support::*;
 
 /// 满配装配单：act 三格位各绑 rr3-act、enabled_slots 与 bindings 互认领。
-/// 格位名取自真 `contracts/slots.toml`（Q1 裁定立格 act.relay 后三格齐备）。
+/// 格位名取自真 `contracts/capability/slots.toml`（Q1 裁定立格 act.relay 后三格齐备）。
 /// schema_version=2 起三新段必填（[platform]/[supplies]/[slots]，ADR-0018 修订 1）；
 /// present 只声明 bindings 用到的非 base 格位（base 格在册恒在，声明即致命）。
 /// schema_version=3 起 [[pin]] 进场（增补轮六批N1）——本夹具只声明舵机轴一条

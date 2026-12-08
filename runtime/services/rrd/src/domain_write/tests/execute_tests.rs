@@ -76,13 +76,14 @@ impl Drop for Fixture {
 /// + docs/evidence/。
 ///
 /// 契约册用最小合法形状（装载链要读）；平台事实表取
-/// contracts/platform/rk3566.toml 的仓内真册（⑤-a/⑧-b 词表判据源）。
+/// hardware/soc/rk3566.toml 的仓内真册（⑤-a/⑧-b 词表判据源）。
 fn fixture() -> Fixture {
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("rr3-dw-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("profiles")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts/platform")).unwrap();
+    std::fs::create_dir_all(dir.join("contracts/capability")).unwrap();
+    std::fs::create_dir_all(dir.join("hardware/soc")).unwrap();
     std::fs::create_dir_all(dir.join("hardware/machines/axis")).unwrap();
     std::fs::create_dir_all(dir.join("docs/evidence")).unwrap();
     let profile = dir.join("profiles/test.toml");
@@ -94,34 +95,34 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/slots.toml"),
+        dir.join("contracts/capability/slots.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/slots.toml"
+            "/../../../../contracts/capability/slots.toml"
         )),
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/roles.toml"),
+        dir.join("contracts/capability/roles.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/roles.toml"
+            "/../../../../contracts/capability/roles.toml"
         )),
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/devices.toml"),
+        dir.join("contracts/capability/devices.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/devices.toml"
+            "/../../../../contracts/capability/devices.toml"
         )),
     )
     .unwrap();
     // 平台事实表：从仓根复制真册（test 面相对 CARGO_MANIFEST_DIR）
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let plat = std::fs::read(repo.join("contracts/platform/rk3566.toml"))
-        .expect("仓内 rk3566 平台册必须在");
-    std::fs::write(dir.join("contracts/platform/rk3566.toml"), plat).unwrap();
+    let plat =
+        std::fs::read(repo.join("hardware/soc/rk3566.toml")).expect("仓内 rk3566 平台册必须在");
+    std::fs::write(dir.join("hardware/soc/rk3566.toml"), plat).unwrap();
     std::fs::write(dir.join("hardware/machines/test.toml"), WIRING).unwrap();
     // 件申报面：门 c（⑨ 覆盖判据）要求 kind=power 挂轨角色的绑定模块有
     // demands 申报——stage 一份 servo 件（与 profile.rs 测试区同形状）
@@ -130,11 +131,11 @@ fn fixture() -> Fixture {
     std::fs::write(asm, ASSEMBLE).unwrap();
     let paths = Rr3DomainWritePaths {
         profile: profile.clone(),
-        slots: dir.join("contracts/slots.toml"),
-        roles: dir.join("contracts/roles.toml"),
-        devices: dir.join("contracts/devices.toml"),
+        slots: dir.join("contracts/capability/slots.toml"),
+        roles: dir.join("contracts/capability/roles.toml"),
+        devices: dir.join("contracts/capability/devices.toml"),
         wiring: dir.join("hardware/machines/test.toml"),
-        platform_dir: dir.join("contracts/platform"),
+        platform_dir: dir.join("hardware/soc"),
     };
     Fixture { dir, paths }
 }

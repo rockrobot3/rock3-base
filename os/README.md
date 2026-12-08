@@ -27,7 +27,7 @@ profile 按包交付，不碰内核与引导链。开发与功能收口先行走
 
 | # | 层 | 交付物 | 现役实例 | 谁接住 |
 |---|---|---|---|---|
-| 1 | 芯片事实 | `contracts/platform/<芯片>.toml`（控制器词表、能力集、冲突矩阵、具名构造表） | `esp32` / `esp32s3` / `rk3566` / `raspberry-pi-4` 四份在册 | 装载门十条校验 + ⑨ 增量门；缺册即拒 boot |
+| 1 | 芯片事实 | `hardware/soc/<芯片>.toml`（控制器词表、能力集、冲突矩阵、具名构造表） | `esp32` / `esp32s3` / `rk3566` / `raspberry-pi-4` 四份在册 | 装载门十条校验 + ⑨ 增量门；缺册即拒 boot |
 | 2 | 装机描述符 | `profiles/<形态>.toml` 八段（`[os] [platform] [supplies] [slots] [bindings] [enabled_slots] [hardware] [pins]`） | `esp32-mini` / `esp32s3-mini` / `pi4b-*` / `distro` | profile 装载链（基-23 双缺即拒）+ ⑨-n「九枚物理键只许由 `[[pin]]` 派生」 |
 | 3 | 角色→引脚构造（只有 MCU 档需要） | `tools/firmware/esp32-periph-base/src/board/pins_<芯片>.rs`——esp-idf-hal 要具名引脚类型，这处不对称消不掉 | `pins_s3.rs` / `pins_classic.rs` | `platforms` 的 `esp32-gates` 该芯片腿 |
 | 4 | 保底轨（要量产冻结镜像 / maskrom 自烧录时） | `buildroot/configs/<板>_defconfig` + `board/<板>/{genimage.cfg,extlinux.conf,post-build.sh,post-image.sh,flash-maskrom.md}` + `patches/`（内核 dts 回移） | `rock3_zero3_defconfig` + `board/radxa-zero3/` | `buildroot.yml` 的 `dtb-backport` / `image` 腿 + 装配冒烟 |

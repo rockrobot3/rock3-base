@@ -19,7 +19,7 @@ pub(crate) use plan::{
     rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text, rr3_machine_ok,
 };
 pub use plan::{
-    rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
+    rr3_platform_dir, rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
     Rr3TruthSetLocation, RR3_CONTRACT_BOOKS,
 };
 pub use reject::rr3_evidence_check;

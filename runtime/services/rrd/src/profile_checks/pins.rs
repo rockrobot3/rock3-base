@@ -89,7 +89,7 @@ fn rr3_pin_role_gate(
 ) -> Option<Vec<String>> {
     let Some(derives) = roles.rr3_role_derives(&pin.role) else {
         errs.push(format!(
-            "{label} 角色 {} 未在册（contracts/roles.toml 无此角色，装配单不得自造角色）",
+            "{label} 角色 {} 未在册（contracts/capability/roles.toml 无此角色，装配单不得自造角色）",
             pin.role
         ));
         return None;

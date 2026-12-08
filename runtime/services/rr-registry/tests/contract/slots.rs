@@ -15,9 +15,9 @@ fn slots_capabilities() {
     assert_eq!(base, caps, "slots 基础层与 base_capabilities 漂移");
 }
 
-/// 格位表的全部 23 条 `(name, layer)`，顺序即 `contracts/slots.toml` 登记顺序。
+/// 格位表的全部 23 条 `(name, layer)`，顺序即 `contracts/capability/slots.toml` 登记顺序。
 /// 与 `registry_pinned` 同一钉法：append 合法但必须是有意识的编辑——
-/// 同一次改动里同步更新 `contracts/slots.toml`、本常量与层分布计数、
+/// 同一次改动里同步更新 `contracts/capability/slots.toml`、本常量与层分布计数、
 /// `profiles/reference/default.toml`（如涉及绑定面），以及把这些数字当事实抄进正文的文档。
 const RR3_PINNED_SLOTS: [(&str, &str); 23] = [
     ("bus.publish", "base"),

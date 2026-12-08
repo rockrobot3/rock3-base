@@ -25,7 +25,7 @@ fn rr3_check_bind_slots(profile: &Rr3Profile, table: &Rr3SlotTable) -> Vec<Strin
         for slot in slots {
             if !table.rr3_slot_contains(slot) {
                 errs.push(format!(
-                    "enabled_slots 模块 {module} 的格位 {slot} 未在册（contracts/slots.toml 无此格）"
+                    "enabled_slots 模块 {module} 的格位 {slot} 未在册（contracts/capability/slots.toml 无此格）"
                 ));
             }
         }
@@ -38,7 +38,7 @@ fn rr3_bind_rows_check(profile: &Rr3Profile, table: &Rr3SlotTable, errs: &mut Ve
     for slot in profile.bindings.keys() {
         if !table.rr3_slot_contains(slot) {
             errs.push(format!(
-                "bindings 格位 {slot} 未在册（contracts/slots.toml 无此格，装配单不得自造格位）"
+                "bindings 格位 {slot} 未在册（contracts/capability/slots.toml 无此格，装配单不得自造格位）"
             ));
         } else if table.rr3_slot_layer(slot).as_deref() == Some("base") {
             errs.push(format!(
@@ -62,7 +62,7 @@ fn rr3_check_present(profile: &Rr3Profile, table: &Rr3SlotTable) -> Vec<String> 
 fn rr3_present_slot(slot: &str, table: &Rr3SlotTable, errs: &mut Vec<String>) {
     if !table.rr3_slot_contains(slot) {
         errs.push(format!(
-            "[slots].present 格位 {slot} 未在册（contracts/slots.toml 无此格）"
+            "[slots].present 格位 {slot} 未在册（contracts/capability/slots.toml 无此格）"
         ));
     } else if table.rr3_slot_layer(slot).as_deref() == Some("base") {
         errs.push(format!(
@@ -85,7 +85,7 @@ fn rr3_check_absent(profile: &Rr3Profile, table: &Rr3SlotTable) -> Vec<String> {
 fn rr3_absent_slot(slot: &str, table: &Rr3SlotTable, errs: &mut Vec<String>) {
     if !table.rr3_slot_contains(slot) {
         errs.push(format!(
-            "[slots].device_absent 格位 {slot} 未在册（contracts/slots.toml 无此格）"
+            "[slots].device_absent 格位 {slot} 未在册（contracts/capability/slots.toml 无此格）"
         ));
     } else if table.rr3_slot_layer(slot).as_deref() != Some("base") {
         errs.push(format!(
@@ -147,7 +147,7 @@ fn rr3_slot_retired(slot: &str, table: &Rr3SlotTable, errs: &mut Vec<String>) {
     if let Some(status) = table.rr3_slot_status(slot) {
         if rr3_slot_dead(&status) {
             errs.push(format!(
-                "装配面引用 {status} 格 {slot}（占位/退役格不得进生产装配面；真件落地后改 contracts/slots.toml status=normal 再绑定）"
+                "装配面引用 {status} 格 {slot}（占位/退役格不得进生产装配面；真件落地后改 contracts/capability/slots.toml status=normal 再绑定）"
             ));
         }
     }

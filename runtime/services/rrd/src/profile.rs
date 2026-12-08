@@ -4,7 +4,7 @@
 //! `profiles/<机型>.toml` 八段：`[os]`（运行期不读，route 无视）/ `[platform]`
 //! （host·rtos·bare）/ `[supplies]`（看门狗三键 + 内存预算）/ `[slots]`
 //! （present·device_absent）/ `[bindings]` / `[enabled_slots]` / `[hardware]` /
-//! `[[pin]]`（引脚唯一真值点，role 指向 `contracts/roles.toml`）。
+//! `[[pin]]`（引脚唯一真值点，role 指向 `contracts/capability/roles.toml`）。
 //!
 //! 装载期九查：三段必填；格位查册（真值 `rr-registry::Rr3SlotTable`，present 拒基础层）；
 //! 缺格三源合一（声明缺/注入缺/实测缺，只点名不连坐下游）；tier=bare 必须
@@ -25,7 +25,7 @@ pub(crate) use boot::{
 };
 pub use boot::{
     rr3_boot_inputs, rr3_boot_with_probe, rr3_domain_apply, rr3_evidence_check, rr3_key_line_apply,
-    rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
+    rr3_platform_dir, rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,
     Rr3TruthSetLocation, RR3_CONTRACT_BOOKS,
 };
 #[cfg(test)]

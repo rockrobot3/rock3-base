@@ -1,4 +1,4 @@
-# 基座测试夹具 manifest（spec §6 / R5）：刻意不进 modules/、不进 contracts/topics.toml，
+# 基座测试夹具 manifest（spec §6 / R5）：刻意不进 modules/、不进 contracts/messaging/topics.toml，
 # 所以不吃"7 个 owner / 21 条 topic"的契约 pin；rr-registry 的 contract.rs 只遍历 modules/
 # （已核实 contract.rs:464 的 read_dir 目标），不会把这两份扫进契约用例。
 #

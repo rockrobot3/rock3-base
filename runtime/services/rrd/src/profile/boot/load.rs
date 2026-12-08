@@ -207,7 +207,7 @@ fn rr3_boot_load(
     // "无线的机器"）。
     let (wiring_abs, wiring) = rr3_load_wiring(wiring_path)?;
     // 平台事实表装载（增补轮六 §4.6，批N1 基-22；校验③④⑤⑧的判据前件）：按
-    // [platform].chip 在 platform_dir 下选册（daemon 传 contracts/platform/，与
+    // [platform].chip 在 platform_dir 下选册（daemon 传 hardware/soc/，与
     // roles/devices 同源）。fail-closed 与 roles 同口径但更严——platform.rs 解析本就
     // 回 Err 版（roles/devices 宽容回空表走"表为空"点名，那是集合词表；平台表宽容 =
     // ④⑤⑧ 静默不判，§18 F-6 同病），读不到/形状坏都逐条点名拒 boot，不降级。

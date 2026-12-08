@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 所有权表装载：`contracts/topics.toml` 全集（生产真相）+ 仅测试的叠加层。
+//! 所有权表装载：`contracts/messaging/topics.toml` 全集（生产真相）+ 仅测试的叠加层。
 //!
 //! 叠加层不是生产放行口（spec §6 / R6）：默认不加载；加载时由 main 打印绝对路径
 //! （`rr3_topics_abs` 一次解析，装载与横幅共用）与新增条目清单；
@@ -22,7 +22,7 @@ pub const RR3_RESERVED_OWNER: &str = "rr3-runtime";
 /// 契约主题的编译期定位（与 rr-ipc 测试同深度：base/runtime/<crate> → 仓库根）
 pub const RR3_CONTRACT_TOPICS_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/topics.toml"
+    "/../../../../contracts/messaging/topics.toml"
 );
 
 /// 契约目录的编译期定位（与 [`RR3_CONTRACT_TOPICS_PATH`] 同根；缺省目录直接用本
@@ -88,7 +88,7 @@ pub fn rr3_topics_abs(path: &Path) -> Result<PathBuf, String> {
 /// 用 canonicalize 就会误拒一个 bind 前必然不存在的合法值（两个入口的分工由此而定，别互换）。
 ///
 /// **为什么非规范化不可**：`RR3_CONTRACT_TOPICS_PATH` 由 `CARGO_MANIFEST_DIR` 拼出，字面就带
-/// `..`（`…/rrd/../../../../contracts/topics.toml`），而 `main.rs` 只把**叠加层**路径绝对化
+/// `..`（`…/rrd/../../../../contracts/messaging/topics.toml`），而 `main.rs` 只把**叠加层**路径绝对化
 /// （`rr3_topics_abs`）、契约这条没走那一步——于是装载失败的致命文案里漏出 `..`：
 /// 运维照报错里的路径去查，那串 `..` 是按**他自己**的 CWD 展开的，指向的往往不是 rrd 刚读的那一份。
 /// 放在装载入口而不是 main，是为了让**每个**调用方（含测试与后续 sim 侧）都在同一口径上。

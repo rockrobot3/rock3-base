@@ -1,6 +1,6 @@
 # rr-ipc —— A-IPC 协议层 + 传输层
 
-字节级事实源是 [`contracts/envelope.schema.json`](../../../../contracts/envelope.schema.json)，
+字节级事实源是 [`contracts/wire/envelope.schema.json`](../../../../contracts/wire/envelope.schema.json)，
 歧义裁定见 [`contracts/README.md`](../../../../contracts/README.md)（ADR-0006）。
 
 | 模块 | 内容 |

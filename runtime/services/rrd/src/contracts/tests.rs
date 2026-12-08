@@ -54,7 +54,7 @@ fn contracts_renders() {
 }
 
 /// fixture = 最小真值集环境（capture 只定位不解析，装配单/接线档内容随意）：
-/// profiles/<stem>.toml + 契约四册 + contracts/platform/<chip>.toml +
+/// profiles/<stem>.toml + 契约四册 + hardware/soc/<chip>.toml +
 /// hardware/machines/<stem>.toml，布局与装载消费真值集成员判据同名同位。
 fn audit_fixture(
     root: &std::path::Path,
@@ -62,23 +62,23 @@ fn audit_fixture(
     chip: &str,
 ) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
     let contracts = root.join("contracts");
-    std::fs::create_dir_all(contracts.join("platform")).expect("建临时契约目录");
+    std::fs::create_dir_all(contracts.join("capability")).expect("建临时契约目录");
+    let platform_dir = root.join("hardware").join("soc");
+    std::fs::create_dir_all(&platform_dir).expect("建临时平台目录");
     let profile_path = root.join("profiles").join(format!("{stem}.toml"));
     std::fs::create_dir_all(profile_path.parent().unwrap()).expect("建 profiles 目录");
     std::fs::write(&profile_path, "# audit fixture\n").expect("写装配单");
     for (f, body) in [
-        ("topics.toml", "# t1\n"),
-        ("slots.toml", "# s1\n"),
-        ("roles.toml", "# r1\n"),
-        ("devices.toml", "# d1\n"),
+        ("messaging/topics.toml", "# t1\n"),
+        ("capability/slots.toml", "# s1\n"),
+        ("capability/roles.toml", "# r1\n"),
+        ("capability/devices.toml", "# d1\n"),
     ] {
-        std::fs::write(contracts.join(f), body).expect("写契约册");
+        let p = contracts.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).expect("建契约册目录");
+        std::fs::write(p, body).expect("写契约册");
     }
-    std::fs::write(
-        contracts.join("platform").join(format!("{chip}.toml")),
-        "# p1\n",
-    )
-    .expect("写平台事实表");
+    std::fs::write(platform_dir.join(format!("{chip}.toml")), "# p1\n").expect("写平台事实表");
     let wiring_path = root
         .join("hardware")
         .join("machines")
@@ -107,14 +107,14 @@ fn audit_booked(
     let snap = rr3_contracts_scan(profile_path, contracts, wiring_path, chip, stem)
         .expect("真值集七成员齐全应记账成功");
     assert_eq!(snap.entries.len(), 4);
-    assert_eq!(snap.entries[0].file, "topics.toml");
+    assert_eq!(snap.entries[0].file, "messaging/topics.toml");
     assert_eq!(snap.entries[0].bytes, 5);
     // 基-40：七成员逐条点名（成员名 = 装载面真值集相对名，顺序 = 成员名单点序）
     assert_eq!(snap.truth_set.len(), 7);
     assert_eq!(snap.truth_set[0].member, format!("profiles/{stem}.toml"));
     assert_eq!(
         snap.truth_set[5].member,
-        format!("contracts/platform/{chip}.toml")
+        format!("hardware/soc/{chip}.toml")
     );
     assert_eq!(
         snap.truth_set[6].member,
@@ -129,7 +129,7 @@ fn audit_booked(
         checks.iter().all(|c| c.pass == RR3_CHECK_PASS),
         "{checks:?}"
     );
-    assert_eq!(checks[0].item, "contract:topics.toml");
+    assert_eq!(checks[0].item, "contract:messaging/topics.toml");
     assert_eq!(checks[4].item, "truth_set");
     miss_dir
 }
@@ -137,53 +137,53 @@ fn audit_booked(
 /// sha 对破（改册 → 还原）与齐全破（删册）两形判果。
 fn audit_drift_missing(contracts: &std::path::Path) {
     // sha 对破：boot 后内容被改（四册账与真值集账同抓一病，truth_set 逐枚点名）
-    std::fs::write(contracts.join("topics.toml"), "# t2\n").expect("改册");
+    std::fs::write(contracts.join("messaging/topics.toml"), "# t2\n").expect("改册");
     let checks = rr3_contracts_checks();
     let drifted = checks
         .iter()
-        .find(|c| c.item == "contract:topics.toml")
+        .find(|c| c.item == "contract:messaging/topics.toml")
         .unwrap();
     assert_eq!(drifted.pass, RR3_CHECK_FAIL);
     assert!(drifted.reason.contains("sha256 漂移"), "{}", drifted.reason);
     let ts = checks.iter().find(|c| c.item == "truth_set").unwrap();
     assert_eq!(ts.pass, RR3_CHECK_FAIL);
     assert!(
-        ts.reason.contains("漂移: contracts/topics.toml"),
+        ts.reason.contains("漂移: contracts/messaging/topics.toml"),
         "{}",
         ts.reason
     );
-    std::fs::write(contracts.join("topics.toml"), "# t1\n").expect("还原册");
+    std::fs::write(contracts.join("messaging/topics.toml"), "# t1\n").expect("还原册");
 
     // 坏档（超界，批824）：按"不可读或超界"点名，不当作被删
     let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
-    std::fs::write(contracts.join("topics.toml"), &big).expect("写超界册");
+    std::fs::write(contracts.join("messaging/topics.toml"), &big).expect("写超界册");
     let checks = rr3_contracts_checks();
     let bad = checks
         .iter()
-        .find(|c| c.item == "contract:topics.toml")
+        .find(|c| c.item == "contract:messaging/topics.toml")
         .unwrap();
     assert_eq!(bad.pass, RR3_CHECK_FAIL);
     assert!(bad.reason.contains("不可读或超界"), "{}", bad.reason);
-    std::fs::write(contracts.join("topics.toml"), "# t1\n").expect("还原册");
+    std::fs::write(contracts.join("messaging/topics.toml"), "# t1\n").expect("还原册");
 
     // 齐全破：boot 后文件被删；其余册逐条点名不连坐
-    std::fs::remove_file(contracts.join("roles.toml")).expect("删册");
+    std::fs::remove_file(contracts.join("capability/roles.toml")).expect("删册");
     let checks = rr3_contracts_checks();
     let missing = checks
         .iter()
-        .find(|c| c.item == "contract:roles.toml")
+        .find(|c| c.item == "contract:capability/roles.toml")
         .unwrap();
     assert_eq!(missing.pass, RR3_CHECK_FAIL);
     assert!(missing.reason.contains("文件缺失"), "{}", missing.reason);
     let slots = checks
         .iter()
-        .find(|c| c.item == "contract:slots.toml")
+        .find(|c| c.item == "contract:capability/slots.toml")
         .unwrap();
     assert_eq!(slots.pass, RR3_CHECK_PASS);
     let ts = checks.iter().find(|c| c.item == "truth_set").unwrap();
     assert_eq!(ts.pass, RR3_CHECK_FAIL);
     assert!(
-        ts.reason.contains("缺册: contracts/roles.toml"),
+        ts.reason.contains("缺册: contracts/capability/roles.toml"),
         "{}",
         ts.reason
     );
@@ -197,7 +197,7 @@ fn audit_render(chip: &str) {
     assert_eq!(v["truth_set"].as_array().map(Vec::len), Some(7));
     assert_eq!(
         v["truth_set"][5]["member"],
-        format!("contracts/platform/{chip}.toml")
+        format!("hardware/soc/{chip}.toml")
     );
     assert_eq!(v["checks"].as_array().map(Vec::len), Some(5));
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 平台事实登记表：`contracts/platform/<平台>.toml` 的装载与形状检查。
+//! 平台事实登记表：`hardware/soc/<平台>.toml` 的装载与形状检查。
 //!
-//! 生产真相只有 `contracts/platform/<平台>.toml`（按平台一份、按形态选用），承载
+//! 生产真相只有 `hardware/soc/<平台>.toml`（按平台一份、按形态选用），承载
 //! 一颗芯片的事实四段：`[[controller]]` 在册控制器词表、`[capabilities]` 能力集、
 //! `[[conflict]]` 冲突矩阵、`[construction]` 具名构造表。不是器件型号（D10a：器件
 //! 能力住 devices.toml）、不是供给预算（住 profiles `[supplies]`）——三份数据三个
@@ -31,10 +31,8 @@ pub const RR3_PLATFORM_WORDFORM_KEYS: [&str; 4] =
 
 /// rrd 装载链按 `[platform].chip` 拼文件名的契约目录（施工图 Task 3 Interfaces；
 /// 路径相对 rr-registry crate 根向上四级到仓库根）
-pub const RR3_CONTRACT_PLATFORM_PATH: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../../contracts/platform/"
-);
+pub const RR3_CONTRACT_PLATFORM_PATH: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../hardware/soc/");
 
 /// 一条控制器登记面
 #[derive(Debug, Clone, PartialEq, Eq)]

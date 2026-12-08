@@ -11,8 +11,8 @@ use super::*;
 fn devices_mates_pinned() {
     let root = repo_root();
     let devices = rr_registry::rr3_dev_parse(
-        &std::fs::read_to_string(root.join("contracts/devices.toml"))
-            .expect("读 contracts/devices.toml"),
+        &std::fs::read_to_string(root.join("contracts/capability/devices.toml"))
+            .expect("读 contracts/capability/devices.toml"),
     );
     assert!(
         !devices.rr3_dev_is_empty(),

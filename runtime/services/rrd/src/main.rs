@@ -51,7 +51,10 @@ fn rr3_topics_read(
     contracts_dir: &std::path::Path,
     overlay: Option<&std::path::Path>,
 ) -> Option<(Rr3TopicSet, Vec<String>)> {
-    match topics_load::rr3_topics_load(&contracts_dir.join("topics.toml"), overlay) {
+    match topics_load::rr3_topics_load(
+        &contracts_dir.join(crate::profile::RR3_CONTRACT_BOOKS[0]),
+        overlay,
+    ) {
         Ok(t) => Some(t),
         Err(errs) => {
             for e in &errs {

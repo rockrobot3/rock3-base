@@ -38,11 +38,11 @@ fn runtime_set_pinned() {
         t.files,
         vec![
             "profiles/variants/distro.toml",
-            "contracts/topics.toml",
-            "contracts/slots.toml",
-            "contracts/roles.toml",
-            "contracts/devices.toml",
-            "contracts/platform/rk3566.toml",
+            "contracts/messaging/topics.toml",
+            "contracts/capability/slots.toml",
+            "contracts/capability/roles.toml",
+            "contracts/capability/devices.toml",
+            "hardware/soc/rk3566.toml",
             "hardware/machines/distro.toml",
         ]
     );
@@ -53,8 +53,7 @@ fn runtime_set_pinned() {
     .expect("真仓 esp32-mini 装配单必须合法");
     let t2 = rr3_truth_set(&rtos, "profiles/variants/esp32-mini.toml", "esp32-mini");
     assert!(
-        t2.files
-            .contains(&"contracts/platform/esp32.toml".to_string()),
+        t2.files.contains(&"hardware/soc/esp32.toml".to_string()),
         "chip 选册成员随装配单 [platform].chip 变（esp32-mini → esp32）"
     );
     assert_eq!(t2.dirs, vec!["hardware/machines/axis"]);
@@ -129,7 +128,7 @@ fn truth_set_same_set() {
     assert_eq!(locs[0].path, profile_path.canonicalize().unwrap());
     assert_eq!(
         locs[5].path,
-        contracts_dir.join(format!("platform/{}.toml", distro.platform_chip))
+        rr3_platform_dir(&contracts_dir).join(format!("{}.toml", distro.platform_chip))
     );
     assert_eq!(locs[6].path, wiring_path);
 }

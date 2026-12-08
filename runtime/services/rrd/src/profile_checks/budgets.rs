@@ -209,7 +209,7 @@ mod tests {
     use crate::profile::Rr3PinEntry;
 
     /// 真契约（与装载链同源）：roles 名词域以生产文件为准，不抄第二份。
-    const ROLES: &str = include_str!("../../../../../../contracts/roles.toml");
+    const ROLES: &str = include_str!("../../../../../../contracts/capability/roles.toml");
 
     /// ui.face 两角色同属 ui.face.phys 绑定组：组内一路绑定即满足，缺组点名组名
     /// （W5-3 校验②按组判——SPI 点阵与 I2C OLED 二选一）。

@@ -176,7 +176,23 @@ pub(super) fn rr3_platform_file(chip: &str) -> String {
 /// 打包/装机等消费方一律引用本常量；新增/改名册只改这里，成员判等（基-40 单测
 /// ＋规约 ⑨-z 门）随之生效。顺序＝topics/slots/roles/devices（Z-4 记账点名序）。
 #[rustfmt::skip]
-pub const RR3_CONTRACT_BOOKS: [&str; 4] = ["topics.toml", "slots.toml", "roles.toml", "devices.toml"];
+pub const RR3_CONTRACT_BOOKS: [&str; 4] = [
+    "messaging/topics.toml",
+    "capability/slots.toml",
+    "capability/roles.toml",
+    "capability/devices.toml",
+];
+
+/// 平台事实表目录：契约仓只留 schema，取值住 `hardware/soc/`（ADR-0033/0034）。
+/// 以 `--contracts` 落点为锚向上取安装根（仓内 `contracts` 与装机
+/// `/usr/lib/rockrobot3/contracts` 同一相对关系）。
+pub fn rr3_platform_dir(contracts_dir: &std::path::Path) -> std::path::PathBuf {
+    contracts_dir
+        .parent()
+        .unwrap_or(contracts_dir)
+        .join("hardware")
+        .join("soc")
+}
 
 /// 装载消费真值集清单（增补轮六 基-25／实-12：全仓唯一一份，三处消费方判等——
 /// `rr3-pack` 打包 / buildroot `post-build.sh` 装机 / OTA 模块级更新）。清单由装载面
@@ -205,7 +221,7 @@ pub struct Rr3RuntimeTruthSet {
 fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> {
     let mut names = vec![profile_rel.to_string()];
     names.extend(RR3_CONTRACT_BOOKS.iter().map(|b| format!("contracts/{b}")));
-    names.push(format!("contracts/platform/{}", rr3_platform_file(chip)));
+    names.push(format!("hardware/soc/{}", rr3_platform_file(chip)));
     names.push(format!("hardware/machines/{machine}.toml"));
     names
 }
@@ -283,7 +299,7 @@ fn rr3_profile_rel(abs: &Path, root: &Path) -> String {
 /// 口径）+ boot 实际定位路径（本机口径，自检复演重读的就是它）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3TruthSetLocation {
-    /// 相对成员名（如 `contracts/topics.toml`；ctl 应答 truth_set 段点名用）
+    /// 相对成员名（如 `contracts/messaging/topics.toml`；ctl 应答 truth_set 段点名用）
     pub member: String,
     /// 本机定位路径（boot 臂输入映射产物；`--profile` 任意路径、`--contracts`
     /// 运行期落点都在这里如实记账，不假设包内布局）
@@ -331,7 +347,7 @@ fn rr3_truth_paths(
             .iter()
             .map(|b| contracts_dir.join(b))
             .collect::<Vec<_>>(),
-        vec![contracts_dir.join("platform").join(rr3_platform_file(chip))],
+        vec![rr3_platform_dir(contracts_dir).join(rr3_platform_file(chip))],
         vec![wiring_path.to_path_buf()],
     ]
     .concat()

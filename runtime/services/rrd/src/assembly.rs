@@ -34,14 +34,14 @@ pub struct Rr3AssemblySnapshot {
     pub profile: Rr3Profile,
     /// 接线档（校验⑦-a/b/d 验收后的线组）
     pub wiring: Rr3Wiring,
-    /// 器件表的 mate → peak_ma 索引（装载链同一份 `contracts/devices.toml` 派生，
+    /// 器件表的 mate → peak_ma 索引（装载链同一份 `contracts/capability/devices.toml` 派生，
     /// 非第二真值点）：额定加总族（校验⑦-c1·自检时点判，批N5 件五）的峰值事实源，
     /// 判据真值单点仍住 [`rr3_cross_checks`]。
     pub peak_by_mate: BTreeMap<String, i64>,
     /// 轴档案（`hardware/machines/axis/<machine>-*.toml` 本机合法装载件，件二装载器产物；
     /// 非投影选轴——面板出图要看见全部轴，投影 RR3_ACT_AXIS_STATE 只属于注入面）
     pub axis: Vec<Rr3AxisFile>,
-    /// 角色表（`contracts/roles.toml` 查册验收后的登记面）
+    /// 角色表（`contracts/capability/roles.toml` 查册验收后的登记面）
     pub roles: Rr3RoleTable,
 }
 

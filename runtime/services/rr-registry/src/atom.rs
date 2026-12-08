@@ -8,7 +8,7 @@
 //! 不建第二套规则实现。
 //!
 //! 查册门共用 [`crate::slots::Rr3SlotTable`] 真值（ADR-0012 裁定 5②）：`provides`/
-//! `uses` 的每一格都必须命中 `contracts/slots.toml`，空格位表 fail-closed。
+//! `uses` 的每一格都必须命中 `contracts/capability/slots.toml`，空格位表 fail-closed。
 //! 板无关断言（ADR-0019 裁定 5 硬规 2）：manifest 文本不得出现引脚/总线/厂商/产品
 //! token——板级拓扑只进 `rr-hal` 后端与描述符绑定表，策略与器件决策只经
 //! `ops`/config 数据化注入；禁词表是 rock3 自有清单，不搬外部模板。
@@ -80,16 +80,16 @@ pub fn rr3_board_free_chk(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// 从 atom manifest 路径向上定位 `contracts/slots.toml`（与 validate.rs 同构）
+/// 从 atom manifest 路径向上定位 `contracts/capability/slots.toml`（与 validate.rs 同构）
 fn rr3_atom_slots_path(manifest: &Path) -> PathBuf {
     manifest
         .ancestors()
-        .find(|a| a.join("contracts/slots.toml").is_file())
-        .map(|root| root.join("contracts/slots.toml"))
-        .unwrap_or_else(|| PathBuf::from("contracts/slots.toml"))
+        .find(|a| a.join("contracts/capability/slots.toml").is_file())
+        .map(|root| root.join("contracts/capability/slots.toml"))
+        .unwrap_or_else(|| PathBuf::from("contracts/capability/slots.toml"))
 }
 
-/// 校验单个 atom.toml 文件：读文件 → 定位并解析 `contracts/slots.toml` → 全量校验。
+/// 校验单个 atom.toml 文件：读文件 → 定位并解析 `contracts/capability/slots.toml` → 全量校验。
 /// 生成器（tools/cli/rr3-mkmod）staging 回灌与 CI 用；路径须位于仓内以找到契约。
 pub fn rr3_atom_gate(path: &Path) -> Vec<String> {
     let (text, slots_text) = match rr3_atom_texts(path) {

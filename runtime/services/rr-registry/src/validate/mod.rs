@@ -5,7 +5,7 @@
 //! （`rr3-<模块>/<域>/<事件>`）、`own_topic`（先过 `topic`，再要求前缀等于本
 //! manifest 的 `name`）、`none`（放行）。
 //!
-//! 申报面退役门（0.0.5 批J C14 首例，ADR-0019 修订 2 ②）：`contracts/topics.toml`
+//! 申报面退役门（0.0.5 批J C14 首例，ADR-0019 修订 2 ②）：`contracts/messaging/topics.toml`
 //! 显式 `status = "retired"` 的主题——号位保留、义务解除——不得被 publishes /
 //! rpc.exposes / subscribes 申报引用，引用即拒并点名。
 

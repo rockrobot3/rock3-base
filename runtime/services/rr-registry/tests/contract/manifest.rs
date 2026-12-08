@@ -30,10 +30,10 @@ fn staged(tag: &str, text: String) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rr3-mf-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("modules/rr3-sense")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts")).unwrap();
+    std::fs::create_dir_all(dir.join("contracts/messaging")).unwrap();
     std::fs::copy(
-        repo_root().join("contracts/topics.toml"),
-        dir.join("contracts/topics.toml"),
+        repo_root().join("contracts/messaging/topics.toml"),
+        dir.join("contracts/messaging/topics.toml"),
     )
     .unwrap();
     let m = dir.join("modules/rr3-sense/module.toml");

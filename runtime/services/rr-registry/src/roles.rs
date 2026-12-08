@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 角色词表（§4.1）：`contracts/roles.toml` 的集合视图与校验①真值。
+//! 角色词表（§4.1）：`contracts/capability/roles.toml` 的集合视图与校验①真值。
 //!
-//! 生产真相只有 `contracts/roles.toml`。本文件实现装载与形状检查：profiles `[pins]`
+//! 生产真相只有 `contracts/capability/roles.toml`。本文件实现装载与形状检查：profiles `[pins]`
 //! 的 role 外键、`requires` 必填字段集（校验①-b 判据对象）、`derives` 派生键集
 //! （rrd 派生器的一致性对账面）都在这张表上裁定。空角色表是契约事故，不是放行
 //! 许可证。
@@ -274,7 +274,7 @@ impl Rr3RoleEntry {
 fn rr3_role_slot_chk(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
     if e.slot.is_empty() && !e.rr3_role_shape_named("slot") {
         errs.push(format!(
-            "role {name} 缺 slot 外键（→ contracts/slots.toml）"
+            "role {name} 缺 slot 外键（→ contracts/capability/slots.toml）"
         ));
     }
 }

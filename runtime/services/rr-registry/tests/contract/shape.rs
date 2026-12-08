@@ -6,7 +6,7 @@ use super::*;
 // ---------- 最终整枝评审 C2：append-only 的形状守护 ----------
 
 /// 注册表的全部 44 条 `(name, owner, kind)` 三元组。
-/// 顺序即 `contracts/topics.toml` 的登记顺序。
+/// 顺序即 `contracts/messaging/topics.toml` 的登记顺序。
 const RR3_PINNED_TOPICS: [(&str, &str, &str); 44] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
@@ -70,11 +70,13 @@ fn registry_triples(text: &str) -> Vec<(String, String, String)> {
             .to_string()
     }
 
-    let root: toml::Value = text.parse().expect("contracts/topics.toml 必须是合法 TOML");
+    let root: toml::Value = text
+        .parse()
+        .expect("contracts/messaging/topics.toml 必须是合法 TOML");
     let arr = root
         .get("topic")
         .and_then(toml::Value::as_array)
-        .expect("contracts/topics.toml 缺 [[topic]] 数组");
+        .expect("contracts/messaging/topics.toml 缺 [[topic]] 数组");
     arr.iter()
         .map(|e| {
             (
@@ -112,7 +114,7 @@ fn pin_topic_shape(text: &str) -> Vec<(String, String, String)> {
     assert_eq!(
         topics.len(),
         rr_registry::RR3_CONTRACT_TOPIC_COUNT,
-        "契约主题数与钉数单点不一致（改 contracts/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
+        "契约主题数与钉数单点不一致（改 contracts/messaging/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
     );
     let names: HashSet<&str> = topics.iter().map(|t| t.0.as_str()).collect();
     assert_eq!(names.len(), topics.len(), "topic 名不得重复登记");
@@ -165,11 +167,11 @@ fn pin_triples(topics: &[(String, String, String)]) {
     );
 }
 
-/// C2：把 `contracts/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
+/// C2：把 `contracts/messaging/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
 /// 以及全部 44 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
 ///
 /// 计数做成硬 pin 是**故意**的，不是"禁止 append"：契约只增不改，新增主题合法，
-/// 但必须是一次**有意识的编辑**——同一次改动里既要改 `contracts/topics.toml`，
+/// 但必须是一次**有意识的编辑**——同一次改动里既要改 `contracts/messaging/topics.toml`，
 /// 也要更新这里的 `RR3_PINNED_TOPICS` / 四个计数期望，以及把这些形状当事实来写的
 /// 文档（`docs/architecture/architecture.md` §6.3、`docs/architecture/naming.md` §3、`contracts/README.md`）。
 /// 少改任何一处，本用例即红。
@@ -268,7 +270,7 @@ fn every_contract() {
     }
 }
 
-/// contracts/topics.toml 每条 owner 的 `path` 必须真的存在。
+/// contracts/messaging/topics.toml 每条 owner 的 `path` 必须真的存在。
 /// 曾经 6 个 owner 指向不存在的 modules/rr3-*：契约在说谎，且五步检查无人拦截。
 #[test]
 fn every_owner_exists() {

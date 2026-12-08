@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 能力格坐标系（ADR-0012 裁定 1）：`contracts/slots.toml` 的集合视图与查册门真值。
+//! 能力格坐标系（ADR-0012 裁定 1）：`contracts/capability/slots.toml` 的集合视图与查册门真值。
 //!
-//! 生产真相只有 `contracts/slots.toml`。查册门（ADR-0012 裁定 5②）只在本文件实现一次：
+//! 生产真相只有 `contracts/capability/slots.toml`。查册门（ADR-0012 裁定 5②）只在本文件实现一次：
 //! manifest 能力引用与 profile `[bindings]` 双侧都查同一张表；基础层与
 //! `base_capabilities` 钉死等价（等价断言在 `tests/contract.rs` 的 CI 全集层），
 //! 依赖仲裁（ADR-0009）与格位查册因此共用同一份 base 真值，不允许第二处。
@@ -213,7 +213,7 @@ mod tests {
     use super::*;
 
     // include_str! 以本文件所在目录为基准：src → rr-registry → runtime → base → 仓库根
-    const CONTRACT: &str = include_str!("../../../../../contracts/slots.toml");
+    const CONTRACT: &str = include_str!("../../../../../contracts/capability/slots.toml");
 
     /// 契约必须解析成 23 格，三层分布 7/12/4（与 contract.rs 的形状 pin 同源、彼此独立）
     #[test]

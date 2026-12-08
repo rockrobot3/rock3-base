@@ -15,7 +15,7 @@ pub struct Rr3DomainWritePaths {
     pub devices: PathBuf,
     /// 机型接线档（`hardware/machines/<stem>.toml` 记账成员；axis 落点的目录锚）
     pub wiring: PathBuf,
-    /// 平台事实表目录（`contracts/platform/<chip>.toml` 记账成员的父目录）
+    /// 平台事实表目录（`hardware/soc/<chip>.toml` 记账成员的父目录）
     pub platform_dir: PathBuf,
 }
 
@@ -45,7 +45,7 @@ fn rr3_path_slot(member: &str) -> Option<Rr3PathSlot> {
             return Some(slot);
         }
     }
-    let Some(rest) = member.strip_prefix("contracts/platform/") else {
+    let Some(rest) = member.strip_prefix("hardware/soc/") else {
         return rr3_slot_book(member, &crate::profile::RR3_CONTRACT_BOOKS);
     };
     rest.ends_with(".toml").then_some(Rr3PathSlot::Platform)
@@ -70,19 +70,27 @@ fn rr3_slot_book(member: &str, books: &[&str; 4]) -> Option<Rr3PathSlot> {
 pub fn rr3_write_paths(truth_set: &[Rr3TruthSetEntry]) -> Result<Rr3DomainWritePaths, String> {
     Ok(Rr3DomainWritePaths {
         profile: rr3_path_at(truth_set, Rr3PathSlot::Profile, "profiles/<stem>.toml")?,
-        slots: rr3_path_at(truth_set, Rr3PathSlot::Slots, "contracts/slots.toml")?,
-        roles: rr3_path_at(truth_set, Rr3PathSlot::Roles, "contracts/roles.toml")?,
-        devices: rr3_path_at(truth_set, Rr3PathSlot::Devices, "contracts/devices.toml")?,
+        slots: rr3_path_at(
+            truth_set,
+            Rr3PathSlot::Slots,
+            "contracts/capability/slots.toml",
+        )?,
+        roles: rr3_path_at(
+            truth_set,
+            Rr3PathSlot::Roles,
+            "contracts/capability/roles.toml",
+        )?,
+        devices: rr3_path_at(
+            truth_set,
+            Rr3PathSlot::Devices,
+            "contracts/capability/devices.toml",
+        )?,
         wiring: rr3_path_at(
             truth_set,
             Rr3PathSlot::Wiring,
             "hardware/machines/<stem>.toml",
         )?,
-        platform_dir: rr3_path_at(
-            truth_set,
-            Rr3PathSlot::Platform,
-            "contracts/platform/<chip>.toml",
-        )?,
+        platform_dir: rr3_path_at(truth_set, Rr3PathSlot::Platform, "hardware/soc/<chip>.toml")?,
     })
 }
 

@@ -46,7 +46,7 @@ fn mft_non_item_rej() {
 
 #[test]
 fn mft_rpc_must_be_reg() {
-    // F2：rpc.exposes 命中 contracts/topics.toml（CI 检查③），未注册的 RPC 名必须被拒
+    // F2：rpc.exposes 命中 contracts/messaging/topics.toml（CI 检查③），未注册的 RPC 名必须被拒
     let m = staged(
         "f2rpc",
         fixture_text().replace(
@@ -97,8 +97,8 @@ fn topics_zero_rej() {
     let dir = std::env::temp_dir().join("rr3-mf-emptyreg");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("modules/rr3-sense")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts")).unwrap();
-    std::fs::write(dir.join("contracts/topics.toml"), &owners_only).unwrap();
+    std::fs::create_dir_all(dir.join("contracts/messaging")).unwrap();
+    std::fs::write(dir.join("contracts/messaging/topics.toml"), &owners_only).unwrap();
     let m = dir.join("modules/rr3-sense/module.toml");
     std::fs::write(
         &m,

@@ -135,8 +135,8 @@ fn injection_repo_mfts() {
 /// esp32 平台表：控制器/ADC/输入专用/冲突组/具名构造。
 fn esp_platform_shape() {
     let esp = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("contracts/platform/esp32.toml"))
-            .expect("contracts/platform/esp32.toml 必须存在（批N1 基-22 产物）"),
+        &std::fs::read_to_string(repo_root().join("hardware/soc/esp32.toml"))
+            .expect("hardware/soc/esp32.toml 必须存在（批N1 基-22 产物）"),
     )
     .expect("esp32 平台表须可解析");
     assert_eq!(esp.rr3_platform_name(), "esp32");
@@ -156,8 +156,8 @@ fn esp_platform_shape() {
 /// esp32s3 平台表：控制器通道数/ADC/冲突组（两条）/双轴构造/空词形映射。
 fn s3_platform_shape() {
     let s3 = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("contracts/platform/esp32s3.toml"))
-            .expect("contracts/platform/esp32s3.toml 必须存在（W1/T2）"),
+        &std::fs::read_to_string(repo_root().join("hardware/soc/esp32s3.toml"))
+            .expect("hardware/soc/esp32s3.toml 必须存在（W1/T2）"),
     )
     .expect("esp32s3 平台表须可解析");
     assert_eq!(s3.rr3_platform_name(), "esp32s3");
@@ -185,8 +185,8 @@ fn s3_platform_shape() {
 /// rk3566 平台表：无 ADC/无冲突、具名构造两枚（舵机与电池）。
 fn rk_platform_shape() {
     let rk = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("contracts/platform/rk3566.toml"))
-            .expect("contracts/platform/rk3566.toml 必须存在（演练实例，取值待器件核对）"),
+        &std::fs::read_to_string(repo_root().join("hardware/soc/rk3566.toml"))
+            .expect("hardware/soc/rk3566.toml 必须存在（演练实例，取值待器件核对）"),
     )
     .expect("rk3566 平台表须可解析");
     assert_eq!(rk.rr3_platform_name(), "rk3566");
@@ -199,8 +199,8 @@ fn rk_platform_shape() {
 /// raspberry-pi-4 平台表：双轴舵机具名构造、pwm0 双通道。
 fn rpi_platform_shape() {
     let rpi = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("contracts/platform/raspberry-pi-4.toml"))
-            .expect("contracts/platform/raspberry-pi-4.toml 必须存在（演练实例，待真板对账）"),
+        &std::fs::read_to_string(repo_root().join("hardware/soc/raspberry-pi-4.toml"))
+            .expect("hardware/soc/raspberry-pi-4.toml 必须存在（演练实例，待真板对账）"),
     )
     .expect("rpi4 平台表须可解析");
     assert_eq!(rpi.rr3_platform_name(), "raspberry-pi-4");

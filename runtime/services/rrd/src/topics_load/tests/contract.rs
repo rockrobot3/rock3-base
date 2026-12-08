@@ -10,7 +10,7 @@ fn contract_surface() {
     assert_eq!(
         set.rr3_topic_names().len(),
         rr_registry::RR3_CONTRACT_TOPIC_COUNT,
-        "契约计数与钉数单点不一致（改 contracts/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
+        "契约计数与钉数单点不一致（改 contracts/messaging/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
     );
     assert!(added.is_empty(), "没传叠加层就不该有新增条目");
     assert!(set.rr3_topic_contains("rr3-runtime/system/heartbeat"));

@@ -5,7 +5,7 @@ use super::super::model::*;
 
 /// [platform]：必填段、单键 tier（ADR-0018 修订 1 ④ 七段之一）。tier 取值域
 /// host/rtos/bare 三档；chip = 平台事实表外键（§4.6，校验③④⑤⑧的判据前件选册
-/// ——contracts/platform/<chip>.toml，批N1 基-22），非空必填：芯片是装机事实，
+/// ——hardware/soc/<chip>.toml，批N1 基-22），非空必填：芯片是装机事实，
 /// 留空 = ⑤⑧ 判不了 = fail-closed（同"留空即红"纪律），未知键逐条点名。
 pub(super) fn rr3_platform_parse(root: &toml::Value, errs: &mut Vec<String>) -> (String, String) {
     let Some(t) = root.get("platform").and_then(toml::Value::as_table) else {
@@ -47,7 +47,7 @@ fn rr3_plat_tier(t: &toml::Table, errs: &mut Vec<String>) -> String {
 fn rr3_plat_chip(t: &toml::Table, errs: &mut Vec<String>) -> String {
     let Some(v) = t.get("chip") else {
         errs.push(
-            "[platform] 缺 chip（平台事实表外键——校验③④⑤⑧按它选 contracts/platform/<chip>.toml，留空即红）"
+            "[platform] 缺 chip（平台事实表外键——校验③④⑤⑧按它选 hardware/soc/<chip>.toml，留空即红）"
                 .to_string(),
         );
         return String::new();
@@ -58,7 +58,7 @@ fn rr3_plat_chip(t: &toml::Table, errs: &mut Vec<String>) -> String {
     };
     if s.trim().is_empty() {
         errs.push(
-            "[platform].chip 不得为空串（平台事实表外键，contracts/platform/<chip>.toml 选册）"
+            "[platform].chip 不得为空串（平台事实表外键，hardware/soc/<chip>.toml 选册）"
                 .to_string(),
         );
         return String::new();

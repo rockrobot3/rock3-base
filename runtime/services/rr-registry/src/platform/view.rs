@@ -91,10 +91,10 @@ mod tests {
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../", $p))
         };
     }
-    const ESP32: &str = repo_file!("contracts/platform/esp32.toml");
-    const ESP32S3: &str = repo_file!("contracts/platform/esp32s3.toml");
-    const RK3566: &str = repo_file!("contracts/platform/rk3566.toml");
-    const RPI4: &str = repo_file!("contracts/platform/raspberry-pi-4.toml");
+    const ESP32: &str = repo_file!("hardware/soc/esp32.toml");
+    const ESP32S3: &str = repo_file!("hardware/soc/esp32s3.toml");
+    const RK3566: &str = repo_file!("hardware/soc/rk3566.toml");
+    const RPI4: &str = repo_file!("hardware/soc/raspberry-pi-4.toml");
 
     /// 四份在册平台表全部可解析（演练两份的"空集显式"是裁定②的形状，不是缺段）
     #[test]

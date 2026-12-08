@@ -60,7 +60,7 @@ impl RrdRegistry {
     /// 为什么不让 `rr3_charge` 返回三态：策略说"不重启"（never / on-failure 且干净）
     /// 与预算说"到顶了"是两件不同的话，调用方要打的日志文案也不同，把判断塞进
     /// `Option<Rr3RestartPlan>` 会逼调用方自己再算一遍 streak（第二处真值）。
-    /// **本轮"整体标 degraded"只有日志面**：`contracts/topics.toml` 没有承载运行时整体状态的
+    /// **本轮"整体标 degraded"只有日志面**：`contracts/messaging/topics.toml` 没有承载运行时整体状态的
     /// topic（只有 `rr3-runtime/system/heartbeat` 与 `rr3-runtime/module/state`），新增 topic 属
     /// 改契约；11b 的日志文案里落地"运行时降级"。
     pub fn rr3_reg_cap_streak(&self, name: &str) -> Option<u32> {

@@ -1,7 +1,7 @@
 # rr-registry —— manifest 与主题注册表校验器
 
 [SC] 契约层的消费方：字段契约 `src/module.schema.toml`（编译期内嵌）与
-[`contracts/topics.toml`](../../../../contracts/topics.toml)（主题所有权）的**校验实现**。
+[`contracts/messaging/topics.toml`](../../../../contracts/messaging/topics.toml)（主题所有权）的**校验实现**。
 
 | 文件 | 内容 |
 |---|---|
@@ -17,7 +17,7 @@
 [`architecture.md`](../../../../docs/architecture/architecture.md) §6.3；接到哪一段属实况，见
 [`docs/status.md`](../../../../docs/status.md)）。
 主题与 kind 的清单本身不在这里复述，事实源是
-[`contracts/topics.toml`](../../../../contracts/topics.toml)。
+[`contracts/messaging/topics.toml`](../../../../contracts/messaging/topics.toml)。
 
 测试：`cargo test -p rr-registry`；契约用例由 check.sh 的 ②/③ 点名执行，
 **条数只登记在 [`docs/process/conventions.md`](../../../../docs/process/conventions.md) §2**。

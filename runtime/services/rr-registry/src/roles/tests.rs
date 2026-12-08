@@ -6,7 +6,7 @@
 use super::*;
 
 // include_str! 以本文件所在目录为基准：roles → src → rr-registry → runtime → base → 仓库根
-const CONTRACT: &str = include_str!("../../../../../../contracts/roles.toml");
+const CONTRACT: &str = include_str!("../../../../../../contracts/capability/roles.toml");
 
 /// 契约解析成 15 条角色，名字面顺序稳定（P1 件四四格能力面角色 + W5-3
 /// ui.face.i2c 后十五条）。
