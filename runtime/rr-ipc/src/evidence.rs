@@ -100,9 +100,37 @@ fn rr3_ev_check(path: &Path, form: &str) -> Result<(), String> {
     rr3_ev_declared_chk(path, declared, form)
 }
 
-/// 读证据文件全文；读不到即点名路径（文案与旧内联 map_err 逐字同）。
+/// 证据头块读取上界（8 KiB，批820）：校验面只要 frontmatter（六键各一行），
+/// 正文（报告/日志摘录）不参与——正文体量不得决定守护/面板内存。
+const RR3_EVIDENCE_HEAD_MAX: u64 = 8 * 1024;
+
+/// 读证据头块（最多 [`RR3_EVIDENCE_HEAD_MAX`] 字节，按行边界截断）；读不到即点名路径。
 fn rr3_ev_read(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("证据文件读不到（{}）: {e}", path.display()))
+    let mut bytes = rr3_ev_bytes(path)?;
+    rr3_ev_cut(&mut bytes);
+    String::from_utf8(bytes).map_err(|e| format!("证据文件 {} 非 UTF-8: {e}", path.display()))
+}
+
+/// 带帽读尽头块（多读 1 字节仅为判定超界；读取失败文案与旧内联 map_err 逐字同）。
+fn rr3_ev_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(RR3_EVIDENCE_HEAD_MAX + 1).read_to_end(&mut bytes))
+        .map(|_| bytes)
+        .map_err(|e| format!("证据文件读不到（{}）: {e}", path.display()))
+}
+
+/// 头块按上界截断并回退到最后一个换行：UTF-8 多字节序列不含 `0x0A`，按行边界
+/// 截断必落在字符边界；frontmatter 未在头块内收界时由解析器点名"缺收界"。
+fn rr3_ev_cut(bytes: &mut Vec<u8>) {
+    if bytes.len() as u64 <= RR3_EVIDENCE_HEAD_MAX {
+        return;
+    }
+    bytes.truncate(RR3_EVIDENCE_HEAD_MAX as usize);
+    if let Some(pos) = bytes.iter().rposition(|b| *b == b'\n') {
+        bytes.truncate(pos + 1);
+    }
 }
 
 /// 声明值与引用形态目录一致（文件搬家不改 form = 立刻红）。
@@ -331,6 +359,28 @@ mod tests {
         // 形制不合的引用直接拒，文案不提文件——形制这道门在查文件之前
         let e = rr3_evidence_verify(&root, "对拍/1").expect_err("三位编号必须红");
         assert!(e.contains("形制"), "文案点名形制: {e}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 正文不参与校验（批820）：frontmatter 之后的超长正文不整读、不拒。
+    #[test]
+    fn head_read_body_free() {
+        let root = ut_root("long_body");
+        let body = "正文。".repeat(8000);
+        ut_write(&root, "对拍/0001", &format!("{GOOD_FM}{body}"));
+        assert_eq!(rr3_evidence_verify(&root, "对拍/0001"), Ok(()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// frontmatter 未在头块内收界即红（批820）：超长头块按"缺收界"点名，
+    /// 读取不随文件体量增长。
+    #[test]
+    fn head_over_max_rej() {
+        let root = ut_root("long_head");
+        let text = format!("+++\n{}form = \"对拍\"\n+++\n", "\n".repeat(9000));
+        ut_write(&root, "对拍/0001", &text);
+        let e = rr3_evidence_verify(&root, "对拍/0001").expect_err("超长 frontmatter 必须红");
+        assert!(e.contains("收界"), "文案点名缺收界: {e}");
         let _ = fs::remove_dir_all(&root);
     }
 }
