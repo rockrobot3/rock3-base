@@ -146,3 +146,40 @@ fn injection_miss_scan() {
         "{out:?}"
     );
 }
+
+/// 装配扫描读面带上界（批819）：超界清单/配置按坏档点名，不整读，也不许
+/// 把坏档说成"缺件"。
+#[test]
+fn assemble_scan_oversize() {
+    let root = Root::new("assemble-cap");
+    let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
+
+    let scan = root.dir.join("scan");
+    std::fs::create_dir_all(scan.join("atoms/big")).unwrap();
+    std::fs::write(scan.join("atoms/big/assemble.toml"), &big).unwrap();
+    let out = rr3_assemble_scan(&scan).1;
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].contains("big") && out[0].contains("不可读") && out[0].contains("过大"),
+        "{out:?}"
+    );
+    assert!(
+        !out[0].contains("缺 assemble.toml"),
+        "坏档不许被说成缺件: {out:?}"
+    );
+
+    let scan2 = root.dir.join("scan2");
+    std::fs::create_dir_all(scan2.join("atoms/gap")).unwrap();
+    std::fs::write(
+        scan2.join("atoms/gap/assemble.toml"),
+        "schema_version = 2\n\n[assemble]\nhandles = []\nops = [ { slot = \"s\", src_key = \"x.y.z\" } ]\n",
+    )
+    .unwrap();
+    std::fs::write(scan2.join("config.toml"), &big).unwrap();
+    let out = rr3_assemble_scan(&scan2).1;
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].contains("config.toml 不可用") && out[0].contains("过大"),
+        "{out:?}"
+    );
+}
