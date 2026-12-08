@@ -94,7 +94,10 @@ pub struct Rr3VadTune {
 /// 噪声中位 → VAD 阈值组：倍率整定 + 上下界夹取，并保证收尾阈值不超过起音
 /// 阈值（反向滞回会让语音态永远等不到静音尾）。节拍参数沿用 `base`。
 pub fn rr3_vad_tune(noise_rms: i64, tune: &Rr3VadTune, base: Rr3VadConfig) -> Rr3VadConfig {
-    let start = ((noise_rms * tune.start_q8) >> 8).clamp(tune.start_min, tune.start_max);
+    // 上界不低于下界（配置倒序在此归一，不 panic）：`clamp` 在 min > max 时会
+    // panic，装配层不该为这条机制不变量再抄一份判据。
+    let hi = tune.start_max.max(tune.start_min);
+    let start = ((noise_rms * tune.start_q8) >> 8).clamp(tune.start_min, hi);
     let tail_lo = tune.tail_min.min(start);
     let tail = ((noise_rms * tune.tail_q8) >> 8).clamp(tail_lo, start);
     Rr3VadConfig {
@@ -172,5 +175,15 @@ mod tests {
         );
         let neg = rr3_vad_tune(-50, &t, base());
         assert_eq!((neg.rms_start, neg.rms_tail), (450, 380), "负噪声按 0 处理");
+        // 上下界倒序：机制归一（上界抬到下界），不 panic、不产生反向滞回
+        let inv = Rr3VadTune {
+            start_min: 3000,
+            start_max: 1000,
+            tail_min: 4000,
+            ..t
+        };
+        let c = rr3_vad_tune(600, &inv, base());
+        assert_eq!(c.rms_start, 3000, "上界归一为下界，阈值取下界");
+        assert!(c.rms_tail <= c.rms_start, "收尾不得高于起音");
     }
 }

@@ -80,6 +80,8 @@ pub struct Rr3VadState {
     speech_ms: u64,
     /// 起音窗内峰值帧 RMS
     rms_peak: i64,
+    /// 最近一帧 RMS（批839：底噪统计复用同一份计算，不重扫样点）
+    last_rms: i64,
 }
 
 /// 整数平方根（牛顿二分）：`isqrt(x)` = ⌊√x⌋。sum_sq/n 最大约
@@ -131,6 +133,7 @@ impl Rr3VadState {
             silence_ms: 0,
             speech_ms: 0,
             rms_peak: 0,
+            last_rms: 0,
         }
     }
 
@@ -139,10 +142,21 @@ impl Rr3VadState {
         self.cfg = cfg;
     }
 
+    /// 最近一帧 RMS（`rr3_vad_feed` 内已算，底噪统计直接取用）。
+    pub fn rr3_last_rms(&self) -> i64 {
+        self.last_rms
+    }
+
+    /// 语音态查询（自适应整定只在空闲帧上采底噪，避免把语音计入噪声中位）。
+    pub fn rr3_in_speech(&self) -> bool {
+        self.in_speech
+    }
+
     /// 喂一帧采样，返回边沿（无边沿返回 `None`）。
     /// 判定按**帧 RMS**整帧二值化：一帧内不做过渡带。
     pub fn rr3_vad_feed(&mut self, samples: &[i16]) -> Option<Rr3VadEdge> {
         let rms = rr3_frame_rms(samples);
+        self.last_rms = rms;
         if !self.in_speech {
             return self.rr3_vad_onset(rms);
         }

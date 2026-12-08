@@ -215,3 +215,27 @@ fn rms_thr_as_speech() {
         })
     );
 }
+
+/// 最新帧 RMS 与语音态查询（批839）：底噪统计复用喂帧结果，不重扫样点；
+/// 自适应整定据此只在空闲帧采样。
+#[test]
+fn vad_accessors() {
+    let cfg = Rr3VadConfig {
+        rms_start: 1000,
+        rms_tail: 1000,
+        silence_tail_ms: 100,
+        min_speech_ms: 20,
+    };
+    let mut v = Rr3VadState::rr3_vad_new(cfg, FRAME_MS);
+    assert_eq!(v.rr3_last_rms(), 0, "未喂帧无读数");
+    assert!(!v.rr3_in_speech());
+    assert!(
+        v.rr3_vad_feed(&[300i16; 320]).is_none(),
+        "300 < 1000 不起音"
+    );
+    assert_eq!(v.rr3_last_rms(), 300);
+    assert!(!v.rr3_in_speech());
+    assert!(v.rr3_vad_feed(&[3000i16; 320]).is_some(), "20ms 起音");
+    assert!(v.rr3_in_speech(), "起音后进语音态");
+    assert_eq!(v.rr3_last_rms(), 3000);
+}
