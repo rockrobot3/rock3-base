@@ -15,10 +15,10 @@ use std::path::Path;
 
 /// 装配 / 契约面文本的通用上界（1 MiB，与模块侧 `rr3mod::RR3_BOOT_FILE_MAX`
 /// 同口径）：这些文件是 KB 级，超界即误指或坏档。
-pub(crate) const RR3_TEXT_FILE_MAX: u64 = 1024 * 1024;
+pub const RR3_TEXT_FILE_MAX: u64 = 1024 * 1024;
 
-/// 带帽读尽（最多 `max` 字节）并解码 UTF-8。
-pub(crate) fn rr3_text_read(path: &Path, max: u64) -> Result<String, Error> {
+/// 带帽读尽（最多 `max` 字节）并解码 UTF-8（包内 bin 亦经本入口，不另写一份）。
+pub fn rr3_text_read(path: &Path, max: u64) -> Result<String, Error> {
     let bytes = rr3_text_bytes(path, max)?;
     String::from_utf8(bytes)
         .map_err(|e| Error::new(ErrorKind::InvalidData, format!("非 UTF-8: {e}")))

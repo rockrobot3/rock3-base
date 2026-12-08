@@ -194,3 +194,17 @@ fn drop_use_nothing() {
     assert_eq!(read_u64(&pwm_dir.join("enable")), 0, "空文件解析为 0");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// sysfs 读数带上界（批823）：超界按坏挂载/误指拒，不整读。
+#[test]
+fn read_cap_oversize() {
+    let root = temp_root("readcap");
+    let p = root.join("duty_cycle");
+    std::fs::write(&p, vec![b'9'; (RR3_PWM_READ_MAX + 1) as usize]).unwrap();
+    let e = pwm_read_text(&p).expect_err("超界读数必须拒");
+    assert!(
+        matches!(&e, Rr3HalError::InvalidParam(s) if s.rr3_err_text_as_str().contains("超上界")),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

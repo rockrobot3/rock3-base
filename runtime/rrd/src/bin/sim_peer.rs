@@ -166,8 +166,12 @@ mod peer {
     /// manifest 取得段：路径 env → 读文 → 解析 facts；身份只从 manifest 来。
     fn rr3_peer_facts() -> Result<(String, Rr3ManifestFacts), String> {
         let manifest_path = env::var("RR3_MANIFEST").map_err(|_| "缺 RR3_MANIFEST".to_string())?;
-        let text = std::fs::read_to_string(&manifest_path)
-            .map_err(|e| format!("读 {manifest_path} 失败: {e}"))?;
+        // 批823：夹具 bin 与守护同守读面纪律——manifest 整读带上界。
+        let text = rrd::read::rr3_text_read(
+            std::path::Path::new(&manifest_path),
+            rrd::read::RR3_TEXT_FILE_MAX,
+        )
+        .map_err(|e| format!("读 {manifest_path} 失败: {e}"))?;
         let facts = rr3_manifest_parse(&text).map_err(|errs| errs.join("; "))?;
         Ok((text, facts))
     }

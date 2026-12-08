@@ -21,7 +21,7 @@ pub mod profile;
 mod profile_checks;
 mod profile_edit;
 mod profile_pins;
-mod read;
+pub mod read;
 pub mod registry;
 pub mod rpc;
 pub mod topics_load;

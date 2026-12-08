@@ -65,20 +65,41 @@ fn servo_angle_of_duty(duty: u64) -> Result<u16, Rr3HalError> {
     Ok((((duty - min) * RR3_SERVO_ANGLE_MAX_DEG as u64 + span / 2) / span) as u16)
 }
 
+/// pwm 读数上界（64 字节）：sysfs 读数是十进制整数；超界即坏挂载或误指——
+/// 整读会把内容体量带进模块线程（批823）。
+const RR3_PWM_READ_MAX: u64 = 64;
+
 fn pwm_read_u64(path: &Path) -> Result<u64, Rr3HalError> {
-    let s = std::fs::read_to_string(path).map_err(|e| {
-        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-            "pwm 读 {:?} 失败: {e}",
-            path.display()
-        )))
-    })?;
+    let s = pwm_read_text(path)?;
     s.trim().parse::<u64>().map_err(|e| {
-        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+        rr3_pwm_err(format!(
             "pwm {:?} 内容 {:?} 不是合法读数: {e}",
             path.display(),
             s.trim()
-        )))
+        ))
     })
+}
+
+/// 带帽读尽 + UTF-8（sysfs 短文本）：读错/超界/非 UTF-8 分别点名。
+fn pwm_read_text(path: &Path) -> Result<String, Rr3HalError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
+        .map_err(|e| rr3_pwm_err(format!("pwm 读 {:?} 失败: {e}", path.display())))?;
+    if bytes.len() as u64 > RR3_PWM_READ_MAX {
+        return Err(rr3_pwm_err(format!(
+            "pwm 读 {:?} 超上界 {RR3_PWM_READ_MAX} 字节（坏挂载或误指）",
+            path.display()
+        )));
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| rr3_pwm_err(format!("pwm {:?} 非 UTF-8: {e}", path.display())))
+}
+
+/// 硬件面错误构造单点（本文件多处同形包装）。
+fn rr3_pwm_err(msg: String) -> Rr3HalError {
+    Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&msg))
 }
 
 fn pwm_write(path: &Path, val: impl std::fmt::Display) -> Result<(), Rr3HalError> {
