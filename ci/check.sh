@@ -78,6 +78,39 @@ if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   else
     echo "PASS  base 仓追踪面无本机绝对路径"
   fi
+
+  # 仓面卫生：拆叶后伞仓 ⑬ 只看得见伞仓自己的索引，这三条由本仓自审。
+  hy_bad=0
+  hy_out="$(git -C "$root" ls-files | grep -E '(^|/)(target|build|node_modules)/' | head -5)"
+  if [ -n "$hy_out" ]; then
+    echo "FAIL  base 仓追踪面含构建目录（target/build/node_modules）:"
+    printf '%s\n' "$hy_out"
+    hy_bad=1
+  fi
+  hy_out="$(git -C "$root" status --porcelain --untracked-files=normal -- '*.rs' '*.toml' '*.py' '*.html' '*.sh' | grep '^??' | head -5)"
+  if [ -n "$hy_out" ]; then
+    echo "FAIL  base 仓源码未入册（度量/构建会漏）:"
+    printf '%s\n' "$hy_out"
+    hy_bad=1
+  fi
+  hy_out="$(git -C "$root" -c core.quotepath=false ls-files '*.sh' | while IFS= read -r f; do
+    LC_ALL=C awk -v F="$f" '
+      { line=$0; sub(/^[ \t]+/,"",line); if (line ~ /^#/) next }
+      match($0, /\$[A-Za-z_][A-Za-z0-9_]*/) {
+        nxt = substr($0, RSTART+RLENGTH, 1);
+        if (nxt != "" && nxt !~ /^[ -~]$/) print F ": " $0;
+      }' "$root/$f" 2>/dev/null
+  done | head -5)"
+  if [ -n "$hy_out" ]; then
+    echo "FAIL  base 仓 shell 变量展开后紧跟非 ASCII（bash 3.2 下 unbound，须写 \${name}）:"
+    printf '%s\n' "$hy_out"
+    hy_bad=1
+  fi
+  if [ "$hy_bad" -eq 0 ]; then
+    echo "PASS  base 仓面卫生（无构建目录/无未入册源码/无展开截断）"
+  else
+    fail=1
+  fi
 else
   echo "FAIL  base 仓不在 git 工作树内（门禁拒绝在无法核对的面放行）"
   fail=1
