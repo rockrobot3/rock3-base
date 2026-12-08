@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! supervisor 的请求类型与 "我能起谁" 条目：manifest 解析与 entry 可执行门。
 
-use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -133,20 +132,18 @@ fn rr3_job_text(manifest_path: &Path) -> Option<String> {
     }
 }
 
-/// 带帽读尽 + UTF-8：错误文案是"读取失败/过大/非 UTF-8"三段（不含文件前缀，
-/// 由 [`rr3_job_text`] 统一加）。
+/// 带帽读尽：接入 `crate::read` 单一入口（批825）；文案仍是"读取失败/过大/
+/// 非 UTF-8"三段（不含文件前缀，由 [`rr3_job_text`] 统一加）。
 fn rr3_job_read(manifest_path: &Path) -> Result<String, String> {
-    let f = std::fs::File::open(manifest_path).map_err(|e| format!("读取失败: {e}"))?;
-    let mut bytes = Vec::new();
-    f.take(RR3_JOB_MANIFEST_MAX + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("读取失败: {e}"))?;
-    if bytes.len() as u64 > RR3_JOB_MANIFEST_MAX {
-        return Err(format!(
-            "过大（> 上限 {RR3_JOB_MANIFEST_MAX} 字节，按坏档拒读）"
-        ));
+    crate::read::rr3_text_read(manifest_path, RR3_JOB_MANIFEST_MAX).map_err(rr3_job_read_err)
+}
+
+/// 读失败文案分流：超界/非 UTF-8 自带判据原样上抛；其余加"读取失败:"前缀。
+fn rr3_job_read_err(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::InvalidData {
+        return e.to_string();
     }
-    String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
+    format!("读取失败: {e}")
 }
 
 fn rr3_parse_facts(text: &str, manifest_path: &Path) -> Option<Rr3ManifestFacts> {
