@@ -239,3 +239,37 @@ fn vad_accessors() {
     assert!(v.rr3_in_speech(), "起音后进语音态");
     assert_eq!(v.rr3_last_rms(), 3000);
 }
+
+/// 句中 200ms 停顿不得切断（表格"VAD 误判 / 句中临时停顿 200ms"验收点）：
+/// 语音 300ms → 静音 200ms → 语音 300ms 只发一个 Onset；静音累计到判停窗
+/// （400ms）才发 Offset——判停窗短于句中换气会把整句切成两段，ASR 只拿到前半句。
+#[test]
+fn vad_keeps_mid_pause() {
+    use alloc::vec::Vec;
+    let cfg = Rr3VadConfig {
+        rms_start: 1500,
+        rms_tail: 1500,
+        silence_tail_ms: 400,
+        min_speech_ms: 200,
+    };
+    let mut v = Rr3VadState::rr3_vad_new(cfg, FRAME_MS);
+    let loud = [3000i16; 320];
+    let quiet = [0i16; 320];
+    let mut edges = Vec::new();
+    for _ in 0..15 {
+        edges.extend(v.rr3_vad_feed(&loud));
+    }
+    for _ in 0..10 {
+        edges.extend(v.rr3_vad_feed(&quiet));
+    }
+    assert_eq!(edges.len(), 1, "200ms 停顿不得发 Offset：{edges:?}");
+    for _ in 0..15 {
+        edges.extend(v.rr3_vad_feed(&loud));
+    }
+    assert_eq!(edges.len(), 1, "复说不得重复 Onset：{edges:?}");
+    for _ in 0..20 {
+        edges.extend(v.rr3_vad_feed(&quiet));
+    }
+    assert_eq!(edges.len(), 2, "满判停窗才收尾：{edges:?}");
+    assert!(matches!(edges[1], Rr3VadEdge::Offset { .. }), "{edges:?}");
+}
