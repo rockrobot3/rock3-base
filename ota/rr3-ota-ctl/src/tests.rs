@@ -57,6 +57,28 @@ fn switch_rej_same_slot() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 引导配置读入带上界（批827）：超界按坏档拒，不整读、不误判成"标签不在册"
+#[test]
+fn switch_rej_oversize() {
+    let dir = std::env::temp_dir().join(format!("rr3-ota-ctl-{}-cap", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("extlinux.conf");
+    std::fs::write(
+        &path,
+        vec![b'x'; (crate::read::RR3_CFG_FILE_MAX + 1) as usize],
+    )
+    .unwrap();
+    let (m, c) = rr3_cmd_switch(Rr3Slot::SlotB, &path).unwrap_err();
+    assert_eq!(c, ExitCode::from(1));
+    assert!(
+        m.contains("读引导配置") && m.contains("过大"),
+        "超界须点名读面与上界: {m}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// --bootconf 是硬门槛：缺参必须在用法层拒，不得缺省碰任何路径
 #[test]
 fn bootconf_defaulted() {
