@@ -295,7 +295,8 @@ pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCo
     ))
 }
 
-/// 普通文件目标的原子落位：临时件 → 摘要复核 → fsync 临时件 → rename → fsync 父目录。
+/// 普通文件目标的原子落位：独占建临时件 → 流式写入 + fsync → 摘要复核 →
+/// rename → fsync 父目录（写序机制在 [`rr_ipc::persist::rr3_stage_stream`]）。
 /// 安装前置门：源≠目标、目标若存在须为普通文件、父目录必须存在。
 fn rr3_install_precheck(src: &Path, target: &Path) -> Result<(), (String, ExitCode)> {
     if src == target {
@@ -338,12 +339,13 @@ fn rr3_install_file(
         let _ = std::fs::remove_file(&tmp);
         (e, ExitCode::from(1))
     };
-    std::fs::copy(src, &tmp)
-        .map_err(|e| cleanup(format!("复制到临时件 {} 失败：{e}", tmp.display())))?;
+    let mut src_f = std::fs::File::open(src)
+        .map_err(|e| cleanup(format!("打开源镜像 {} 失败：{e}", src.display())))?;
+    rr_ipc::persist::rr3_stage_stream(&tmp, 0o644, |out| {
+        std::io::copy(&mut src_f, out).map(|_| ())
+    })
+    .map_err(cleanup)?;
     sign::rr3_image_check(&tmp, m).map_err(|e| cleanup(format!("临时件摘要复核失败：{e}")))?;
-    std::fs::File::open(&tmp)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| cleanup(format!("fsync 临时件失败：{e}")))?;
     std::fs::rename(&tmp, target)
         .map_err(|e| cleanup(format!("安装落位 {} 失败：{e}", target.display())))?;
     // 目录项落盘走 rr-ipc 的单一机制；这里选**严格策略**：staging 的用途就是

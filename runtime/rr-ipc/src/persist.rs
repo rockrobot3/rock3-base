@@ -58,6 +58,24 @@ pub fn rr3_stage_excl(tmp: &Path, body: &[u8], mode: u32) -> Result<(), String> 
     Ok(())
 }
 
+/// 流式候选落盘（独占建 + 调用方逐块写 + fsync，不 rename）：大件（OTA 镜像
+/// 安装）用，避免把整件读进内存；独占建语义与 [`rr3_stage_excl`] 同一份
+/// （预置链接被换掉而不写穿）。失败清 tmp、回原始失败点（批836）。
+pub fn rr3_stage_stream(
+    tmp: &Path,
+    mode: u32,
+    fill: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let mut f = rr3_tmp_open(tmp, mode).map_err(|e| format!("建 {} 失败: {e}", tmp.display()))?;
+    if let Err(e) = fill(&mut f) {
+        return rr3_tmp_abort(tmp, f, format!("写 {} 失败: {e}", tmp.display()));
+    }
+    if let Err(e) = f.sync_all() {
+        return rr3_tmp_abort(tmp, f, format!("fsync {} 失败: {e}", tmp.display()));
+    }
+    Ok(())
+}
+
 /// 失败清 tmp（半截候选/半截新档不留）：先关句柄再删（Windows 打开中删不掉），
 /// 删除本身尽力——下次独占建会再清；错误仍回原始失败点，删除失败不冒充主因。
 fn rr3_tmp_abort(tmp: &Path, f: File, msg: String) -> Result<(), String> {
@@ -181,6 +199,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "body");
         let mode = std::fs::metadata(&link).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "候选档只许属主读写");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 流式候选：大件逐块写 + fsync；预置链接同样被换掉不写穿；回调失败清 tmp。
+    #[cfg(unix)]
+    #[test]
+    fn stage_stream_excl() {
+        use std::os::unix::fs::symlink;
+        use std::vec;
+        let dir = std::env::temp_dir().join(format!("rr3-persist-stream-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let victim = dir.join("victim.bin");
+        std::fs::write(&victim, "untouched").unwrap();
+        let tmp = dir.join("candidate.img");
+        symlink(&victim, &tmp).unwrap();
+        rr3_stage_stream(&tmp, 0o644, |out| {
+            std::io::copy(&mut std::io::Cursor::new(vec![b'x'; 8192]), out).map(|_| ())
+        })
+        .expect("独占建应换掉链接而不是写穿");
+        assert_eq!(
+            std::fs::read_to_string(&victim).unwrap(),
+            "untouched",
+            "链接目标不许被写"
+        );
+        assert_eq!(std::fs::read(&tmp).unwrap().len(), 8192);
+        let tmp2 = dir.join("candidate2.img");
+        let e = rr3_stage_stream(&tmp2, 0o644, |_| Err(std::io::Error::other("boom")))
+            .expect_err("写失败必须回错");
+        assert!(e.contains("boom"), "{e}");
+        assert!(!tmp2.exists(), "失败清 tmp");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
