@@ -77,6 +77,7 @@ fi
 RR3_PROFILE_NAME="${RR3_PROFILE:-distro}"
 PROFILE_REL=""
 for cand in "$REPO_ROOT/rock3-profiles/$RR3_PROFILE_NAME.toml" \
+	"$REPO_ROOT"/rock3-profiles/*/"$RR3_PROFILE_NAME.toml" \
 	"$REPO_ROOT"/profiles/*/"$RR3_PROFILE_NAME.toml"; do
 	[ -f "$cand" ] && PROFILE_REL="${cand#"$REPO_ROOT"/}" && break
 done
