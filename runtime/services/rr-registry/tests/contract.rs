@@ -40,31 +40,13 @@ mod profile_pi4b_solo;
 mod shape;
 #[path = "contract/slots.rs"]
 mod slots;
+#[path = "contract/support.rs"]
+mod support;
 #[path = "contract/topics.rs"]
 mod topics;
 
-fn fixture_text() -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rr3-sense.toml"),
-    )
-    .unwrap()
-}
-
-/// 把改写后的 fixture 放进带契约副本的临时根，返回 manifest 路径
-fn staged(tag: &str, text: String) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rr3-mf-{tag}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("rock3-modules/rr3-sense")).unwrap();
-    std::fs::create_dir_all(dir.join("rock3-contracts/messaging")).unwrap();
-    std::fs::copy(
-        repo_root().join("rock3-contracts/messaging/topics.toml"),
-        dir.join("rock3-contracts/messaging/topics.toml"),
-    )
-    .unwrap();
-    let m = dir.join("rock3-modules/rr3-sense/module.toml");
-    std::fs::write(&m, text).unwrap();
-    m
-}
+// 夹具读取/临时根布置的唯一一份：子模块经 `use super::*` 取用（manifest/failopen/shape 共用）
+use support::{fixture_text, staged};
 
 /// 仲裁只吃 name / provides / depends.required / start_priority 四样事实，
 /// 夹具因此只写这四样——其余字段的语法归单件校验，不在本节重复
