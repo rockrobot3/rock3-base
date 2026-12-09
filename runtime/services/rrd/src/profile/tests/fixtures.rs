@@ -73,6 +73,10 @@ impl Root {
     pub(super) fn new(tag: &str) -> Root {
         let dir = std::env::temp_dir().join(format!("rr3-profile-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(dir.join("profiles")).expect("建 profiles 目录");
+        // 夹具根一律取 canonicalize 产物：生产面推导接线档会对装配单先 canonicalize，
+        // 而 macOS 的 temp_dir 是 /var→/private/var 符号链接——不归一会把"同一条
+        // 路径"比成两个（本机门禁实测 /var/folders/… vs /private/var/folders/…）。
+        let dir = dir.canonicalize().expect("夹具根可 canonicalize");
         let root = Root { dir };
         root.stage_servo_module();
         root
