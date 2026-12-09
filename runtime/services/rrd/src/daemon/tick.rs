@@ -252,17 +252,14 @@ pub(crate) fn rr3_fan_degraded(
     }
 }
 
-/// `rr3-runtime/module/state` 下行广播帧：owner 是内建命名空间，只许 rrd 发（spec §5.0）
-pub fn rr3_state_frame(name: &str, phase: &str, src_task: u64) -> Rr3Frame {
-    let body = json!({
-        "topic": "rr3-runtime/module/state",
-        "module": name,
-        "phase": phase,
-        "src_task": src_task,
-    })
-    .to_string()
-    .into_bytes();
-    let payload = rr3_body_encode(rr_ipc::Rr3PayloadType::Notification, &body);
+/// 内建命名空间下行广播帧的**唯一**组装点：Notification 封装、opcode/flags/trace、
+/// 源宿 task 与 CRC 只在此处落，两个 pub 组帧函数只管造自己的 body（topic + 业务字段）。
+/// 收成单点是为了让"广播帧同形"成为结构事实，而不是靠两处逐字复制来维持。
+fn rr3_broadcast_frame(body: serde_json::Value) -> Rr3Frame {
+    let payload = rr3_body_encode(
+        rr_ipc::Rr3PayloadType::Notification,
+        body.to_string().as_bytes(),
+    );
     Rr3Frame {
         header: Rr3Header {
             opcode: opcode::SEND,
@@ -278,33 +275,27 @@ pub fn rr3_state_frame(name: &str, phase: &str, src_task: u64) -> Rr3Frame {
     }
 }
 
+/// `rr3-runtime/module/state` 下行广播帧：owner 是内建命名空间，只许 rrd 发（spec §5.0）
+pub fn rr3_state_frame(name: &str, phase: &str, src_task: u64) -> Rr3Frame {
+    rr3_broadcast_frame(json!({
+        "topic": "rr3-runtime/module/state",
+        "module": name,
+        "phase": phase,
+        "src_task": src_task,
+    }))
+}
+
 /// `rr3-runtime/system/power` 下行广播帧：低电兜底点名（0.0.2 方案 Q4 裁定，
 /// D3 随批 append 的内建命名空间主题）。owner 是内建命名空间，只许 rrd 发；
 /// `reason` 由调用方给词（"battery-low" 置旗 / "battery-ok" 解除，批N5 件二笔3），
 /// percent/voltage_mv 从触发它的 battery 事件体透传（取不到按 0 回缺省）。
 pub fn rr3_power_frame(reason: &str, percent: u64, voltage_mv: u64) -> Rr3Frame {
-    let body = json!({
+    rr3_broadcast_frame(json!({
         "topic": "rr3-runtime/system/power",
         "reason": reason,
         "percent": percent,
         "voltage_mv": voltage_mv,
-    })
-    .to_string()
-    .into_bytes();
-    let payload = rr3_body_encode(rr_ipc::Rr3PayloadType::Notification, &body);
-    Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            timestamp_ns: rr3_now_ns(),
-            src_task: RR3_TASK_RRD,
-            dst_task: RR3_BROADCAST_DST_TASK,
-            payload_len: payload.len() as u32,
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    }
+    }))
 }
 
 #[cfg(test)]
@@ -361,5 +352,31 @@ mod tests {
             deadline,
             "tick 200ms：扫描死线更近，按它醒"
         );
+    }
+
+    /// 两个下行广播帧共用同一组装点：header 的 opcode/src/dst 必须同形，
+    /// 体各自解码回自己的 topic（收成 `rr3_broadcast_frame` 后不得有分支漂移）。
+    #[test]
+    fn broadcast_frames_same_shape() {
+        let state = rr3_state_frame("rr3-sense", Rr3Phase::Failed.as_str(), 9);
+        let power = rr3_power_frame("battery-low", 7, 3300);
+        for (frame, topic) in [
+            (&state, "rr3-runtime/module/state"),
+            (&power, "rr3-runtime/system/power"),
+        ] {
+            assert_eq!(frame.header.opcode, opcode::SEND);
+            assert_eq!(frame.header.src_task, RR3_TASK_RRD);
+            assert_eq!(frame.header.dst_task, RR3_BROADCAST_DST_TASK);
+            assert_eq!(frame.header.payload_len as usize, frame.payload.len());
+            assert_eq!(
+                frame.header.payload_crc32,
+                rr_ipc::rr3_crc32(&frame.payload),
+                "CRC 必须对 payload 生效"
+            );
+            let (ty, body) = rr_ipc::rr3_body_split(&frame.payload).expect("广播帧体应可拆");
+            assert_eq!(ty, rr_ipc::Rr3PayloadType::Notification);
+            let v: serde_json::Value = serde_json::from_slice(&body).expect("体须是 JSON");
+            assert_eq!(v["topic"], topic);
+        }
     }
 }
