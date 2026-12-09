@@ -5,11 +5,11 @@
 - **目标机型**：`rock3-profiles/reference/default.toml`（参考机全配）与 `rock3-profiles/variants/distro.toml`
   （发行版快路），两者 `chip = "rk3566"`、`tier = "host"`、`hal_backend = "linux"`。
 - **平台事实**：`rock3-hardware/soc/rk3566.toml` 仍是演练实例，引脚/ADC/互斥
-  取值待器件核对；`rock3-hardware/default/wiring.toml`、`rock3-hardware/distro/wiring.toml`
+  取值待器件核对；`rock3-hardware/machines/default.toml`、`rock3-hardware/machines/distro.toml`
   同理。
-- **关联**：[ADR-0013](../../../../rock3-docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
-  [ADR-0015](../../../../rock3-docs/docs-rock/process/adr/ADR-0015-板卡策略-rk3566核心板过桥与量产自定制.md) ·
-  [分区布局与OTA槽位.md](../../../../rock3-docs/docs-rock/design/分区布局与OTA槽位.md) ·
+- **关联**：[ADR-0013](../../../../rock3-docs/docs-closed/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
+  [ADR-0015](../../../../rock3-docs/docs-closed/process/adr/ADR-0015-板卡策略-rk3566核心板过桥与量产自定制.md) ·
+  [分区布局与OTA槽位.md](../../../../rock3-docs/docs-closed/design/分区布局与OTA槽位.md) ·
   [buildroot flash-maskrom](../../buildroot/board/radxa-zero3/flash-maskrom.md)
 
 ## 0. 到货前静态点验
@@ -41,7 +41,7 @@ cat /proc/cmdline | tr ' ' '\n' | grep '^root='
 ```
 
 `root=` 必须是 `LABEL=rr_a` 或 `LABEL=rr_b`；裸设备形态按
-[分区布局与OTA槽位.md](../../../../rock3-docs/docs-rock/design/分区布局与OTA槽位.md) 的板上核对项处理，不静默放过。
+[分区布局与OTA槽位.md](../../../../rock3-docs/docs-closed/design/分区布局与OTA槽位.md) 的板上核对项处理，不静默放过。
 
 ### B. 发行版快路（已有 mainline aarch64 系统）
 

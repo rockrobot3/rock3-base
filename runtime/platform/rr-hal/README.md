@@ -17,7 +17,7 @@
 具名后端有哪几路、各自由什么承载，逐条见 `src/backend.rs` 顶部那张后端表（本文件不复述用词）。
 TTS 文本到 PCM 的合成属模块侧（rr3-interact），不进 HAL。各后端今天能不能过真机验证、缺哪一手，
 唯一落点是
-[`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)。测试条数只登记在
-[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2。
+[`rock3-docs/status.md`](../../../../rock3-docs/docs-closed/status.md)。测试条数只登记在
+[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-closed/process/conventions.md) §2。
 
 反射环（1k–10kHz 电机 FOC/PID）**不进这些 trait**，留在 rr3-act 进程内（ADR-0007 裁定 1）。

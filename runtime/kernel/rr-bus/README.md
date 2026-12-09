@@ -15,5 +15,5 @@
 | `RR3_BUS_CONTRACT_VERSION` | 契约 schema 版本再导出（透传 rr-ipc 的 `RR3_CONTRACT_SCHEMA_VERSION`） |
 
 总线运行时（UDS 客户端、订阅分发、与 rrd 的握手回显）到哪一步属实况，唯一落点
-[`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)；测试条数只登记在
-[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2，本文件不抄数字。
+[`rock3-docs/status.md`](../../../../rock3-docs/docs-closed/status.md)；测试条数只登记在
+[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-closed/process/conventions.md) §2，本文件不抄数字。

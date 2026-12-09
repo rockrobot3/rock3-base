@@ -375,10 +375,12 @@ fn wiring_value(p: &Path) -> toml::Value {
     let mut v: toml::Value = text
         .parse()
         .unwrap_or_else(|e| panic!("{} 不是合法 TOML: {e}", p.display()));
-    // ADR-0033 机型定形键（kind/mode）按机不同：镜像对账只比接线真值，剥掉定形键。
+    // ADR-0033 机型定形键（kind/mode/board/harness）按机不同：镜像对账只比接线真值，剥掉定形键。
     if let Some(t) = v.as_table_mut() {
         t.remove("kind");
         t.remove("mode");
+        t.remove("board");
+        t.remove("harness");
     }
     v
 }

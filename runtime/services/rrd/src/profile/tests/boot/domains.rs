@@ -124,8 +124,8 @@ fn armed_file_gate() {
 /// 形制漂移即刻在本仓测试红。
 #[test]
 fn repo_files_verify() {
-    let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../rock3-docs/docs-rock/evidence");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../rock3-docs/docs-closed/evidence");
     rr_ipc::evidence::rr3_evidence_verify(&root, "实测/0001").expect("0001 必须是合法证据");
     rr_ipc::evidence::rr3_evidence_verify(&root, "实测/0002").expect("0002 必须是合法证据");
 }

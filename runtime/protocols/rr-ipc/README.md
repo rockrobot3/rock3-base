@@ -18,5 +18,5 @@
 `tests/envelope_meta.rs` 那组**读 JSON 契约键**的元数据守护（128B 头长、偏移表合计、
 payload 上下界、schema 版本，防"Rust 自己对自己"），由 `ci/check.sh` 的 ①b 全量执行。
 **条数不在本文件登记**，唯一落点
-[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2；
-本 crate 做到哪一步见 [`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)。
+[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-closed/process/conventions.md) §2；
+本 crate 做到哪一步见 [`rock3-docs/status.md`](../../../../rock3-docs/docs-closed/status.md)。

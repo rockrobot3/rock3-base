@@ -15,9 +15,9 @@
 让这条连接进在册表，`registry.rs` 的 `RrdRegistry::rr3_reg_pub_check` 拿 `Rr3TopicSet`
 判在册与 owner（职责与顺序见
 [`architecture.md`](../../../../rock3-docs/docs-rock/architecture/architecture.md) §6.3；接到哪一段属实况，见
-[`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)）。
+[`rock3-docs/status.md`](../../../../rock3-docs/docs-closed/status.md)）。
 主题与 kind 的清单本身不在这里复述，事实源是
 [`rock3-contracts/messaging/topics.toml`](../../../../rock3-contracts/messaging/topics.toml)。
 
 测试：`cargo test -p rr-registry`；契约用例由 check.sh 的 ②/③ 点名执行，
-**条数只登记在 [`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2**。
+**条数只登记在 [`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-closed/process/conventions.md) §2**。
