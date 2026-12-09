@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! append-only 形状守护：44 条主题三元组 pin、退役主题、全量 manifest 过契约。
+//! append-only 形状守护：47 条主题三元组 pin、退役主题、全量 manifest 过契约。
 
 use super::*;
 
 // ---------- 最终整枝评审 C2：append-only 的形状守护 ----------
 
-/// 注册表的全部 44 条 `(name, owner, kind)` 三元组。
+/// 注册表的全部 47 条 `(name, owner, kind)` 三元组。
 /// 顺序即 `rock3-contracts/messaging/topics.toml` 的登记顺序。
-const RR3_PINNED_TOPICS: [(&str, &str, &str); 44] = [
+const RR3_PINNED_TOPICS: [(&str, &str, &str); 47] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
     ("rr3-sense/env/temperature", "rr3-sense", "event"),
@@ -59,6 +59,10 @@ const RR3_PINNED_TOPICS: [(&str, &str, &str); 44] = [
     ("rr3-brain/model/test", "rr3-brain", "request"),
     ("rr3-sense/ops/list", "rr3-sense", "request"),
     ("rr3-sentinel/diag/parity", "rr3-sentinel", "request"),
+    // 批844 异步播放契约（2026-12-10）：起播回执 / 收口 / 停播三主题
+    ("rr3-interact/tts/start", "rr3-interact", "event"),
+    ("rr3-interact/tts/end", "rr3-interact", "event"),
+    ("rr3-interact/tts/stop", "rr3-interact", "request"),
 ];
 
 /// 从 topics.toml 文本解析出的 (name, owner, kind) 三元组
@@ -131,8 +135,8 @@ fn pin_kind_shape(topics: &[(String, String, String)]) {
     );
     assert_eq!(
         count("event"),
-        12,
-        "kind=event 的分布漂移（批N5 件二笔3 11→12：append rr3-power/battery/ok）"
+        14,
+        "kind=event 的分布漂移（批844 12→14：append tts/start 与 tts/end）"
     );
     assert_eq!(count("stream"), 4, "kind=stream 的分布漂移");
     assert_eq!(count("notification"), 4, "kind=notification 的分布漂移");
@@ -144,7 +148,7 @@ fn pin_kind_shape(topics: &[(String, String, String)]) {
 }
 
 fn pin_triples(topics: &[(String, String, String)]) {
-    // 4) 44 条三元组逐条在册；配合下面的等长与唯一性，等价于"不多不少"
+    // 4) 47 条三元组逐条在册；配合下面的等长与唯一性，等价于"不多不少"
     for (name, owner, kind) in RR3_PINNED_TOPICS {
         assert!(
             topics
@@ -168,7 +172,7 @@ fn pin_triples(topics: &[(String, String, String)]) {
 }
 
 /// C2：把 `rock3-contracts/messaging/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
-/// 以及全部 44 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
+/// 以及全部 47 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
 ///
 /// 计数做成硬 pin 是**故意**的，不是"禁止 append"：契约只增不改，新增主题合法，
 /// 但必须是一次**有意识的编辑**——同一次改动里既要改 `rock3-contracts/messaging/topics.toml`，
