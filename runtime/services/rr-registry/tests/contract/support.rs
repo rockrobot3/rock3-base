@@ -28,3 +28,19 @@ pub(super) fn staged(tag: &str, text: String) -> PathBuf {
     std::fs::write(&m, text).unwrap();
     m
 }
+
+/// classic 线束板侧十一键（`[hardware]` 引脚真值）：esp32-mini 与
+/// pi4b-host-esp32-classic 是同一线束，两处夹具共用这一份，同一事实只写一处。
+pub(super) const CLASSIC_HW_KEYS: [(&str, &str); 11] = [
+    ("i2c_sda", "21"),
+    ("i2c_scl", "22"),
+    ("adc_rail_pin", "34"),
+    ("uart2_tx", "18"),
+    ("uart2_rx", "19"),
+    ("ledc_pan", "32"),
+    ("ledc_tilt", "33"),
+    ("i2s_bclk", "4"),
+    ("i2s_sd", "27"),
+    ("i2s_ws", "26"),
+    ("cred_store", "nvs:rr3"),
+];

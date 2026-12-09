@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ESP32 档：esp32-mini 桥接微型形态与 esp32s3-mini 线束差异面。
 
+use super::support::CLASSIC_HW_KEYS;
 use super::*;
 
 /// esp32-mini 的 schema / [runtime] / tier 三基线。
@@ -76,19 +77,7 @@ fn mini_hardware(v: &toml::Value) {
         .get("hardware")
         .and_then(toml::Value::as_table)
         .expect("esp32-mini 缺 [hardware] 段（板侧配置十一键真值点）");
-    for (k, expected) in [
-        ("i2c_sda", "21"),
-        ("i2c_scl", "22"),
-        ("adc_rail_pin", "34"),
-        ("uart2_tx", "18"),
-        ("uart2_rx", "19"),
-        ("ledc_pan", "32"),
-        ("ledc_tilt", "33"),
-        ("i2s_bclk", "4"),
-        ("i2s_sd", "27"),
-        ("i2s_ws", "26"),
-        ("cred_store", "nvs:rr3"),
-    ] {
+    for (k, expected) in CLASSIC_HW_KEYS {
         assert_eq!(
             hardware.get(k).and_then(toml::Value::as_str),
             Some(expected),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Pi 4B 宿主档：classic/S3 桥板差异面与 host-only（N44）形状。
 
+use super::support::CLASSIC_HW_KEYS;
 use super::*;
 
 /// classic 档基线：schema 5 / host 档 / Pi 4 板 / distro 快路轨。
@@ -43,19 +44,7 @@ fn classic_hardware(v: &toml::Value) {
         "pi4b-host-esp32-classic link_ifname 漂移"
     );
     // 板侧十一键：与 rock3-profiles/variants/esp32-mini.toml 逐值对齐（classic 板同一线束）。
-    for (k, expected) in [
-        ("i2c_sda", "21"),
-        ("i2c_scl", "22"),
-        ("adc_rail_pin", "34"),
-        ("uart2_tx", "18"),
-        ("uart2_rx", "19"),
-        ("ledc_pan", "32"),
-        ("ledc_tilt", "33"),
-        ("i2s_bclk", "4"),
-        ("i2s_sd", "27"),
-        ("i2s_ws", "26"),
-        ("cred_store", "nvs:rr3"),
-    ] {
+    for (k, expected) in CLASSIC_HW_KEYS {
         assert_eq!(
             hardware.get(k).and_then(toml::Value::as_str),
             Some(expected),
