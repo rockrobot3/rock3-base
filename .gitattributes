@@ -1,0 +1,12 @@
+# 换行归一：文本一律 LF 入库与检出，跨平台逐字节一致。
+# 叶仓独立成仓后必须自带本文件——伞仓的 eol 规则不跨 submodule 边界生效，
+# Windows 检出转 CRLF 会让 include_str! 夹具与按 "\n" 拼接的用例对不上。
+* text=auto eol=lf
+
+# 二进制面不做换行转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.gz binary
+*.wav binary
