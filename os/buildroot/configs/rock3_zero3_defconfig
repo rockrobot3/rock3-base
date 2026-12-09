@@ -93,7 +93,7 @@ BR2_PACKAGE_ALSA_LIB=y
 BR2_PACKAGE_ALSA_UTILS=y
 # 不装 python3（2026-11-28 批337）：brain 自 ADR-0017 起是 Rust 二进制，镜像装配的
 # 六个模块全是 ELF；目标侧零 python 消费者（post-build/post-image 与镜像内容断言
-# 都在宿主执行，`git grep python3 -- rock3-base/os/buildroot rock3-tools/ci` 只剩宿主依赖行）。
+# 都在宿主执行，`git grep python3 -- rock3-base/os/buildroot ci` 只剩宿主依赖行）。
 # 复核判据：新增目标侧脚本若真要 python3，必须同批把上面这条 grep 结论写进评审，
 # 不允许按印象加回。
 

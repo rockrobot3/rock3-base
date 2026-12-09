@@ -16,7 +16,7 @@
 
 ```bash
 # ① 交叉编译 + 目标 ISA 真执行（platforms / cross 的 riscv64 腿）
-bash rock3-tools/ci/platform/cross-artifacts.sh riscv64gc-unknown-linux-gnu \
+bash ci/platform/cross-artifacts.sh riscv64gc-unknown-linux-gnu \
   "RISC-V" any with-brain
 # ② 运行镜像构建门：交叉产物 → stage → QEMU 两段冒烟（platforms / riscv-image）
 bash rock3-tools/deploy/build-riscv-image.sh
