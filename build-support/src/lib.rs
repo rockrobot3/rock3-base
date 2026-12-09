@@ -29,3 +29,15 @@ pub fn rr3_espidf_link() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 宿主目标必须静默返回：没有 esp-idf-sys 依赖与 DEP_ESP_IDF_* 元数据，
+    /// 构建脚本不得因此失败（宿主编译五个 esp-idf 工程的前提）。
+    #[test]
+    fn host_target_is_noop() {
+        rr3_espidf_link();
+    }
+}
