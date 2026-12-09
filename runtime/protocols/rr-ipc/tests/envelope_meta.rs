@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 契约元数据守护：每条断言读的不是 Rust 常量自己对自己，而是
-//! `contracts/wire/envelope.schema.json` 里的键——钉住四个"文档写着、门禁没人管"的值。
+//! `rock3-contracts/wire/envelope.schema.json` 里的键——钉住四个"文档写着、门禁没人管"的值。
 //!
 //! - `properties.header.x-byte-size`：头条真相 128B，须同时等于 `RR3_IPC_HDR_SIZE`、
-//!   `x-offset-table` 的 length 合计、`contracts/wire/golden/event-header-128.hex` 的解码字节数。
+//!   `x-offset-table` 的 length 合计、`rock3-contracts/wire/golden/event-header-128.hex` 的解码字节数。
 //! - `fields.x-offset-sum`：字符串形态的第二份记账，须与自身加数、偏移表、128 三处
 //!   一致——两处记账不许各说各话。
 //! - `payload_len.minimum|maximum`：`MAX_PAYLOAD_LEN` 实现的就是这两个契约值，须由
 //!   契约侧钉，而不是 Rust 比 Rust。
 //! - 顶层 `x-schema-version` 与 `RR3_CONTRACT_SCHEMA_VERSION`（rrd 横幅的 "contracts
 //!   schema v1"）逐值对齐。路径深度与 `src/protocol/header.rs` 同写法：
-//!   `CARGO_MANIFEST_DIR` 是 `base/runtime/protocols/rr-ipc`，回仓根要四级 `../../../../`；
+//!   `CARGO_MANIFEST_DIR` 是 `rock3-base/runtime/protocols/rr-ipc`，回仓根要四级 `../../../../`；
 //!   golden hex 读入须 `.trim()`。
 
 use rr_ipc::{
@@ -20,7 +20,7 @@ use rr_ipc::{
 fn schema_json() -> serde_json::Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/wire/envelope.schema.json"
+        "/../../../../rock3-contracts/wire/envelope.schema.json"
     );
     let raw =
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("读不到契约文件 {path}: {e}"));
@@ -56,7 +56,7 @@ fn contract_field<'a>(json: &'a serde_json::Value, name: &str) -> &'a serde_json
 fn golden_bytes() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/wire/golden/event-header-128.hex"
+        "/../../../../rock3-contracts/wire/golden/event-header-128.hex"
     );
     let text = std::fs::read_to_string(path).expect("读不到 golden hex 向量");
     hex_to_bytes(text.trim())
@@ -94,7 +94,7 @@ fn contract_rust_golden() {
     assert_eq!(
         byte_size as usize,
         golden.len(),
-        "契约 x-byte-size({byte_size}) 与 contracts/wire/golden/event-header-128.hex 的解码长度({}) 漂移",
+        "契约 x-byte-size({byte_size}) 与 rock3-contracts/wire/golden/event-header-128.hex 的解码长度({}) 漂移",
         golden.len()
     );
     // 只比长度还不够：golden 必须真按这个尺寸解析得动、且能被 Rust 逐字节复现
@@ -196,7 +196,7 @@ fn payload_len_contract() {
 }
 
 /// I3：`RR3_CONTRACT_SCHEMA_VERSION`（rrd 横幅里的 "contracts schema v1"）此前无人断言；
-/// 现与 `contracts/wire/envelope.schema.json` 顶层 `x-schema-version`（2026-09-29 追加的元数据键）逐值对齐
+/// 现与 `rock3-contracts/wire/envelope.schema.json` 顶层 `x-schema-version`（2026-09-29 追加的元数据键）逐值对齐
 #[test]
 fn contract_schema_rust() {
     let json = schema_json();

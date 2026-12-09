@@ -1,4 +1,4 @@
-# base/os/distro —— 发行版快路（ADR-0013 裁定 3）
+# rock3-base/os/distro —— 发行版快路（ADR-0013 裁定 3）
 
 OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Debian / 发行版镜像）
 直接启动，rock3 以 **payload 层**形态安装上去——rrd、rr3-\* 模块二进制、systemd
@@ -13,11 +13,11 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
 | 定位 | 开发与功能收口先行 | M1 终态：可复现、可出厂 |
 
 **本目录要交出的文件**（有没有落、算哪一档属实况，唯一落点
-[`docs/status.md`](../../../docs/docs-rock/status.md)，本文件不记进度）：
+[`rock3-docs/status.md`](../../../rock3-docs/docs-rock/status.md)，本文件不记进度）：
 
 - `payload/` —— payload 装配胶水（如需）：打包器实体在
-  [`tools/cli/rr3-pack`](../../../tools/cli/rr3-pack)（0.0.2 T5，Rust 独立工程，staging 装配
-  纯函数本机可单测、真出包调 dpkg-deb）——把 `base/runtime` 交叉产物（rrd、rr3-ctl、
+  [`rock3-tools/cli/rr3-pack`](../../../rock3-tools/cli/rr3-pack)（0.0.2 T5，Rust 独立工程，staging 装配
+  纯函数本机可单测、真出包调 dpkg-deb）——把 `rock3-base/runtime` 交叉产物（rrd、rr3-ctl、
   `rr3-modules/<name>/{bin,manifest.toml}`）与仓内契约/装配单/systemd 单元打成 .deb
   （OCI image 属后置批次，分发裁定见 ADR-0013）；CI 真装冒烟走 `distro-smoke` job
 - `units/` —— systemd 单元（[rrd.service](units/rrd.service) 已落，0.0.2 T5，
@@ -28,16 +28,16 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   **到货即用清单，真板未取证**；[boards/spacemit-k1-k3.md](boards/spacemit-k1-k3.md)——进迭时空
   RISC-V，**只有代码面（交叉腿/镜像门/发布腿），平台表与装配单全缺**，缺口逐条在册）。
   微型形态（ESP32 classic / ESP32-S3，rtos 档、无发行版）不属本目录：实操笔记住
-  [docs/reference/esp32板卡笔记.md](../../../docs/docs-rock/reference/esp32板卡笔记.md)（**只覆盖
+  [rock3-docs/reference/esp32板卡笔记.md](../../../rock3-docs/docs-rock/reference/esp32板卡笔记.md)（**只覆盖
   classic**；S3 数据面齐、实操笔记待真板后按同形状新建，见该笔记"平台册范围"段）。
 
-模块层与 OS 层的边界语义见 [ADR-0013](../../../docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)；
-机型选择（哪些格位、哪个 profile）不落在本层——那是 `profiles/`（ADR-0012 装配单）的活。
+模块层与 OS 层的边界语义见 [ADR-0013](../../../rock3-docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)；
+机型选择（哪些格位、哪个 profile）不落在本层——那是 `rock3-profiles/`（ADR-0012 装配单）的活。
 
 ## HAL env 键位总表（0.0.5 增补轮四 批W7，A3）
 
 全部 `RR3_HAL_*` 环境变量与缺省值——**每个键与代码 env 名逐字一致**
-（常量定义 `base/runtime/platform/rr-hal/src/backend.rs`，符号名锚定；真件档装配单
+（常量定义 `rock3-base/runtime/platform/rr-hal/src/backend.rs`，符号名锚定；真件档装配单
 env 覆写、service 注入、e2e 注入均照此表，不读代码不另猜）。取值不认一律
 回落缺省（不报错）；显式 `RR3_HAL_BACKEND=linux` 在 sim-only 构建上会被
 误落 placeholder——R11 boot 语义，见 backend.rs `rr3_backend_resolve` 注。

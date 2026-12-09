@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 装配单装载（ADR-0012）：boot 前消费一次，运行期不重排，fail-closed 逐条点名。
 //!
-//! `profiles/<机型>.toml` 八段：`[os]`（运行期不读，route 无视）/ `[platform]`
+//! `rock3-profiles/<机型>.toml` 八段：`[os]`（运行期不读，route 无视）/ `[platform]`
 //! （host·rtos·bare）/ `[supplies]`（看门狗三键 + 内存预算）/ `[slots]`
 //! （present·device_absent）/ `[bindings]` / `[enabled_slots]` / `[hardware]` /
-//! `[[pin]]`（引脚唯一真值点，role 指向 `contracts/capability/roles.toml`）。
+//! `[[pin]]`（引脚唯一真值点，role 指向 `rock3-contracts/capability/roles.toml`）。
 //!
 //! 装载期九查：三段必填；格位查册（真值 `rr-registry::Rr3SlotTable`，present 拒基础层）；
 //! 缺格三源合一（声明缺/注入缺/实测缺，只点名不连坐下游）；tier=bare 必须
@@ -20,8 +20,8 @@ mod parse;
 
 pub(crate) use boot::{
     rr3_assemble_scan, rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text,
-    rr3_demand_budget, rr3_demand_expand, rr3_machine_ok, rr3_memory_budget, rr3_power_gaps,
-    rr3_profiles_root,
+    rr3_demand_budget, rr3_demand_expand, rr3_layout_dir, rr3_machine_ok, rr3_memory_budget,
+    rr3_power_gaps, rr3_profiles_root,
 };
 pub use boot::{
     rr3_boot_inputs, rr3_boot_with_probe, rr3_domain_apply, rr3_evidence_check, rr3_key_line_apply,

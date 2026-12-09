@@ -1,9 +1,9 @@
 # maskrom 烧录操作序（Radxa ZERO 3 / RK3566）
 
 > **档位**：文档本机收口；**每一步都未经实板执行**（硬件未采购，见
-> `docs/status.md`）。命令与偏移按 RK3566 通用流程书写，实板首次烧录时
+> `rock3-docs/status.md`）。命令与偏移按 RK3566 通用流程书写，实板首次烧录时
 > 逐条回填核对结果。分区标签的唯一事实源：
-> `base/runtime/protocols/rr-ota/src/lib.rs`（`rr_a` / `rr_b` / `rr_factory` / `rr_staging`）。
+> `rock3-base/runtime/protocols/rr-ota/src/lib.rs`（`rr_a` / `rr_b` / `rr_factory` / `rr_staging`）。
 
 ## 1. 前置物
 

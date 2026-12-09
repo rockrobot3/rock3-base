@@ -91,7 +91,7 @@ fn read_rej_crc() {
 fn golden() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/wire/golden/event-header-128.hex"
+        "/../../../../rock3-contracts/wire/golden/event-header-128.hex"
     );
     let s = std::fs::read_to_string(path)
         .expect("读不到 golden hex")
@@ -159,7 +159,7 @@ fn frame_byte_golden() {
     );
 }
 
-/// 跨架构等值的**发射端**（`tools/ci/xarch-verify.sh` 在 x86-64 与 aarch64 各跑一次比对）。
+/// 跨架构等值的**发射端**（`rock3-tools/ci/xarch-verify.sh` 在 x86-64 与 aarch64 各跑一次比对）。
 /// 为什么不复用上面那条 golden 往返：往返测的是"编解码自洽"，两种架构可以各自自洽地
 /// 编出**不同**的字节；IPC-T-003 要的是"同一份构造输入 → 同一串线上字节"，所以判据必须
 /// 压在构造路径（`rr3_hdr_broadcast` + 显式字段赋值）上，而不是压在 golden 的读回上。

@@ -113,13 +113,13 @@ fn contracts_truth(c: &Value) {
             .map(|t| t["member"].as_str().unwrap_or_default())
             .collect::<Vec<_>>(),
         vec![
-            "profiles/default.toml",
-            "contracts/messaging/topics.toml",
-            "contracts/capability/slots.toml",
-            "contracts/capability/roles.toml",
-            "contracts/capability/devices.toml",
-            "hardware/soc/rk3566.toml",
-            "hardware/machines/default.toml",
+            "rock3-profiles/default.toml",
+            "rock3-contracts/messaging/topics.toml",
+            "rock3-contracts/capability/slots.toml",
+            "rock3-contracts/capability/roles.toml",
+            "rock3-contracts/capability/devices.toml",
+            "rock3-hardware/soc/rk3566.toml",
+            "rock3-hardware/machines/default.toml",
         ],
         "七成员点名 = 装载面真值集成员序: {ts:?}"
     );

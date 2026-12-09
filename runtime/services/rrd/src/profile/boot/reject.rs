@@ -56,7 +56,7 @@ pub(super) fn rr3_boot_checks(inp: &Rr3BootInput<'_>) -> Rr3BootChecks {
     // 门 n（§8 注入路径唯一）：[hardware] 不得出现引脚侧派生键
     errs.extend(rr3_check_hw_keys(inp.profile, &derived));
     // 装载期校验⑤-a/⑤-b/⑧-b（增补轮六 §5，后果 = 拒；Task 4）：方向/能力/词表
-    // 三面接平台表——判据真值只有 hardware/soc/<chip>.toml 一册，不推断、
+    // 三面接平台表——判据真值只有 rock3-hardware/soc/<chip>.toml 一册，不推断、
     // 不运行期回退；表在调用方已 fail-closed 装载，此处只判。
     errs.extend(rr3_pin_capabilities(inp.profile, inp.roles, inp.platform));
     // 装载期校验③-a/③-b/③-c + ④-b（增补轮六 §5，后果 = 拒；Task 5）：三个资源
@@ -82,7 +82,7 @@ pub(super) fn rr3_boot_checks(inp: &Rr3BootInput<'_>) -> Rr3BootChecks {
     // 装配单不在仓布局时容器缺＋有武装申报即红（不静默放行），无武装申报（evidence
     // 恒 "none"）零波及。
     errs.extend(evidence::rr3_evidence_check(
-        &inp.root.join("docs/evidence"),
+        &inp.root.join("rock3-docs/evidence"),
         inp.profile,
     ));
     (errs, derived, assemble_broken)

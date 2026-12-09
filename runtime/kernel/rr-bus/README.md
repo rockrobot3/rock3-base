@@ -1,6 +1,6 @@
 # rr-bus —— 总线客户端骨架
 
-主题匹配订阅、QoS、回压的落点（[`architecture.md`](../../../../docs/docs-rock/architecture/architecture.md) §6）；
+主题匹配订阅、QoS、回压的落点（[`architecture.md`](../../../../rock3-docs/docs-rock/architecture/architecture.md) §6）；
 依赖 `rr-ipc`（Cargo path 依赖，并再导出它的契约版本）。
 
 **故意不放半成品的 `BusClient`**，避免总线接口被后续批次推翻自己：本 crate 现在是一套常量。
@@ -15,5 +15,5 @@
 | `RR3_BUS_CONTRACT_VERSION` | 契约 schema 版本再导出（透传 rr-ipc 的 `RR3_CONTRACT_SCHEMA_VERSION`） |
 
 总线运行时（UDS 客户端、订阅分发、与 rrd 的握手回显）到哪一步属实况，唯一落点
-[`docs/status.md`](../../../../docs/docs-rock/status.md)；测试条数只登记在
-[`docs/process/conventions.md`](../../../../docs/docs-rock/process/conventions.md) §2，本文件不抄数字。
+[`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)；测试条数只登记在
+[`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2，本文件不抄数字。

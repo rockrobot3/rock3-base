@@ -16,7 +16,7 @@ pub use crate::profile_edit::{rr3_domain_apply, rr3_key_line_apply};
 pub use load::{rr3_boot_inputs, rr3_boot_with_probe};
 pub(crate) use plan::rr3_profiles_root;
 pub(crate) use plan::{
-    rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text, rr3_machine_ok,
+    rr3_axis_files_load, rr3_axis_state_text, rr3_bindings_text, rr3_layout_dir, rr3_machine_ok,
 };
 pub use plan::{
     rr3_platform_dir, rr3_profile_machine, rr3_truth_locations, rr3_truth_set, Rr3RuntimeTruthSet,

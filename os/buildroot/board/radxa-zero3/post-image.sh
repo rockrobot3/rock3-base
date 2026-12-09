@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # post-image.sh —— genimage.cfg 的容量参数注入（M1"板上就绪"档，实测=板上）。
 #
-# base/ota/README.md 明裁：容量不在文档/配置里冻结，"凭想象写下的 size 是最贵的
+# rock3-base/ota/README.md 明裁：容量不在文档/配置里冻结，"凭想象写下的 size 是最贵的
 # 那种错误"。genimage.cfg 因此全部用 @XXX_SIZE@ 占位符，容量在本脚本这一步注入：
 #
 #   1. 环境变量（RR3_IMG_BOOT / RR3_IMG_RR_A / ... 显式指定时用之）；

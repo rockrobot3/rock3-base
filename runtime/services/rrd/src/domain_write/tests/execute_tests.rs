@@ -7,7 +7,7 @@ static SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 装配单最小夹具（profile.rs GOOD 锚同族缩减：一域 + 一舵机轴 pin +
 /// budget/slots 段全显式）——装载链预核要全链过，段缺即红。
-/// 文本 = 数据夹具单一真值（`<manifest>/src/testdata/`）+ 本夹具独有的 hardware/ 尾段。
+/// 文本 = 数据夹具单一真值（`<manifest>/src/testdata/`）+ 本夹具独有的 rock3-hardware/ 尾段。
 const PROFILE: &str = concat!(
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -72,22 +72,22 @@ impl Drop for Fixture {
     }
 }
 
-/// tmp 仓形状夹具：profiles/ + contracts/ 四册 + platform/ + hardware/machines/
-/// + docs/evidence/。
+/// tmp 仓形状夹具：rock3-profiles/ + rock3-contracts/ 四册 + platform/ + rock3-hardware/machines/
+/// + rock3-docs/evidence/。
 ///
 /// 契约册用最小合法形状（装载链要读）；平台事实表取
-/// hardware/soc/rk3566.toml 的仓内真册（⑤-a/⑧-b 词表判据源）。
+/// rock3-hardware/soc/rk3566.toml 的仓内真册（⑤-a/⑧-b 词表判据源）。
 fn fixture() -> Fixture {
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("rr3-dw-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("profiles")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts/capability")).unwrap();
-    std::fs::create_dir_all(dir.join("hardware/soc")).unwrap();
-    std::fs::create_dir_all(dir.join("hardware/machines/axis")).unwrap();
-    std::fs::create_dir_all(dir.join("docs/evidence")).unwrap();
-    let profile = dir.join("profiles/test.toml");
-    // 夹具机名 = test（与 hardware/machines/test.toml、axis/test-pan.toml 对齐）；
+    std::fs::create_dir_all(dir.join("rock3-profiles")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-contracts/capability")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-hardware/soc")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-hardware/machines/axis")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-docs/evidence")).unwrap();
+    let profile = dir.join("rock3-profiles/test.toml");
+    // 夹具机名 = test（与 rock3-hardware/machines/test.toml、axis/test-pan.toml 对齐）；
     // 共享 testdata 默认 machine=default，这里按本夹具覆盖。
     std::fs::write(
         &profile,
@@ -95,54 +95,54 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/capability/slots.toml"),
+        dir.join("rock3-contracts/capability/slots.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/capability/slots.toml"
+            "/../../../../rock3-contracts/capability/slots.toml"
         )),
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/capability/roles.toml"),
+        dir.join("rock3-contracts/capability/roles.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/capability/roles.toml"
+            "/../../../../rock3-contracts/capability/roles.toml"
         )),
     )
     .unwrap();
     std::fs::write(
-        dir.join("contracts/capability/devices.toml"),
+        dir.join("rock3-contracts/capability/devices.toml"),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../../contracts/capability/devices.toml"
+            "/../../../../rock3-contracts/capability/devices.toml"
         )),
     )
     .unwrap();
     // 平台事实表：从仓根复制真册（test 面相对 CARGO_MANIFEST_DIR）
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let plat =
-        std::fs::read(repo.join("hardware/soc/rk3566.toml")).expect("仓内 rk3566 平台册必须在");
-    std::fs::write(dir.join("hardware/soc/rk3566.toml"), plat).unwrap();
-    std::fs::write(dir.join("hardware/machines/test.toml"), WIRING).unwrap();
+    let plat = std::fs::read(repo.join("rock3-hardware/soc/rk3566.toml"))
+        .expect("仓内 rk3566 平台册必须在");
+    std::fs::write(dir.join("rock3-hardware/soc/rk3566.toml"), plat).unwrap();
+    std::fs::write(dir.join("rock3-hardware/machines/test.toml"), WIRING).unwrap();
     // 件申报面：门 c（⑨ 覆盖判据）要求 kind=power 挂轨角色的绑定模块有
     // demands 申报——stage 一份 servo 件（与 profile.rs 测试区同形状）
-    let asm = dir.join("modules/rr3-act/atoms/servo/assemble.toml");
+    let asm = dir.join("rock3-modules/rr3-act/atoms/servo/assemble.toml");
     std::fs::create_dir_all(asm.parent().expect("必有父目录")).unwrap();
     std::fs::write(asm, ASSEMBLE).unwrap();
     let paths = Rr3DomainWritePaths {
         profile: profile.clone(),
-        slots: dir.join("contracts/capability/slots.toml"),
-        roles: dir.join("contracts/capability/roles.toml"),
-        devices: dir.join("contracts/capability/devices.toml"),
-        wiring: dir.join("hardware/machines/test.toml"),
-        platform_dir: dir.join("hardware/soc"),
+        slots: dir.join("rock3-contracts/capability/slots.toml"),
+        roles: dir.join("rock3-contracts/capability/roles.toml"),
+        devices: dir.join("rock3-contracts/capability/devices.toml"),
+        wiring: dir.join("rock3-hardware/machines/test.toml"),
+        platform_dir: dir.join("rock3-hardware/soc"),
     };
     Fixture { dir, paths }
 }
 
 /// 证据文件夹具（frontmatter 六键全，form 与目录一致——四道核全过的形状）
 fn write_evidence(dir: &Path, form: &str, num: u32) {
-    let fdir = dir.join("docs/evidence").join(form);
+    let fdir = dir.join("rock3-docs/evidence").join(form);
     std::fs::create_dir_all(&fdir).unwrap();
     std::fs::write(
                 fdir.join(format!("{num:04}.md")),
@@ -376,7 +376,7 @@ fn axis_write_writer() {
     write_evidence(&fx.dir, "对拍", 1);
     // 轴档夹具（十四键，pin 对账装配单 [[pin]]）
     std::fs::write(
-                fx.dir.join("hardware/machines/axis/test-pan.toml"),
+                fx.dir.join("rock3-hardware/machines/axis/test-pan.toml"),
                 "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
             )
             .unwrap();
@@ -391,7 +391,7 @@ fn axis_write_writer() {
     assert_eq!(v["new"], 700);
     assert_eq!(v["effective"], "boot");
     let after =
-        std::fs::read_to_string(fx.dir.join("hardware/machines/axis/test-pan.toml")).unwrap();
+        std::fs::read_to_string(fx.dir.join("rock3-hardware/machines/axis/test-pan.toml")).unwrap();
     assert!(after.contains("current_ceil_ma = 700"), "{after}");
 }
 
@@ -401,7 +401,7 @@ fn axis_write_writer() {
 #[test]
 fn axis_stage_private() {
     let fx = fixture();
-    let axis_path = fx.dir.join("hardware/machines/axis/test-pan.toml");
+    let axis_path = fx.dir.join("rock3-hardware/machines/axis/test-pan.toml");
     std::fs::write(
         &axis_path,
         "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
@@ -471,7 +471,7 @@ fn domain_profile_oversize_rej() {
 fn axis_file_oversize_rej() {
     let fx = fixture();
     write_evidence(&fx.dir, "对拍", 1);
-    let axis_path = fx.dir.join("hardware/machines/axis/test-pan.toml");
+    let axis_path = fx.dir.join("rock3-hardware/machines/axis/test-pan.toml");
     let big = vec![b'a'; (crate::read::RR3_TEXT_FILE_MAX + 1) as usize];
     std::fs::write(&axis_path, &big).unwrap();
     let mut p = rr3_write_parse(&json!({

@@ -68,7 +68,7 @@ pub(super) fn rr3_daemon_boot(cfg: &RrdConfig) -> Result<Rr3DaemonBoot, String> 
 /// --profile 正门：契约定位 → 装配链装载 → 日志环/快照/真值集记账定格
 fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3DaemonBoot, String> {
     // 格位/角色/器件契约与主题契约同目录（--contracts 运行期落点，T5）；接线档按
-    // 装机布局由最终 machine 推导（hardware/machines/<machine>.toml，§4.3）。
+    // 装机布局由最终 machine 推导（rock3-hardware/machines/<machine>.toml，§4.3）。
     // machine 缺省读装配单顶层键，`--machine` 给定时以它为准（同一装配单对多台物理机）。
     let contracts = crate::topics_load::rr3_contracts_dir(cfg.contracts.as_deref());
     let slots = contracts.join(crate::profile::RR3_CONTRACT_BOOKS[1]);

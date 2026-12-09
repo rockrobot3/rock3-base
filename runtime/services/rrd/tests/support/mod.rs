@@ -2,7 +2,7 @@
 //! 集成测试助手：起**真 rrd 子进程** + 裸 UDS 客户端，断言线级行为。
 //!
 //! 它还管第二个真进程：`SimPeer`（跑 `rrd` 包的 `sim_peer` 二进制）与 `rr3_fixture_manifest`
-//! （读 `base/runtime/tests/fixtures/<dir>/module.toml`，把 entry 占位符换成构建产物的绝对
+//! （读 `rock3-base/runtime/tests/fixtures/<dir>/module.toml`，把 entry 占位符换成构建产物的绝对
 //! 路径后落到 pid 唯一的 /tmp，返回 `SimManifest` 守卫）。逐行收集与等待抽成
 //! `rr3_spawn_line_reader` / `rr3_wait_line`，rrd 与 sim-peer 共用一份口径。
 //! 只在 Unix 编译（每个测试文件顶层 `#![cfg(unix)]`），Windows 侧整体不参与编译，故

@@ -62,8 +62,8 @@ pub struct Rr3ContractsSnapshot {
 /// 文件名点名，本判据域按真值集成员名点名，两套账不共用结构防混写）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3TruthSetEntry {
-    /// 相对成员名（`profiles/<stem>.toml` / `contracts/*.toml` /
-    /// `hardware/soc/<chip>.toml` / `hardware/machines/<stem>.toml`）
+    /// 相对成员名（`rock3-profiles/<stem>.toml` / `rock3-contracts/*.toml` /
+    /// `rock3-hardware/soc/<chip>.toml` / `rock3-hardware/machines/<stem>.toml`）
     pub member: String,
     /// 本机定位路径（boot 记账时由 [`crate::profile::rr3_truth_locations`]
     /// 派生；自检复演重读同一路径——漂移判据的定义域就是"这份文件"）

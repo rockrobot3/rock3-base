@@ -127,7 +127,7 @@ pub fn rr3_ctr_boot_bump(table: &mut BTreeMap<String, u64>) {
 }
 
 /// 原子写序共享件（批N4 件四 I-20 下沉）：实现原样迁 `rr-ipc/src/persist.rs`
-/// （凭据面 modules/rr3-interact 不依赖 daemon crate，共享件须住双方公共最低层）。
+/// （凭据面 rock3-modules/rr3-interact 不依赖 daemon crate，共享件须住双方公共最低层）。
 /// 本 re-export 保持 axis.rs 既有 `use crate::counters::rr3_atomic_store` 路径
 /// 零改动；全仓仍只有这一份实现——任何落盘写路径出现第二条同形序即红（I-20）。
 /// `#[cfg(unix)]` 随 rr-ipc persist 模块门同径（批N9 件一 Windows 复跑时补钉：

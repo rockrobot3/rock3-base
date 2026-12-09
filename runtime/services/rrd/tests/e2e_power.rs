@@ -46,7 +46,7 @@ rr3-power = ["power.charger"]
 "#,
 );
 
-/// config 夹具：字段名与仓内 `modules/rr3-power/config.toml` 同形状（main.rs 的
+/// config 夹具：字段名与仓内 `rock3-modules/rr3-power/config.toml` 同形状（main.rs 的
 /// `config_parse_covers_repo_shape` 钉过同形状解析，漂移当场红）。周期压短让观察者
 /// 在用例寿命内拿到多拍周期流；阈值 3300mV 与 env 注入的 5% → 3250mV 构成越阈算式。
 /// rail 段同形状 up=false（批N2 件五：全键惰性但显式写，e2e 只 grep 低电兜底两行，
@@ -73,7 +73,7 @@ max_age_ms = 0
 "#;
 
 // 装机布局夹具用 support 的共享 [`support::E2eRoot`]（e2e_act/e2e_connect 同款：
-// profiles/default.toml + hardware/machines/default.toml，Drop 清整树）。
+// rock3-profiles/default.toml + rock3-hardware/machines/default.toml，Drop 清整树）。
 
 /// 帧的 (载荷类型, topic) 摘要：谓词与计数共用的纯函数底座。非 JSON / 坏前缀 /
 /// 非 object 体一律 None——谓词里不许 panic（SCAN_BUDGET 的硬前提），`get` 而非

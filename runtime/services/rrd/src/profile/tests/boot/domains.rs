@@ -100,7 +100,7 @@ fn armed_file_gate() {
 
     // 绿例：容器里落一份形制合法的证据文件（frontmatter 六键齐，form 与
     // 形态目录名一致）→ boot 过
-    let ev = root.dir.join("docs/evidence/实测/0001.md");
+    let ev = root.dir.join("rock3-docs/evidence/实测/0001.md");
     std::fs::create_dir_all(ev.parent().expect("证据路径必有父目录")).expect("建证据容器");
     std::fs::write(
         &ev,
@@ -120,12 +120,12 @@ fn armed_file_gate() {
 }
 
 /// 仓内证据容器锁定（批N21 件二，首批真档形制回归）：rrd 装载面消费的容器
-/// 根与仓内 `docs/evidence` 是同一处——首批两份证据必须四道核全过，真档
+/// 根与仓内 `rock3-docs/evidence` 是同一处——首批两份证据必须四道核全过，真档
 /// 形制漂移即刻在本仓测试红。
 #[test]
 fn repo_files_verify() {
     let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/docs-rock/evidence");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../rock3-docs/docs-rock/evidence");
     rr_ipc::evidence::rr3_evidence_verify(&root, "实测/0001").expect("0001 必须是合法证据");
     rr_ipc::evidence::rr3_evidence_verify(&root, "实测/0002").expect("0002 必须是合法证据");
 }

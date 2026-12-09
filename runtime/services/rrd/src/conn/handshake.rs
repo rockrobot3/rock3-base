@@ -134,7 +134,7 @@ fn rr3_hs_facts(
         ));
     }
     // M2 的 manifest 从线上来，没有"所在目录"可依据 → entry 必须是绝对路径。
-    // 在仓 modules/*/module.toml 是契约工件而非注册输入（装机时写入绝对 entry）。
+    // 在仓 rock3-modules/*/module.toml 是契约工件而非注册输入（装机时写入绝对 entry）。
     if !rr3_manifest_abs(&facts.entry) {
         return Err(rr3_refuse(
             out,

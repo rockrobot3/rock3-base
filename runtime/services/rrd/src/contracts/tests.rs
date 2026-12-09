@@ -54,8 +54,8 @@ fn contracts_renders() {
 }
 
 /// fixture = 最小真值集环境（capture 只定位不解析，装配单/接线档内容随意）：
-/// profiles/<stem>.toml + 契约四册 + hardware/soc/<chip>.toml +
-/// hardware/machines/<stem>.toml，布局与装载消费真值集成员判据同名同位。
+/// rock3-profiles/<stem>.toml + 契约四册 + rock3-hardware/soc/<chip>.toml +
+/// rock3-hardware/machines/<stem>.toml，布局与装载消费真值集成员判据同名同位。
 fn audit_fixture(
     root: &std::path::Path,
     stem: &str,
@@ -111,14 +111,17 @@ fn audit_booked(
     assert_eq!(snap.entries[0].bytes, 5);
     // 基-40：七成员逐条点名（成员名 = 装载面真值集相对名，顺序 = 成员名单点序）
     assert_eq!(snap.truth_set.len(), 7);
-    assert_eq!(snap.truth_set[0].member, format!("profiles/{stem}.toml"));
+    assert_eq!(
+        snap.truth_set[0].member,
+        format!("rock3-profiles/{stem}.toml")
+    );
     assert_eq!(
         snap.truth_set[5].member,
-        format!("hardware/soc/{chip}.toml")
+        format!("rock3-hardware/soc/{chip}.toml")
     );
     assert_eq!(
         snap.truth_set[6].member,
-        format!("hardware/machines/{stem}.toml")
+        format!("rock3-hardware/machines/{stem}.toml")
     );
 
     // OnceLock 进程级：本测试进程只这一份定格（首份胜出），三形全在同快照上判
@@ -148,7 +151,8 @@ fn audit_drift_missing(contracts: &std::path::Path) {
     let ts = checks.iter().find(|c| c.item == "truth_set").unwrap();
     assert_eq!(ts.pass, RR3_CHECK_FAIL);
     assert!(
-        ts.reason.contains("漂移: contracts/messaging/topics.toml"),
+        ts.reason
+            .contains("漂移: rock3-contracts/messaging/topics.toml"),
         "{}",
         ts.reason
     );
@@ -183,7 +187,8 @@ fn audit_drift_missing(contracts: &std::path::Path) {
     let ts = checks.iter().find(|c| c.item == "truth_set").unwrap();
     assert_eq!(ts.pass, RR3_CHECK_FAIL);
     assert!(
-        ts.reason.contains("缺册: contracts/capability/roles.toml"),
+        ts.reason
+            .contains("缺册: rock3-contracts/capability/roles.toml"),
         "{}",
         ts.reason
     );
@@ -197,7 +202,7 @@ fn audit_render(chip: &str) {
     assert_eq!(v["truth_set"].as_array().map(Vec::len), Some(7));
     assert_eq!(
         v["truth_set"][5]["member"],
-        format!("hardware/soc/{chip}.toml")
+        format!("rock3-hardware/soc/{chip}.toml")
     );
     assert_eq!(v["checks"].as_array().map(Vec::len), Some(5));
 }

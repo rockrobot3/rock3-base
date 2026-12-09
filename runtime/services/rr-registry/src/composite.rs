@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 组合件装配清单（`modules/<名>/composite.toml`，三层 manifest 的 Composite 层）：
+//! 组合件装配清单（`rock3-modules/<名>/composite.toml`，三层 manifest 的 Composite 层）：
 //! 申报组合哪些件、暴露哪些注入面。
 //!
 //! 版本域：顶层 `schema_version` 归 [`RR3_COMPOSITE_SCHEMA_VERSION`]（=1），件级

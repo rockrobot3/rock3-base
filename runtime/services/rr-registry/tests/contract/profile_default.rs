@@ -11,8 +11,8 @@ use super::*;
 fn devices_mates_pinned() {
     let root = repo_root();
     let devices = rr_registry::rr3_dev_parse(
-        &std::fs::read_to_string(root.join("contracts/capability/devices.toml"))
-            .expect("读 contracts/capability/devices.toml"),
+        &std::fs::read_to_string(root.join("rock3-contracts/capability/devices.toml"))
+            .expect("读 rock3-contracts/capability/devices.toml"),
     );
     assert!(
         !devices.rr3_dev_is_empty(),
@@ -41,21 +41,21 @@ fn devices_mates_pinned() {
     }
 }
 
-/// profiles/index.toml 装配单集合 pin（ADR-0034 裁定 3；新增机型须同批改本 pin 与
+/// rock3-profiles/index.toml 装配单集合 pin（ADR-0034 裁定 3；新增机型须同批改本 pin 与
 /// 该机型的形状测试，C2 批K）。同时校验每份装配单 file 在册、顶层 machine 与索引一致。
 fn profile_set(root: &std::path::Path) {
-    let text = std::fs::read_to_string(root.join("profiles/index.toml"))
-        .expect("profiles/index.toml 必须存在（ADR-0034 裁定 3 产物）");
-    let idx: toml::Value = toml::from_str(&text).expect("profiles/index.toml 必须可解析");
+    let text = std::fs::read_to_string(root.join("rock3-profiles/index.toml"))
+        .expect("rock3-profiles/index.toml 必须存在（ADR-0034 裁定 3 产物）");
+    let idx: toml::Value = toml::from_str(&text).expect("rock3-profiles/index.toml 必须可解析");
     assert_eq!(
         idx.get("schema").and_then(toml::Value::as_integer),
         Some(1),
-        "profiles/index.toml schema 漂移"
+        "rock3-profiles/index.toml schema 漂移"
     );
     let entries = idx
         .get("profile")
         .and_then(toml::Value::as_array)
-        .expect("profiles/index.toml 缺 [[profile]]");
+        .expect("rock3-profiles/index.toml 缺 [[profile]]");
     let field = |e: &toml::Value, k: &str| {
         e.get(k)
             .and_then(toml::Value::as_str)
@@ -89,13 +89,13 @@ fn profile_set(root: &std::path::Path) {
             "pi4b-host|rig|host|pi4b-host|rigs/pi4b-host.toml".to_string(),
             "pi4b-solo|product|host|pi4b-solo|products/pi4b-solo.toml".to_string(),
         ],
-        "profiles/index.toml 装配单集合漂移（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）"
+        "rock3-profiles/index.toml 装配单集合漂移（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）"
     );
     // 每份装配单 file 必须在册，且顶层 machine 与索引一致（ADR-0034 裁定 3）
     for e in entries {
         let file = field(e, "file");
         let machine = field(e, "machine");
-        let p = root.join("profiles").join(&file);
+        let p = root.join("rock3-profiles").join(&file);
         let ptxt = std::fs::read_to_string(&p)
             .unwrap_or_else(|_| panic!("{} 必须存在（index 登记）", p.display()));
         let pv: toml::Value = toml::from_str(&ptxt).expect("装配单必须可解析");
@@ -255,7 +255,7 @@ fn def_real_modules() {
     profile_set(&root);
     let v = load_profile(
         &root,
-        "profiles/reference/default.toml",
+        "rock3-profiles/reference/default.toml",
         "reference/default.toml 必须可解析",
     );
     default_route(&v);
@@ -380,7 +380,7 @@ fn distro_body_layer() {
         module_manifest_values().into_iter().collect();
     let v = load_profile(
         &root,
-        "profiles/variants/distro.toml",
+        "rock3-profiles/variants/distro.toml",
         "variants/distro.toml 必须可解析",
     );
     distro_route(&v);

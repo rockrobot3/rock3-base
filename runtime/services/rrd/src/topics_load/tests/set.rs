@@ -132,7 +132,7 @@ owner = "rr3-sima"
 /// 在不在白名单里，不问它是不是契约原值——把契约某条 topic 的 kind 从 `stream` 改成
 /// 另一个合法值 `event`，形状自检照样过，owner 也比得出"没变"，两条分支都抓不到。
 /// 本用例刻意不走 `rr3_topics_load`（正确的 merge 造不出 kind 被改写的表），而是手写
-/// 一对 base/merged 代表"merge 退化后的产物"，直接打复验函数；同一对输入里的合法新增
+/// 一对 rock3-base/merged 代表"merge 退化后的产物"，直接打复验函数；同一对输入里的合法新增
 /// 对照组证明这条规则不会把"只加新 topic"一起否掉。
 #[test]
 fn contract_kind_rej() {

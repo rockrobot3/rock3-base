@@ -35,7 +35,7 @@ pub enum Rr3SlotState {
     Corrupt,
 }
 
-/// A/B 槽位名称（与 base/os/buildroot/board/radxa-zero3/genimage.cfg 的分区标签一致，
+/// A/B 槽位名称（与 rock3-base/os/buildroot/board/radxa-zero3/genimage.cfg 的分区标签一致，
 /// 由下方 include_str 守护用例逐字钉死）
 pub const RR3_OTA_SLOT_NAMES: [&str; 2] = ["rr_a", "rr_b"];
 
@@ -146,12 +146,12 @@ mod tests {
     ///
     /// include_str! 把布局文件拉进编译：文件改名/移动则**编译**失败（守存在），
     /// 标签改动则本用例**测试**失败（守一致）——"文档说 rr_a、代码用 rr_x"
-    /// 的分家在结构上不可能发生（base/ota/README.md 的承诺由此兑现）。
+    /// 的分家在结构上不可能发生（rock3-base/ota/README.md 的承诺由此兑现）。
     /// 容量是构建期占位符（post-image.sh 注入），不在本用例关心范围内。
     #[test]
     fn ota_labels_match_cfg() {
         const GENIMAGE: &str =
-            include_str!("../../../../../base/os/buildroot/board/radxa-zero3/genimage.cfg");
+            include_str!("../../../../../rock3-base/os/buildroot/board/radxa-zero3/genimage.cfg");
 
         // 从 cfg 文本里抓出全部 `label = "X"`（逐段扫描，不引正则依赖）
         let mut labels_in_cfg: Vec<&str> = Vec::new();

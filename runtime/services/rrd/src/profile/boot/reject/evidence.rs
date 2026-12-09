@@ -10,7 +10,7 @@ use crate::profile::model::{Rr3Domain, Rr3Profile};
 /// [`rr_ipc::evidence::rr3_evidence_verify`](rr_ipc::evidence::rr3_evidence_verify)
 /// 四道核（形制 → 文件存在 → frontmatter 六键 → form 与目录一致；形制半边已在
 /// [`crate::profile::rr3_profile_parse`] 的 ⑥-e 拒，此处只补需要文件系统的后三道）。`root` =
-/// 证据容器根（仓内上下文为 `docs/evidence`）。armed=false 域零波及（evidence 恒为
+/// 证据容器根（仓内上下文为 `rock3-docs/evidence`）。armed=false 域零波及（evidence 恒为
 /// 显式 `"none"`，形状半边已保证成对）。返回逐条点名文案，调用方 fail-closed
 /// （任一条即拒装载，无豁免通道——§6.1 校验纪律）。
 pub fn rr3_evidence_check(root: &Path, profile: &Rr3Profile) -> Vec<String> {

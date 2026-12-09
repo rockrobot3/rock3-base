@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 description = "OTA 槽位查看/切换 CLI（0.0.3 批D：switch/factory 引导配置改写实装；回滚链属板上件）"
 
-# 独立工程：base/ota 不在 base/runtime workspace 内
+# 独立工程：rock3-base/ota 不在 rock3-base/runtime workspace 内
 [workspace]
 
 [[bin]]

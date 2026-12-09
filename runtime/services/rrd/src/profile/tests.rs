@@ -30,33 +30,38 @@ use fixtures::*;
 #[test]
 fn runtime_set_pinned() {
     let distro = rr3_profile_parse(include_str!(
-        "../../../../../../profiles/variants/distro.toml"
+        "../../../../../../rock3-profiles/variants/distro.toml"
     ))
     .expect("真仓 distro 装配单必须合法");
-    let t = rr3_truth_set(&distro, "profiles/variants/distro.toml", "distro");
+    let t = rr3_truth_set(&distro, "rock3-profiles/variants/distro.toml", "distro");
     assert_eq!(
         t.files,
         vec![
-            "profiles/variants/distro.toml",
-            "contracts/messaging/topics.toml",
-            "contracts/capability/slots.toml",
-            "contracts/capability/roles.toml",
-            "contracts/capability/devices.toml",
-            "hardware/soc/rk3566.toml",
-            "hardware/machines/distro.toml",
+            "rock3-profiles/variants/distro.toml",
+            "rock3-contracts/messaging/topics.toml",
+            "rock3-contracts/capability/slots.toml",
+            "rock3-contracts/capability/roles.toml",
+            "rock3-contracts/capability/devices.toml",
+            "rock3-hardware/soc/rk3566.toml",
+            "rock3-hardware/machines/distro.toml",
         ]
     );
-    assert_eq!(t.dirs, vec!["hardware/machines/axis"]);
+    assert_eq!(t.dirs, vec!["rock3-hardware/machines/axis"]);
     let rtos = rr3_profile_parse(include_str!(
-        "../../../../../../profiles/variants/esp32-mini.toml"
+        "../../../../../../rock3-profiles/variants/esp32-mini.toml"
     ))
     .expect("真仓 esp32-mini 装配单必须合法");
-    let t2 = rr3_truth_set(&rtos, "profiles/variants/esp32-mini.toml", "esp32-mini");
+    let t2 = rr3_truth_set(
+        &rtos,
+        "rock3-profiles/variants/esp32-mini.toml",
+        "esp32-mini",
+    );
     assert!(
-        t2.files.contains(&"hardware/soc/esp32.toml".to_string()),
+        t2.files
+            .contains(&"rock3-hardware/soc/esp32.toml".to_string()),
         "chip 选册成员随装配单 [platform].chip 变（esp32-mini → esp32）"
     );
-    assert_eq!(t2.dirs, vec!["hardware/machines/axis"]);
+    assert_eq!(t2.dirs, vec!["rock3-hardware/machines/axis"]);
 }
 
 /// 缺顶层 `machine` 键必须明确报错（不得静默回落装配单文件名 stem）。
@@ -70,7 +75,7 @@ fn machine_key_required() {
     assert!(e.contains("no-machine.toml"), "报错须带装配单路径: {e}");
 }
 
-/// `machine` 覆盖生效：给定覆盖名时接线档取 `hardware/machines/<覆盖名>.toml`，
+/// `machine` 覆盖生效：给定覆盖名时接线档取 `rock3-hardware/machines/<覆盖名>.toml`，
 /// 缺省仍读装配单顶层 machine。
 #[test]
 fn machine_override_wins() {
@@ -102,14 +107,14 @@ fn machine_override_wins() {
 #[test]
 fn truth_set_same_set() {
     let distro = rr3_profile_parse(include_str!(
-        "../../../../../../profiles/variants/distro.toml"
+        "../../../../../../rock3-profiles/variants/distro.toml"
     ))
     .expect("真仓 distro 装配单必须合法");
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let profile_path = repo.join("profiles/variants/distro.toml");
-    let contracts_dir = repo.join("contracts");
-    let wiring_path = repo.join("hardware/machines/distro.toml");
-    let t = rr3_truth_set(&distro, "profiles/variants/distro.toml", "distro");
+    let profile_path = repo.join("rock3-profiles/variants/distro.toml");
+    let contracts_dir = repo.join("rock3-contracts");
+    let wiring_path = repo.join("rock3-hardware/machines/distro.toml");
+    let t = rr3_truth_set(&distro, "rock3-profiles/variants/distro.toml", "distro");
     let locs = rr3_truth_locations(
         &profile_path,
         &contracts_dir,

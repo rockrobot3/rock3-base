@@ -62,12 +62,12 @@ fn depends_consumer() {
 
 #[test]
 fn every_set_acyclic() {
-    // CI 全集补位：单件校验不再判"未知能力"（ADR-0009 裁定 1），modules/ 六模块
+    // CI 全集补位：单件校验不再判"未知能力"（ADR-0009 裁定 1），rock3-modules/ 六模块
     // 的整体依赖面必须在仲裁层过——否则要等 rrd boot 才暴露
-    let modules = repo_root().join("modules");
+    let modules = repo_root().join("rock3-modules");
     let mut facts = Vec::new();
     for entry in std::fs::read_dir(&modules)
-        .expect("读不到 modules/ 目录")
+        .expect("读不到 rock3-modules/ 目录")
         .filter_map(|e| e.ok())
     {
         let m = entry.path().join("module.toml");
@@ -78,7 +78,7 @@ fn every_set_acyclic() {
             );
         }
     }
-    assert_eq!(facts.len(), 6, "modules/ 模块集合漂移");
+    assert_eq!(facts.len(), 6, "rock3-modules/ 模块集合漂移");
     let order = rr_registry::rr3_boot_order(&facts).expect("六模块依赖面必须可满足且无环");
     assert_eq!(order.len(), 6, "{order:?}");
 }

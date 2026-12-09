@@ -9,7 +9,7 @@ use std::vec::Vec;
 fn schema_json() -> serde_json::Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/wire/envelope.schema.json"
+        "/../../../../rock3-contracts/wire/envelope.schema.json"
     );
     let raw =
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("读不到契约文件 {path}: {e}"));
@@ -87,13 +87,13 @@ fn header_rej_bad_magic() {
 
 /// 与 golden 向量逐字节一致，且 decode→encode 往返无损。
 /// 这是**同机**字节基准（IPC-T-001 侧）；IPC-T-003 要求的 x86↔aarch64 交叉编译等值
-/// 由契约外对拍脚本 `tools/ci/platform/ipct003.sh` 承载（CI ipct003 job `--strict` 四路全绿，
-/// 2026-10-11 起 IPC-T-003 已移入 `contracts/wire/envelope.schema.json` 的 coverage）。
+/// 由契约外对拍脚本 `rock3-tools/ci/platform/ipct003.sh` 承载（CI ipct003 job `--strict` 四路全绿，
+/// 2026-10-11 起 IPC-T-003 已移入 `rock3-contracts/wire/envelope.schema.json` 的 coverage）。
 #[test]
 fn header_golden_vector() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contracts/wire/golden/event-header-128.hex"
+        "/../../../../rock3-contracts/wire/golden/event-header-128.hex"
     );
     let text = std::fs::read_to_string(path).expect("读不到 golden hex");
     let golden = hex_to_bytes(text.trim());

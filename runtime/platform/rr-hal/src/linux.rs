@@ -3,7 +3,7 @@
 //!
 //! 编译门是双重的：`target_os = "linux"` **且** `alsa` feature（Cargo.toml 的目标门控依赖）。
 //! 板上真实设备（ES8388 codec 经 ALSA 暴露）的回放/采集验证属板上收口事项，主机 CI
-//! （macOS）不编译本文件——这里是"代码与配置就绪"，真机验证见 docs/status.md 登记。
+//! （macOS）不编译本文件——这里是"代码与配置就绪"，真机验证见 rock3-docs/status.md 登记。
 //!
 //! 实现要点：`open` 用 hw_params 固定 16bit 交错 S16 / 声道数 / 采样率（与
 //! [`crate::Rr3AudioCfg`] 一一对应），之后 `readi`/`writei` 阻塞搬运。运行期

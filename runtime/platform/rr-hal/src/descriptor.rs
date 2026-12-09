@@ -5,7 +5,7 @@
 //! 注入 `RR3_HAL_BINDINGS`；`RR3_HAL_*` 环境变量只是现场救场的**应急覆盖**（同键 env
 //! 赢）。两者都没有的键一律 **fail-closed**：对应能力面落占位后端显式回错——"板 = 数据"。
 //!
-//! 分层：`profiles/<机型>.toml` 是人写数据源（rrd 点名形状错误）；本模块是运行期消费端，键义与取值域在此裁。
+//! 分层：`rock3-profiles/<机型>.toml` 是人写数据源（rrd 点名形状错误）；本模块是运行期消费端，键义与取值域在此裁。
 //!
 //! 键集纪律：`[hardware]` **不扩键**，扩键/扩 role 走契约级评审，且必须本文件、
 //! `rr3_env_override_map`、`RR3_ASSEMBLE_DESC_KEYS` 与 `tests/contract.rs` 四处同批。
@@ -55,7 +55,7 @@ pub struct Rr3HalBindings {
     /// 与 `i2c_bus` 两键齐备 = 显示面走 OLED 档；缺一回落 `spi_device`。
     pub oled_addr: Option<u8>,
     /// I2C 数据线 GPIO 编号（板侧自愈路径；esp32-mini = 21，真值源
-    /// profiles/variants/esp32-mini.toml [hardware]，经桥 rr3.set_bindings 注入板侧）
+    /// rock3-profiles/variants/esp32-mini.toml [hardware]，经桥 rr3.set_bindings 注入板侧）
     pub i2c_sda: Option<u8>,
     /// I2C 时钟线 GPIO 编号（板侧自愈路径；esp32-mini = 22）
     pub i2c_scl: Option<u8>,

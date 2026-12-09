@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use support::*;
 
 /// 装配单：connect 两格位各绑 rr3-connect、enabled_slots 与 bindings 互认领。
-/// 格位名取自真 `contracts/capability/slots.toml`（net.online 是基础层 base 格，绑它致命，
+/// 格位名取自真 `rock3-contracts/capability/slots.toml`（net.online 是基础层 base 格，绑它致命，
 /// e2e_profile 钉过——这里只绑身体层两格）。schema_version=2 起三新段必填
 ///（[platform]/[supplies]/[slots]，ADR-0018 修订 1）；schema_version=3 起 [[pin]] 进场
 ///（增补轮六批N1）——本夹具不声明 [pins]，校验②只记 role_missing 非致命，boot 照常。
@@ -43,7 +43,7 @@ rr3-connect = ["net.wifi"]
 "#,
 );
 
-/// config 夹具：与仓内 `modules/rr3-connect/config.toml` 同形状（main.rs 的
+/// config 夹具：与仓内 `rock3-modules/rr3-connect/config.toml` 同形状（main.rs 的
 /// `config_parse_covers_repo_shape` 钉过同形状解析，漂移当场红）。周期压短让
 /// 观察者在用例寿命内拿到多拍周期流（seq 严格递增的判据靠它）。
 /// 0.0.5 批I N-2/N-6 对齐：timeout_ms 在 wifi 段（必填），session 段与

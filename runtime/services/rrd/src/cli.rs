@@ -42,7 +42,7 @@ pub struct RrdConfig {
     pub contracts: Option<PathBuf>,
     /// 物理机器覆盖（`--machine <name>`）：缺省 None = 用装配单顶层 `machine`；
     /// 给定时以它为准（同一装配单对多台物理机），用于定位
-    /// `hardware/machines/<machine>.toml` 与轴档机型前缀。
+    /// `rock3-hardware/machines/<machine>.toml` 与轴档机型前缀。
     pub machine: Option<String>,
 }
 

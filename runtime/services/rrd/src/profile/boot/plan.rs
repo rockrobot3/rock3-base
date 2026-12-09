@@ -43,7 +43,7 @@ pub(crate) fn rr3_axis_files_load(
 }
 
 /// axis 目录下的本机 `.toml` 档路径（读不到目录 = 零份），排序保确定性。
-/// 共享 `hardware/machines/axis/` 后按文件名 `<machine>-` 前缀隔离：只取本机型的
+/// 共享 `rock3-hardware/machines/axis/` 后按文件名 `<machine>-` 前缀隔离：只取本机型的
 /// 轴档案（`<machine>-<axis>.toml`），别机档案不参与本机投影。
 fn rr3_axis_paths(axis_dir: &Path, machine: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(axis_dir) else {
@@ -183,15 +183,23 @@ pub const RR3_CONTRACT_BOOKS: [&str; 4] = [
     "capability/devices.toml",
 ];
 
-/// 平台事实表目录：契约仓只留 schema，取值住 `hardware/soc/`（ADR-0033/0034）。
+/// 平台事实表目录：契约仓只留 schema，取值住 `rock3-hardware/soc/`（ADR-0033/0034）。
 /// 以 `--contracts` 落点为锚向上取安装根（仓内 `contracts` 与装机
 /// `/usr/lib/rockrobot3/contracts` 同一相对关系）。
 pub fn rr3_platform_dir(contracts_dir: &std::path::Path) -> std::path::PathBuf {
-    contracts_dir
-        .parent()
-        .unwrap_or(contracts_dir)
-        .join("hardware")
-        .join("soc")
+    rr3_layout_dir(contracts_dir.parent().unwrap_or(contracts_dir), "hardware").join("soc")
+}
+
+/// 布局目录解析：仓内挂载目录与远程仓名一致（`rock3-hardware/`、`rock3-modules/`、
+/// `rock3-profiles/` 等），装机布局仍用裸名（`hardware/`、`modules/`、`profiles/`）。
+/// 优先取仓内名，不存在再回退装机名——两侧调用点不必各自判布局。
+pub(crate) fn rr3_layout_dir(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let repo = root.join(format!("rock3-{name}"));
+    if repo.is_dir() {
+        repo
+    } else {
+        root.join(name)
+    }
 }
 
 /// 装载消费真值集清单（增补轮六 基-25／实-12：全仓唯一一份，三处消费方判等——
@@ -216,13 +224,17 @@ pub struct Rr3RuntimeTruthSet {
 /// 基准（包内布局口径），`rr3_truth_set`（装载面清单）与
 /// [`rr3_truth_locations`]（boot 记账定位）都消费它——成员名两处各自
 /// 手写即漂移温床，收在这里后成员集判等只差"函数返回值相等"一条单测（⑨-z 判据）。
-/// `profile_rel` 是装配单相对仓根／安装根的路径（含 `profiles/` 子目录，如
-/// `profiles/reference/default.toml`）；`machine` 决定接线档与轴档机型前缀。
+/// `profile_rel` 是装配单相对仓根／安装根的路径（含 `rock3-profiles/` 子目录，如
+/// `rock3-profiles/reference/default.toml`）；`machine` 决定接线档与轴档机型前缀。
 fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> {
     let mut names = vec![profile_rel.to_string()];
-    names.extend(RR3_CONTRACT_BOOKS.iter().map(|b| format!("contracts/{b}")));
-    names.push(format!("hardware/soc/{}", rr3_platform_file(chip)));
-    names.push(format!("hardware/machines/{machine}.toml"));
+    names.extend(
+        RR3_CONTRACT_BOOKS
+            .iter()
+            .map(|b| format!("rock3-contracts/{b}")),
+    );
+    names.push(format!("rock3-hardware/soc/{}", rr3_platform_file(chip)));
+    names.push(format!("rock3-hardware/machines/{machine}.toml"));
     names
 }
 
@@ -231,8 +243,8 @@ fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> 
 /// 最终机型名，不得回落到装配单文件名 stem。
 pub fn rr3_truth_set(p: &Rr3Profile, profile_rel: &str, machine: &str) -> Rr3RuntimeTruthSet {
     Rr3RuntimeTruthSet {
-        files: rr3_truth_names(profile_rel, &p.platform_chip, machine),
-        dirs: vec!["hardware/machines/axis".to_string()],
+        files: rr3_truth_names(&rr3_member_rel(profile_rel), &p.platform_chip, machine),
+        dirs: vec!["rock3-hardware/machines/axis".to_string()],
     }
 }
 
@@ -248,7 +260,7 @@ pub(crate) fn rr3_machine_ok(machine: &str) -> bool {
 }
 
 /// 从装配单文件读顶层 `machine` 键；读不到/缺键/坏值都带路径点名报错。
-/// machine 直接拼进 `hardware/machines/<machine>.toml`，缺键不回落文件名，
+/// machine 直接拼进 `rock3-hardware/machines/<machine>.toml`，缺键不回落文件名，
 /// 避免"换目录即换机型"的隐式耦合。
 pub fn rr3_profile_machine(path: &Path) -> Result<String, String> {
     crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX)
@@ -271,11 +283,14 @@ pub fn rr3_profile_machine(path: &Path) -> Result<String, String> {
         })
 }
 
-/// 装配单须在 `<root>/profiles/` 下（可再套一层 kind 目录）；取 `profiles`
-/// 组件的父目录作为仓根／安装根，推不出即点名。
+/// 装配单须在 `<root>/profiles/` 或仓内 `<root>/rock3-profiles/` 下（可再套一层
+/// kind 目录）；取该组件的父目录作为仓根／安装根，推不出即点名。
 pub(crate) fn rr3_profiles_root(abs: &Path) -> Result<&Path, String> {
     abs.ancestors()
-        .find(|a| a.file_name().is_some_and(|n| n == "profiles"))
+        .find(|a| {
+            a.file_name()
+                .is_some_and(|n| n == "profiles" || n == "rock3-profiles")
+        })
         .and_then(Path::parent)
         .ok_or_else(|| {
             format!(
@@ -285,7 +300,16 @@ pub(crate) fn rr3_profiles_root(abs: &Path) -> Result<&Path, String> {
         })
 }
 
-/// 装配单相对仓根／安装根的成员名（`profiles/...`，正斜杠分隔）。`root` 由
+/// 成员名统一为仓内布局口径（`rock3-profiles/...`）：装机根下装配单相对路径是
+/// `profiles/...`，成员名仍按仓内口径输出，保证 `rr3_truth_set` 与 boot 记账判等。
+fn rr3_member_rel(profile_rel: &str) -> String {
+    match profile_rel.split_once('/') {
+        Some(("profiles", rest)) => format!("rock3-profiles/{rest}"),
+        _ => profile_rel.to_string(),
+    }
+}
+
+/// 装配单相对仓根／安装根的成员名（`rock3-profiles/...`，正斜杠分隔）。`root` 由
 /// [`rr3_profiles_root`] 给出、必为 `abs` 的祖先，故 `strip_prefix` 不会失败。
 fn rr3_profile_rel(abs: &Path, root: &Path) -> String {
     let rel = abs.strip_prefix(root).unwrap_or(abs);
@@ -299,7 +323,7 @@ fn rr3_profile_rel(abs: &Path, root: &Path) -> String {
 /// 口径）+ boot 实际定位路径（本机口径，自检复演重读的就是它）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3TruthSetLocation {
-    /// 相对成员名（如 `contracts/messaging/topics.toml`；ctl 应答 truth_set 段点名用）
+    /// 相对成员名（如 `rock3-contracts/messaging/topics.toml`；ctl 应答 truth_set 段点名用）
     pub member: String,
     /// 本机定位路径（boot 臂输入映射产物；`--profile` 任意路径、`--contracts`
     /// 运行期落点都在这里如实记账，不假设包内布局）
@@ -309,8 +333,8 @@ pub struct Rr3TruthSetLocation {
 /// boot 臂真值集定位派生（基-40 件一②，机制面）：按成员名单点生成七条相对名，
 /// 再按 boot 臂输入映射本机实际路径——装配单本体 = `--profile` 定位、契约四册与
 /// 平台事实表 = `--contracts` join、接线档 = 接线布局推导产物。装配单成员名取
-/// `profiles/` 组件之后的相对路径（支持 kind 子目录）；`machine` 是最终机型名
-/// （`--machine` 覆盖后），决定 `hardware/machines/<machine>.toml` 成员名。任何
+/// `rock3-profiles/` 组件之后的相对路径（支持 kind 子目录）；`machine` 是最终机型名
+/// （`--machine` 覆盖后），决定 `rock3-hardware/machines/<machine>.toml` 成员名。任何
 /// 一条定位失败都带因报 Err（调用点在 boot 链验收之后，正常到不了这里——失败即
 /// 文件系统级异常，fail-closed 不带病记账）。
 pub fn rr3_truth_locations(
@@ -321,7 +345,7 @@ pub fn rr3_truth_locations(
     machine: &str,
 ) -> Result<Vec<Rr3TruthSetLocation>, String> {
     let abs = rr3_profile_abs(profile_path)?;
-    let profile_rel = rr3_profile_rel(&abs, rr3_profiles_root(&abs)?);
+    let profile_rel = rr3_member_rel(&rr3_profile_rel(&abs, rr3_profiles_root(&abs)?));
     let names = rr3_truth_names(&profile_rel, chip, machine);
     // 与 names 同序逐条映射（成员名生成与定位映射一一对应，错位即成员集判等红）
     let paths = rr3_truth_paths(&abs, contracts_dir, wiring_path, chip);

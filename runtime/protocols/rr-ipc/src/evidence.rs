@@ -57,7 +57,7 @@ fn rr3_ref_form_ok(form: &str) -> bool {
         && !form.contains('\\')
 }
 
-/// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `docs/evidence`），
+/// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `rock3-docs/evidence`），
 /// `reference`＝`<形态>/<编号>`。四道判据全过才返回 `Ok(())`：
 ///
 /// 1. 形制（[`rr3_evidence_ref_ok`]）；

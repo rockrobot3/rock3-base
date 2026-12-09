@@ -230,7 +230,7 @@ fn full_mfts_no_miss() {
         assert_eq!(
             boot.manifests[i],
             Path::new(&modules_root)
-                .join("modules")
+                .join("rock3-modules")
                 .join(name)
                 .join("module.toml"),
             "manifest 路径必须按 modules-root 解析且升序"

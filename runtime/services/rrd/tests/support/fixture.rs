@@ -5,7 +5,7 @@ use super::*;
 
 // ---------- 真模块夹具（e2e_audio_chain 起，多个真模块 e2e 共用）----------
 
-/// 仓根（CARGO_MANIFEST_DIR = base/runtime/services/rrd，上溯四级）
+/// 仓根（CARGO_MANIFEST_DIR = rock3-base/runtime/services/rrd，上溯四级）
 pub fn rr3_repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
 }
@@ -25,7 +25,7 @@ pub struct E2eRoot {
 }
 
 impl E2eRoot {
-    /// 建根：清 pid 复用留下的上次残根，铺 profiles/ 一级。
+    /// 建根：清 pid 复用留下的上次残根，铺 rock3-profiles/ 一级。
     pub fn rr3_new(scenario: &str, tag: &str) -> E2eRoot {
         let dir =
             std::env::temp_dir().join(format!("rr3-{scenario}-e2e-{}-{tag}", std::process::id()));
@@ -34,7 +34,7 @@ impl E2eRoot {
         E2eRoot { dir }
     }
 
-    /// 落一份装配单，并同批 stage 接线档（hardware/machines/<machine>.toml）：
+    /// 落一份装配单，并同批 stage 接线档（rock3-hardware/machines/<machine>.toml）：
     /// 装载期校验⑦要求装机档必在。
     pub fn rr3_write_profile(&self, text: &str) -> PathBuf {
         let p = self.dir.join("profiles").join("default.toml");
@@ -73,7 +73,7 @@ pub fn rr3_build_module_bin(name: &str) -> PathBuf {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let manifest = rr3_repo_root()
-        .join("modules")
+        .join("rock3-modules")
         .join(name)
         .join("Cargo.toml");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -146,7 +146,7 @@ fn rr3_cargo_artifact(cargo: &str, manifest: &Path, name: &str) -> PathBuf {
 /// 落盘由调用方决定（--manifest 直驱落 /tmp 唯一路；profile 正门写进 modules-root 布局）。
 pub fn rr3_module_manifest_text(name: &str, bin: &Path) -> String {
     let src = rr3_repo_root()
-        .join("modules")
+        .join("rock3-modules")
         .join(name)
         .join("module.toml");
     let text = std::fs::read_to_string(&src)

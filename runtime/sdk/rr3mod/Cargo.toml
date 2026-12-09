@@ -1,4 +1,4 @@
-# base/runtime/sdk/rr3mod/Cargo.toml（书写风格与 rr-bus-api/Cargo.toml 同款；批N25 件一
+# rock3-base/runtime/sdk/rr3mod/Cargo.toml（书写风格与 rr-bus-api/Cargo.toml 同款；批N25 件一
 # §1.2-1 依赖面订正：承载客户端真身在 rr-bus-api（基-35 窄化②），rr-hal 无读者裁撤）
 [package]
 name = "rr3mod"

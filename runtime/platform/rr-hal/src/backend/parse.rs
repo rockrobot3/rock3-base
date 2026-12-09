@@ -16,7 +16,7 @@ pub fn rr3_i2c_addr_parse(s: &str) -> Option<u8> {
 /// 角色对应的线偏移应急 env 键（`led` → `RR3_HAL_GPIO_LED_LINE`、
 /// `relay` → `RR3_HAL_GPIO_RELAY_LINE`）。取值十进制非负整数；role 仅认
 /// 非空 ASCII 字母数字（防拼出怪键），不认返回 `None`。线偏移的**真值**在描述符
-/// （`profiles/<机>.toml` [hardware] 的 `gpio_led_line`/`gpio_relay_line`，
+/// （`rock3-profiles/<机>.toml` [hardware] 的 `gpio_led_line`/`gpio_relay_line`，
 /// R8 预算表参考机 GPIO4/17）——本组 env 只是应急覆盖，两处都没给时数字输出面
 /// 落占位显式回错（fail-closed，批D④ 收口，不再有代码缺省）。白名单外的 role
 /// 无键无绑定（`None`）。独立成纯函数：键拼装可单测，选择函数里只留合成与选路。

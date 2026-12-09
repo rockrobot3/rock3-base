@@ -8,7 +8,7 @@ fn contract() -> std::path::PathBuf {
     Path::new(RR3_CONTRACT_TOPICS_PATH).to_path_buf()
 }
 
-/// 真·夹具叠加层（随仓库提交的那份）：rrd 的上一级即 base/runtime/tests/fixtures
+/// 真·夹具叠加层（随仓库提交的那份）：rrd 的上一级即 rock3-base/runtime/tests/fixtures
 fn fixture_overlay() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sim-topics.toml")
 }

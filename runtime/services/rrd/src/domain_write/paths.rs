@@ -8,14 +8,14 @@ use super::*;
 /// 同源即无第二真值点）。任一必需成员缺 = 记账形状破，拒（fail-closed）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rr3DomainWritePaths {
-    /// 装配单（`profiles/<stem>.toml` 记账成员）
+    /// 装配单（`rock3-profiles/<stem>.toml` 记账成员）
     pub profile: PathBuf,
     pub slots: PathBuf,
     pub roles: PathBuf,
     pub devices: PathBuf,
-    /// 机型接线档（`hardware/machines/<stem>.toml` 记账成员；axis 落点的目录锚）
+    /// 机型接线档（`rock3-hardware/machines/<stem>.toml` 记账成员；axis 落点的目录锚）
     pub wiring: PathBuf,
-    /// 平台事实表目录（`hardware/soc/<chip>.toml` 记账成员的父目录）
+    /// 平台事实表目录（`rock3-hardware/soc/<chip>.toml` 记账成员的父目录）
     pub platform_dir: PathBuf,
 }
 
@@ -34,18 +34,18 @@ enum Rr3PathSlot {
 /// 分类单点在这里，主循环只做"放位"，成员口径变化只改这一处。
 fn rr3_path_slot(member: &str) -> Option<Rr3PathSlot> {
     // 前缀/后缀成对判据（表驱动：成员口径变化只改这张表）。
-    // 机型册扁平为 `hardware/machines/<machine>.toml`；真值集只登记机型文件与
+    // 机型册扁平为 `rock3-hardware/machines/<machine>.toml`；真值集只登记机型文件与
     // axis 目录，不含 axis 目录下的 `.toml`，故本规则不会误匹配轴档案。
     let rules = [
-        ("profiles/", ".toml", Rr3PathSlot::Profile),
-        ("hardware/machines/", ".toml", Rr3PathSlot::Wiring),
+        ("rock3-profiles/", ".toml", Rr3PathSlot::Profile),
+        ("rock3-hardware/machines/", ".toml", Rr3PathSlot::Wiring),
     ];
     for (prefix, suffix, slot) in rules {
         if member.starts_with(prefix) && member.ends_with(suffix) {
             return Some(slot);
         }
     }
-    let Some(rest) = member.strip_prefix("hardware/soc/") else {
+    let Some(rest) = member.strip_prefix("rock3-hardware/soc/") else {
         return rr3_slot_book(member, &crate::profile::RR3_CONTRACT_BOOKS);
     };
     rest.ends_with(".toml").then_some(Rr3PathSlot::Platform)
@@ -58,7 +58,7 @@ fn rr3_slot_book(member: &str, books: &[&str; 4]) -> Option<Rr3PathSlot> {
         (2, Rr3PathSlot::Roles),
         (3, Rr3PathSlot::Devices),
     ] {
-        if member.strip_prefix("contracts/") == Some(books[idx]) {
+        if member.strip_prefix("rock3-contracts/") == Some(books[idx]) {
             return Some(slot);
         }
     }
@@ -69,28 +69,36 @@ fn rr3_slot_book(member: &str, books: &[&str; 4]) -> Option<Rr3PathSlot> {
 /// 内部按 contracts 目录读）。
 pub fn rr3_write_paths(truth_set: &[Rr3TruthSetEntry]) -> Result<Rr3DomainWritePaths, String> {
     Ok(Rr3DomainWritePaths {
-        profile: rr3_path_at(truth_set, Rr3PathSlot::Profile, "profiles/<stem>.toml")?,
+        profile: rr3_path_at(
+            truth_set,
+            Rr3PathSlot::Profile,
+            "rock3-profiles/<stem>.toml",
+        )?,
         slots: rr3_path_at(
             truth_set,
             Rr3PathSlot::Slots,
-            "contracts/capability/slots.toml",
+            "rock3-contracts/capability/slots.toml",
         )?,
         roles: rr3_path_at(
             truth_set,
             Rr3PathSlot::Roles,
-            "contracts/capability/roles.toml",
+            "rock3-contracts/capability/roles.toml",
         )?,
         devices: rr3_path_at(
             truth_set,
             Rr3PathSlot::Devices,
-            "contracts/capability/devices.toml",
+            "rock3-contracts/capability/devices.toml",
         )?,
         wiring: rr3_path_at(
             truth_set,
             Rr3PathSlot::Wiring,
-            "hardware/machines/<stem>.toml",
+            "rock3-hardware/machines/<stem>.toml",
         )?,
-        platform_dir: rr3_path_at(truth_set, Rr3PathSlot::Platform, "hardware/soc/<chip>.toml")?,
+        platform_dir: rr3_path_at(
+            truth_set,
+            Rr3PathSlot::Platform,
+            "rock3-hardware/soc/<chip>.toml",
+        )?,
     })
 }
 

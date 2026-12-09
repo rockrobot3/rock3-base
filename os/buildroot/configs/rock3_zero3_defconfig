@@ -1,8 +1,8 @@
 # rockrobot3 —— Radxa ZERO 3（RK3566）Buildroot defconfig
 #
 # 架构裁定：ADR-0001（Buildroot 主路线 + Linux 6.6 mainline + Radxa ZERO 3）。
-# 分区布局的事实源：base/os/buildroot/board/radxa-zero3/genimage.cfg（标签唯一事实源在
-# base/runtime/protocols/rr-ota/src/lib.rs，由 cargo test -p rr-ota 的 include_str 守护钉死）。
+# 分区布局的事实源：rock3-base/os/buildroot/board/radxa-zero3/genimage.cfg（标签唯一事实源在
+# rock3-base/runtime/protocols/rr-ota/src/lib.rs，由 cargo test -p rr-ota 的 include_str 守护钉死）。
 #
 # 档位说明（诚实边界）：本文件是"结构就绪"档——配置逻辑本机可评审，全量 make
 # 构建只能在 Linux/容器侧进行（本仓库开发机为 macOS）。**2026-11-16 核对**：
@@ -62,7 +62,7 @@ BR2_TARGET_UBOOT_NEEDS_DTC=y
 BR2_TARGET_UBOOT_NEEDS_PYLIBFDT=y
 BR2_TARGET_UBOOT_NEEDS_PYELFTOOLS=y
 # defconfig 打开了 CONFIG_TOOLS_MKEFICAPSULE，宿主需要 gnutls 开发头；
-# 缺它时 tools/mkeficapsule.c 报 fatal error: gnutls/gnutls.h（2026-11-17 实测）。
+# 缺它时 rock3-tools/mkeficapsule.c 报 fatal error: gnutls/gnutls.h（2026-11-17 实测）。
 BR2_TARGET_UBOOT_NEEDS_GNUTLS=y
 # RK3566 需要 idbloader.img（SPL+TPL 合体）与 u-boot.itb 两级产物，
 # 布局中的烧写偏移见 genimage.cfg（板上核对项）。
@@ -93,7 +93,7 @@ BR2_PACKAGE_ALSA_LIB=y
 BR2_PACKAGE_ALSA_UTILS=y
 # 不装 python3（2026-11-28 批337）：brain 自 ADR-0017 起是 Rust 二进制，镜像装配的
 # 六个模块全是 ELF；目标侧零 python 消费者（post-build/post-image 与镜像内容断言
-# 都在宿主执行，`git grep python3 -- base/os/buildroot tools/ci` 只剩宿主依赖行）。
+# 都在宿主执行，`git grep python3 -- rock3-base/os/buildroot rock3-tools/ci` 只剩宿主依赖行）。
 # 复核判据：新增目标侧脚本若真要 python3，必须同批把上面这条 grep 结论写进评审，
 # 不允许按印象加回。
 

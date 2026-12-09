@@ -11,7 +11,7 @@
 //! 本版本**明确不做**（不 claim 板上语义）：U-Boot 环境变量写侧
 //!（`fw_setenv` bootcount/bootlimit/altbootcmd/upgrade_available——回滚链的
 //! 一次性兜底）与块设备/挂载探测。这些是板上件，随板上批次过 cfg(linux) 门
-//! 实装；标准语义与板上核对项清单登记在 `docs/design/分区布局与OTA槽位.md` 增补段。
+//! 实装；标准语义与板上核对项清单登记在 `rock3-docs/design/分区布局与OTA槽位.md` 增补段。
 
 use std::path::Path;
 
@@ -246,7 +246,7 @@ mod tests {
 
     /// 真工件逐字对拍基准（buildroot 板级目录的那份；文件挪动即编译失败）
     const REAL: &str =
-        include_str!("../../../../../base/os/buildroot/board/radxa-zero3/extlinux.conf");
+        include_str!("../../../../../rock3-base/os/buildroot/board/radxa-zero3/extlinux.conf");
 
     /// 临时目录守卫：断言 panic 后 /tmp 不留残迹（rrd e2e 的 Root 同款纪律）
     struct TmpDir(PathBuf);

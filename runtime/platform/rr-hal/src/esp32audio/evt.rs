@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use super::RR3_HOST_TASK;
 
-/// 音频 PCM 上行主题（在册 stream L1：contracts/messaging/topics.toml；事实源
-/// modules/rr3-sense composite::`RR3_PCM_TOPIC`，本 crate 不加依赖边，同值锚定）。
+/// 音频 PCM 上行主题（在册 stream L1：rock3-contracts/messaging/topics.toml；事实源
+/// rock3-modules/rr3-sense composite::`RR3_PCM_TOPIC`，本 crate 不加依赖边，同值锚定）。
 pub(super) const RR3_AUDIO_TOPIC: &str = "rr3-sense/audio/pcm";
 /// 坏帧打点周期：首条立即点名（证明坏帧形态），其后每累计 `RR3_ERR_LOG_EVERY`
 /// 条记一次。此前按 3 取模是持续误码时每 3 帧刷一条——线面整段坏掉时会变成日志
@@ -117,7 +117,7 @@ fn rr3_evt_topic(v: &Value) -> Result<(), String> {
 }
 
 /// Event 帧解析（四道门全过才 Ok，任一失败 Err 点名——与板侧 frame_recv 同款
-/// fail-closed 口径；与 tools/probes/rr3-audio-rec `parse_audio_event` 同值锚定）：
+/// fail-closed 口径；与 rock3-tools/probes/rr3-audio-rec `parse_audio_event` 同值锚定）：
 /// dst=宿主门 → payload Event 类型门 → topic 门 → 字段/b64 门。
 pub(super) fn rr3_esp32_evt_parse(
     hdr: &Rr3Header,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! macaudio 的单测（只测纯逻辑；真设备证据走手跑实录，见 docs/status.md）。
+//! macaudio 的单测（只测纯逻辑；真设备证据走手跑实录，见 rock3-docs/status.md）。
 
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;

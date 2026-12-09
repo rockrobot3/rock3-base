@@ -74,26 +74,32 @@ fn parse_rej_bad_closed() {
 #[test]
 fn paths_set_entries() {
     let ts = vec![
-        ts_entry("profiles/esp32-mini.toml", "/x/profiles/esp32-mini.toml"),
         ts_entry(
-            "contracts/messaging/topics.toml",
+            "rock3-profiles/esp32-mini.toml",
+            "/x/profiles/esp32-mini.toml",
+        ),
+        ts_entry(
+            "rock3-contracts/messaging/topics.toml",
             "/x/contracts/messaging/topics.toml",
         ),
         ts_entry(
-            "contracts/capability/slots.toml",
+            "rock3-contracts/capability/slots.toml",
             "/x/contracts/capability/slots.toml",
         ),
         ts_entry(
-            "contracts/capability/roles.toml",
+            "rock3-contracts/capability/roles.toml",
             "/x/contracts/capability/roles.toml",
         ),
         ts_entry(
-            "contracts/capability/devices.toml",
+            "rock3-contracts/capability/devices.toml",
             "/x/contracts/capability/devices.toml",
         ),
-        ts_entry("hardware/soc/esp32.toml", "/x/hardware/soc/esp32.toml"),
         ts_entry(
-            "hardware/machines/esp32-mini.toml",
+            "rock3-hardware/soc/esp32.toml",
+            "/x/hardware/soc/esp32.toml",
+        ),
+        ts_entry(
+            "rock3-hardware/machines/esp32-mini.toml",
             "/x/hardware/machines/esp32-mini.toml",
         ),
     ];
@@ -111,25 +117,25 @@ fn paths_set_entries() {
 #[test]
 fn paths_rej_miss_name() {
     let e = rr3_write_paths(&[]).expect_err("空记账必须拒");
-    assert!(e.contains("profiles/<stem>.toml"), "{e}");
+    assert!(e.contains("rock3-profiles/<stem>.toml"), "{e}");
     let ts = vec![ts_entry(
-        "profiles/esp32-mini.toml",
+        "rock3-profiles/esp32-mini.toml",
         "/x/profiles/esp32-mini.toml",
     )];
     let e = rr3_write_paths(&ts).expect_err("缺契约册必须拒");
-    assert!(e.contains("contracts/capability/slots.toml"), "{e}");
+    assert!(e.contains("rock3-contracts/capability/slots.toml"), "{e}");
 }
 
 /// 同类成员重复 = 记账形状破：写口拒，不静默取首条（那会把写落到错误文件）
 #[test]
 fn paths_rej_members() {
     let ts = vec![
-        ts_entry("profiles/a.toml", "/x/profiles/a.toml"),
-        ts_entry("profiles/b.toml", "/x/profiles/b.toml"),
+        ts_entry("rock3-profiles/a.toml", "/x/profiles/a.toml"),
+        ts_entry("rock3-profiles/b.toml", "/x/profiles/b.toml"),
     ];
     let e = rr3_write_paths(&ts).expect_err("同类重复必须拒");
     assert!(e.contains("重复"), "歧义要点名重复: {e}");
-    assert!(e.contains("profiles/a.toml"), "要点名重复成员: {e}");
+    assert!(e.contains("rock3-profiles/a.toml"), "要点名重复成员: {e}");
 }
 
 fn ts_entry(member: &str, path: &str) -> Rr3TruthSetEntry {
@@ -146,7 +152,7 @@ fn ts_entry(member: &str, path: &str) -> Rr3TruthSetEntry {
 #[test]
 fn evidence_root_rej() {
     let root = rr3_evidence_root(Path::new("/x/profiles/a.toml")).unwrap();
-    assert_eq!(root, PathBuf::from("/x/docs/evidence"));
+    assert_eq!(root, PathBuf::from("/x/rock3-docs/evidence"));
     let e = rr3_evidence_root(Path::new("a.toml")).expect_err("无两级父目录必须拒");
     assert!(e.1.contains("证据容器根不可推导"), "{}", e.1);
 }

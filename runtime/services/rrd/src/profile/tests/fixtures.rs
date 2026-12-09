@@ -63,7 +63,7 @@ mux_group = []
 /// 校验⑦ 反例用 `write_wiring` 覆写。
 pub(super) const GOOD_WIRING: &str = include_str!("../../testdata/wiring_bottom.toml");
 
-/// 全部规则走真的 contracts/capability/slots.toml 与 contracts/capability/roles.toml（查册真值同源），
+/// 全部规则走真的 rock3-contracts/capability/slots.toml 与 rock3-contracts/capability/roles.toml（查册真值同源），
 /// 夹具落 pid 唯一临时目录
 pub(super) struct Root {
     pub(super) dir: PathBuf,
@@ -83,7 +83,9 @@ impl Root {
     /// act.axis.pwm pin 绑 rr3-pa——无 stage 件则所有 boot 用例被 ⑨ 覆盖判据误红。
     /// 反例用例经覆写本文件构造（空申报 / 追加 oled 件）。
     pub(super) fn stage_servo_module(&self) {
-        let a = self.dir.join("modules/rr3-pa/atoms/servo/assemble.toml");
+        let a = self
+            .dir
+            .join("rock3-modules/rr3-pa/atoms/servo/assemble.toml");
         std::fs::create_dir_all(a.parent().expect("必有父目录")).expect("建 atoms 目录");
         // 件装配清单单一真值（testdata/servo_assemble.toml，与 e2e_act /
         // domain_write 测试区同一底稿）
@@ -93,7 +95,9 @@ impl Root {
 
     /// 覆写 stage 件申报面为"未申报"（⑨ 覆盖判据红例的构造器）
     pub(super) fn stage_servo_undeclared(&self) {
-        let a = self.dir.join("modules/rr3-pa/atoms/servo/assemble.toml");
+        let a = self
+            .dir
+            .join("rock3-modules/rr3-pa/atoms/servo/assemble.toml");
         std::fs::write(
             &a,
             "schema_version = 2\n\n[assemble]\nhandles = [\n  { trait = \"Rr3PwmServo\", desc_key = \"pwm_chip\" },\n]\nops = []\n",
@@ -106,7 +110,7 @@ impl Root {
     /// 无对应角色 pin，实例数走归因地板 1（宁超算不漏算）；group 传 TOML
     /// 数组字面量（`[]` = 不分组最坏口径，`["axis"]` = 组互斥申报）
     pub(super) fn stage_display_atom(&self, name: &str, group: &str) {
-        let dir = self.dir.join("modules/rr3-pa/atoms").join(name);
+        let dir = self.dir.join("rock3-modules/rr3-pa/atoms").join(name);
         std::fs::create_dir_all(&dir).expect("建显示件目录");
         std::fs::write(
             dir.join("assemble.toml"),
@@ -128,7 +132,7 @@ impl Root {
     /// ——板侧任务映射未建模归 0.0.7 批G/批D1，本批红例用合成申报验判据
     /// 实体与装载拒链，非真实件账。
     pub(super) fn stage_memory_atom(&self, name: &str, stack: i64, heap: i64) {
-        let dir = self.dir.join("modules/rr3-pa/atoms").join(name);
+        let dir = self.dir.join("rock3-modules/rr3-pa/atoms").join(name);
         std::fs::create_dir_all(&dir).expect("建内存申报件目录");
         std::fs::write(
             dir.join("assemble.toml"),
@@ -139,7 +143,7 @@ impl Root {
         .expect("stage 内存申报件 assemble.toml");
     }
 
-    /// 落装配单并同批 stage 接线档（`hardware/machines/<machine>.toml`，与
+    /// 落装配单并同批 stage 接线档（`rock3-hardware/machines/<machine>.toml`，与
     /// [`crate::wiring::rr3_wiring_path`] 推导同一布局）——装载期
     /// 校验⑦要求装机档必在，缺省给 GOOD_WIRING，反例随后覆写。
     pub(super) fn write_profile(&self, name: &str, text: &str) -> PathBuf {
@@ -204,9 +208,9 @@ impl Drop for Root {
 }
 
 /// 测试本地帮手：真契约三册（slots/roles/devices）+ 由装配单路径推导的接线档
-/// （`hardware/machines/<machine>.toml`）——与 daemon `--profile` 正门同一条推导路，
+/// （`rock3-hardware/machines/<machine>.toml`）——与 daemon `--profile` 正门同一条推导路，
 /// 顺带把路径推导钉进每条用例。平台表目录同样走编译期真值（rr-registry 常量，
-/// 与真仓 hardware/soc 同一册——夹具不复制契约，真值同源纪律）。
+/// 与真仓 rock3-hardware/soc 同一册——夹具不复制契约，真值同源纪律）。
 pub(super) fn boot_inputs(p: &Path) -> Result<Rr3ProfileBoot, String> {
     let wiring = fixture_wiring(p);
     rr3_boot_inputs(
@@ -257,11 +261,11 @@ pub(super) fn boot_inputs_with_probe(
 /// 平台事实表真值点（校验③④⑤⑧的判据前件，esp32 真形态实例——与
 /// rr-registry 平台单测同一 include 路径，真值同源不复制）。
 pub(super) fn platform_esp32_text() -> &'static str {
-    include_str!("../../../../../../../hardware/soc/esp32.toml")
+    include_str!("../../../../../../../rock3-hardware/soc/esp32.toml")
 }
 
 /// 平台文本注入版帮手（施工图 Task 4 Interfaces）：platform 文本落 Root 临时
-/// 目录的 `platform/<chip>.toml`——与 daemon 的 hardware/soc/ 选册同布局，
+/// 目录的 `platform/<chip>.toml`——与 daemon 的 rock3-hardware/soc/ 选册同布局，
 /// chip 固定 esp32（本组用例的夹具装配单都声明 chip = "esp32"）。
 pub(super) fn rr3_profile_from_text_with_platform(
     tag: &str,
@@ -324,7 +328,7 @@ safety_core_interval_ms = 1000
     r#"
 # [supplies.budget]（schema 4，校验⑩ 分母）：栈预算 = 2× 现役 16KB 任务 + 余量
 # （board.rs THREAD_STACK/MIC_THREAD_STACK 同源）；堆三键 = ESP32-S3 数据表推算
-# 的演练实例，对账归 0.0.7 真板。heap_reserved_bytes 与 profiles/variants/esp32-mini.toml
+# 的演练实例，对账归 0.0.7 真板。heap_reserved_bytes 与 rock3-profiles/variants/esp32-mini.toml
 # 同账同值（批N4 件二 N-13 ②：16384 UART2_TX_RING + 65536 audio_q 峰值 + 512 渲染
 # + 16384 板侧配置服务预留 = 98816——演练形状随真值面同批，防夹具与真值分叉）。
 [supplies.budget]

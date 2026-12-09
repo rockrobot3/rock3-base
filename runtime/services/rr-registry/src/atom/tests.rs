@@ -11,7 +11,7 @@ macro_rules! repo_file {
     };
 }
 
-const CONTRACT: &str = repo_file!("contracts/capability/slots.toml");
+const CONTRACT: &str = repo_file!("rock3-contracts/capability/slots.toml");
 
 fn slots() -> Rr3SlotTable {
     rr3_slot_parse(CONTRACT)
@@ -141,8 +141,8 @@ slots = ["audio.vad"]
 /// （打样件漂移当场红；路径经 CARGO_MANIFEST_DIR 钉到仓根，与模块层级无关）
 #[test]
 fn power_stay_compliant() {
-    let battery = repo_file!("modules/rr3-power/atoms/battery/atom.toml");
-    let charger = repo_file!("modules/rr3-power/atoms/charger/atom.toml");
+    let battery = repo_file!("rock3-modules/rr3-power/atoms/battery/atom.toml");
+    let charger = repo_file!("rock3-modules/rr3-power/atoms/charger/atom.toml");
     let errs = rr3_atom_chk(battery, &slots());
     assert!(errs.is_empty(), "battery 打样件漂移: {errs:?}");
     let errs = rr3_atom_chk(charger, &slots());
@@ -153,10 +153,10 @@ fn power_stay_compliant() {
 /// （重铺件漂移当场红；每格一件由校验器跨字段规则把守）
 #[test]
 fn sense_stay_compliant() {
-    let capture = repo_file!("modules/rr3-sense/atoms/capture/atom.toml");
-    let vad = repo_file!("modules/rr3-sense/atoms/vad/atom.toml");
-    let env = repo_file!("modules/rr3-sense/atoms/env/atom.toml");
-    let imu = repo_file!("modules/rr3-sense/atoms/imu/atom.toml");
+    let capture = repo_file!("rock3-modules/rr3-sense/atoms/capture/atom.toml");
+    let vad = repo_file!("rock3-modules/rr3-sense/atoms/vad/atom.toml");
+    let env = repo_file!("rock3-modules/rr3-sense/atoms/env/atom.toml");
+    let imu = repo_file!("rock3-modules/rr3-sense/atoms/imu/atom.toml");
     for (name, text) in [
         ("capture", capture),
         ("vad", vad),
@@ -172,9 +172,9 @@ fn sense_stay_compliant() {
 /// （重铺件漂移当场红；每格一件由校验器跨字段规则把守）
 #[test]
 fn act_stay_compliant() {
-    let servo = repo_file!("modules/rr3-act/atoms/servo/atom.toml");
-    let led = repo_file!("modules/rr3-act/atoms/led/atom.toml");
-    let relay = repo_file!("modules/rr3-act/atoms/relay/atom.toml");
+    let servo = repo_file!("rock3-modules/rr3-act/atoms/servo/atom.toml");
+    let led = repo_file!("rock3-modules/rr3-act/atoms/led/atom.toml");
+    let relay = repo_file!("rock3-modules/rr3-act/atoms/relay/atom.toml");
     for (name, text) in [("servo", servo), ("led", led), ("relay", relay)] {
         let errs = rr3_atom_chk(text, &slots());
         assert!(errs.is_empty(), "{name} 重铺件漂移: {errs:?}");
@@ -185,8 +185,8 @@ fn act_stay_compliant() {
 /// （重铺件漂移当场红；每格一件由校验器跨字段规则把守）
 #[test]
 fn interact_compliant() {
-    let face = repo_file!("modules/rr3-interact/atoms/face/atom.toml");
-    let player = repo_file!("modules/rr3-interact/atoms/player/atom.toml");
+    let face = repo_file!("rock3-modules/rr3-interact/atoms/face/atom.toml");
+    let player = repo_file!("rock3-modules/rr3-interact/atoms/player/atom.toml");
     for (name, text) in [("face", face), ("player", player)] {
         let errs = rr3_atom_chk(text, &slots());
         assert!(errs.is_empty(), "{name} 重铺件漂移: {errs:?}");
@@ -197,8 +197,8 @@ fn interact_compliant() {
 /// （重铺件漂移当场红；每格一件由校验器跨字段规则把守）
 #[test]
 fn connect_compliant() {
-    let wifi = repo_file!("modules/rr3-connect/atoms/wifi/atom.toml");
-    let bt = repo_file!("modules/rr3-connect/atoms/bt/atom.toml");
+    let wifi = repo_file!("rock3-modules/rr3-connect/atoms/wifi/atom.toml");
+    let bt = repo_file!("rock3-modules/rr3-connect/atoms/bt/atom.toml");
     for (name, text) in [("wifi", wifi), ("bt", bt)] {
         let errs = rr3_atom_chk(text, &slots());
         assert!(errs.is_empty(), "{name} 重铺件漂移: {errs:?}");
@@ -210,10 +210,10 @@ fn connect_compliant() {
 /// 拆分随 ADR-0016 迁移收敛；重铺件漂移当场红）
 #[test]
 fn brain_stay_compliant() {
-    let dialog = repo_file!("modules/rr3-brain/atoms/dialog/atom.toml");
-    let asr = repo_file!("modules/rr3-brain/atoms/asr/atom.toml");
-    let llm = repo_file!("modules/rr3-brain/atoms/llm/atom.toml");
-    let tts = repo_file!("modules/rr3-brain/atoms/tts/atom.toml");
+    let dialog = repo_file!("rock3-modules/rr3-brain/atoms/dialog/atom.toml");
+    let asr = repo_file!("rock3-modules/rr3-brain/atoms/asr/atom.toml");
+    let llm = repo_file!("rock3-modules/rr3-brain/atoms/llm/atom.toml");
+    let tts = repo_file!("rock3-modules/rr3-brain/atoms/tts/atom.toml");
     for (name, text) in [("dialog", dialog), ("asr", asr), ("llm", llm), ("tts", tts)] {
         let errs = rr3_atom_chk(text, &slots());
         assert!(errs.is_empty(), "{name} 重铺件漂移: {errs:?}");
@@ -245,12 +245,12 @@ fn unknown_typo_keys() {
     assert!(crate::validate::rr3_no_unknown_keys(&ok, &specs, "atom manifest").is_empty());
 }
 
-/// 仓根：rr-registry 位于 base/runtime/ 下三级
+/// 仓根：rr-registry 位于 rock3-base/runtime/ 下三级
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(4)
-        .expect("rr-registry 位于 base/runtime/<层>/ 下四级")
+        .expect("rr-registry 位于 rock3-base/runtime/<层>/ 下四级")
         .to_path_buf()
 }
 
@@ -285,7 +285,7 @@ fn scan_atom_owners(
 ) -> (std::collections::BTreeMap<String, String>, usize) {
     let mut owner: std::collections::BTreeMap<String, String> = Default::default();
     let mut scanned = 0usize;
-    for m in std::fs::read_dir(root.join("modules")).expect("modules/ 必须存在") {
+    for m in std::fs::read_dir(root.join("rock3-modules")).expect("rock3-modules/ 必须存在") {
         let atoms = m.expect("modules 项可读").path().join("atoms");
         if !atoms.is_dir() {
             continue;
@@ -338,7 +338,7 @@ fn assert_slots_covered(
 }
 
 /// 批E 门禁接线（architecture §13"每格一件·不留空格"反向断言，查册真值处执法）：
-/// 仓扫描全部 `modules/*/atoms/*/atom.toml`——①每份过契约+查册门+板无关
+/// 仓扫描全部 `rock3-modules/*/atoms/*/atom.toml`——①每份过契约+查册门+板无关
 /// （新增件**不钉即红**，堵住上面 include_str! 逐份钉法"漏钉不红"的缺口）；
 /// ②provides 全集对 slots 表反查：除基座内建豁免集外**每格恰一件**（两件抢格 /
 /// 新格无件当场红），内建格不立件。

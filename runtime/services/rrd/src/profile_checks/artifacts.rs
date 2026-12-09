@@ -11,7 +11,11 @@ pub(crate) fn rr3_manifests(profile: &Rr3Profile, root: &Path) -> Vec<PathBuf> {
     profile
         .enabled_slots
         .keys()
-        .map(|m| root.join("modules").join(m).join("module.toml"))
+        .map(|m| {
+            crate::profile::rr3_layout_dir(root, "modules")
+                .join(m)
+                .join("module.toml")
+        })
         .collect()
 }
 
@@ -28,7 +32,7 @@ pub(crate) fn rr3_hal_bindings(
     rr3_bindings_text(&merged)
 }
 
-/// 执行轴装载与投影：目录 = 接线档同级共享 axis/（`hardware/machines/axis/`），
+/// 执行轴装载与投影：目录 = 接线档同级共享 axis/（`rock3-hardware/machines/axis/`），
 /// 机型 stem = 接线档文件名，装载只取 `<machine>-` 前缀档案；pin_ids = [[pin]] 全集。
 /// 装载一次，清单同时进装配快照（面板出图要看见全部轴），投影只吃这份清单。
 pub(crate) fn rr3_axis_load(

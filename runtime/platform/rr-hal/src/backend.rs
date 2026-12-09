@@ -67,7 +67,7 @@ pub const RR3_HAL_SERVO_BACKEND_ENV: &str = "RR3_HAL_SERVO_BACKEND";
 pub const RR3_HAL_DISPLAY_BACKEND_ENV: &str = "RR3_HAL_DISPLAY_BACKEND";
 
 // —— 以下 `RR3_HAL_*` 键全部是**应急覆盖**（批D④ 收口，ADR-0018 裁定 4）：
-// 物理绑定的真值来自描述符（`profiles/<机>.toml` [hardware] → `RR3_HAL_BINDINGS`
+// 物理绑定的真值来自描述符（`rock3-profiles/<机>.toml` [hardware] → `RR3_HAL_BINDINGS`
 // 注入，见 [`crate::descriptor`]）；本组 env 同键覆盖描述符，供现场救场。描述符
 // 与 env 都没给的键，对应能力面落占位后端显式回错——代码缺省 fail-closed，不回落
 // 任何一块具体板的引脚。键位语义/取值域的裁决纯函数留在本模块（compose 共用）。

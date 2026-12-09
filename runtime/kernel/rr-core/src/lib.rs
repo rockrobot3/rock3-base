@@ -60,7 +60,7 @@ pub const RR3_BUS_CONTRACT_VERSION: u32 = RR3_CONTRACT_SCHEMA_VERSION;
 /// re-export 引用）
 pub const RR3_METHOD_CALL: &str = "rr3.call";
 
-/// trace_id 直连语义（contracts/README.md 演进登记）：0 = 非代理；
+/// trace_id 直连语义（rock3-contracts/README.md 演进登记）：0 = 非代理；
 /// 代理请求的 trace_id = 调用方 task（0 不可能是合法调用方 task，见
 /// [`rr3_task_kind`]：0 是广播）。
 pub const RR3_TRACE_ID_DIRECT: u64 = 0;

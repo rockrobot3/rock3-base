@@ -73,7 +73,7 @@ impl Drop for CfgGuard {
     }
 }
 
-/// 双麦 config 夹具：与仓内 `modules/rr3-sense/config.toml` 同形状，唯 channels=2——
+/// 双麦 config 夹具：与仓内 `rock3-modules/rr3-sense/config.toml` 同形状，唯 channels=2——
 /// DoA 注入只在 ch_n>=2 时被 sim 源采纳（backend.rs 同一纪律），单麦链路无方向语义。
 /// VAD 在下混后的 mono 上判，阈值与仓内 config 同值。
 const DOA_CONFIG: &str = r#"

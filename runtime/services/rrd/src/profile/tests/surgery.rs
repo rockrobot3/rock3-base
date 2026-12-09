@@ -139,8 +139,8 @@ fn domain_toml_loader() {
     }
 }
 
-/// 递归取档（对拍矩阵用：profiles/ 分四类嵌套，hardware/machines/axis/ 平铺；
-/// `profiles/index.toml` 是目录索引不是装配单，排除）。
+/// 递归取档（对拍矩阵用：rock3-profiles/ 分四类嵌套，rock3-hardware/machines/axis/ 平铺；
+/// `rock3-profiles/index.toml` 是目录索引不是装配单，排除）。
 fn rr3_repo_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out: Vec<std::path::PathBuf> = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -168,7 +168,7 @@ fn rr3_repo_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn repo_files_loader() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let mut domains = 0usize;
-    for f in rr3_repo_files(&root.join("profiles")) {
+    for f in rr3_repo_files(&root.join("rock3-profiles")) {
         let text = std::fs::read_to_string(&f).expect("读装配单");
         let p = rr3_profile_parse(&text).unwrap_or_else(|e| panic!("{}: {e:?}", f.display()));
         for d in &p.supplies.domains {
@@ -185,7 +185,7 @@ fn repo_files_loader() {
     assert!(domains > 0, "仓内装配单至少一份有域声明（对拍不得空转）");
 
     let mut axes = 0usize;
-    let axis_dir = root.join("hardware").join("machines").join("axis");
+    let axis_dir = root.join("rock3-hardware").join("machines").join("axis");
     for f in rr3_repo_files(&axis_dir) {
         let text = std::fs::read_to_string(&f).expect("读轴档案");
         let v: toml::Value = toml::from_str(&text).expect("轴档案须是合法 TOML");
@@ -277,7 +277,7 @@ fn check_variant(f: &std::path::Path, vtext: &str, vi: usize, names: &[String]) 
 fn repo_domain_surgery() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let mut checked = 0usize;
-    for f in rr3_repo_files(&root.join("profiles")) {
+    for f in rr3_repo_files(&root.join("rock3-profiles")) {
         let text = std::fs::read_to_string(&f).expect("读装配单");
         let base: toml::Value = toml::from_str(&text).expect("仓内装配单须合法 TOML");
         let names = dom_names(&base);

@@ -50,7 +50,7 @@ extern "C" {
 /// 杜邦线实测 2M 滑移乱码、1.5M 间歇乱码；2026-10-30 换 PL011 三线直连 + FT232
 /// VCCIO 跳线订到 3.3V 后重评，1.5M 混跑 300s×2 合计 ERR=4/6000 ≈ 0.067%，与
 /// PL011@2M 同量级——残余公共底为杜邦线物理层，命令面防线无害化，见
-/// docs/status.md），换线/换板后须重测。不在档位上报错
+/// rock3-docs/status.md），换线/换板后须重测。不在档位上报错
 /// ——静默降到最近的档位等于把线路参数交给运气。
 pub fn rr3_uart_baud_speed(baud: u32) -> std::io::Result<SpeedT> {
     let known: [(u32, SpeedT); 5] = [

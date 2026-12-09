@@ -97,7 +97,7 @@ pub(super) fn rr3_axis_name_ok(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// 轴档定位：hardware/machines/axis/<machine>-<instance>.toml（接线布局推导的
+/// 轴档定位：rock3-hardware/machines/axis/<machine>-<instance>.toml（接线布局推导的
 /// 同一目录锚，机型 stem 取自接线档文件名），不在场即拒（写口只改在册档单键；
 /// 立档走产线写入面全判据流程）。
 fn rr3_axis_path(
@@ -111,7 +111,7 @@ fn rr3_axis_path(
     rr3_axis_must_exist(axis_path)
 }
 
-/// 机型 stem：接线档文件名去 `.toml`（`hardware/machines/<machine>.toml` → `<machine>`）。
+/// 机型 stem：接线档文件名去 `.toml`（`rock3-hardware/machines/<machine>.toml` → `<machine>`）。
 fn rr3_axis_machine(paths: &Rr3DomainWritePaths) -> Result<String, (Rr3StatusCode, String)> {
     paths
         .wiring
@@ -140,7 +140,7 @@ fn rr3_axis_name_gate(name: &str) -> Result<(), (Rr3StatusCode, String)> {
     ))
 }
 
-/// 轴档目录（hardware/machines/axis）：由接线档的父目录（machines/）推导，无父目录即拒。
+/// 轴档目录（rock3-hardware/machines/axis）：由接线档的父目录（machines/）推导，无父目录即拒。
 fn rr3_axis_dir(paths: &Rr3DomainWritePaths) -> Result<PathBuf, (Rr3StatusCode, String)> {
     let Some(parent) = paths.wiring.parent() else {
         return Err((Rr3StatusCode::Invalid, "接线档路径无父目录".to_string()));

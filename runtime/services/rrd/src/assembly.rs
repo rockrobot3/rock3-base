@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 装配快照（门 d 四路 pin/role/domain/axis 转绿的判据源）：boot 装载链验收通过的
 //! 不可变快照 + `rr3.ctl.wiring` 应答渲染 + [pins]×wiring 全交叉逐条点名
-//! （全案 §7 ⑤ 门"出厂自检必测 [pins]×hardware/machines/<machine>.toml 全交叉"）。
+//! （全案 §7 ⑤ 门"出厂自检必测 [pins]×rock3-hardware/machines/<machine>.toml 全交叉"）。
 //!
 //! 为什么是快照而不是查询时重读：装载面（校验①—⑩）在 boot 一次性 fail-closed 执法，
 //! ctl 应答必须展示验收通过的那份——查询时重读会拿到装载面从未见过、甚至已被拒 boot
@@ -34,14 +34,14 @@ pub struct Rr3AssemblySnapshot {
     pub profile: Rr3Profile,
     /// 接线档（校验⑦-a/b/d 验收后的线组）
     pub wiring: Rr3Wiring,
-    /// 器件表的 mate → peak_ma 索引（装载链同一份 `contracts/capability/devices.toml` 派生，
+    /// 器件表的 mate → peak_ma 索引（装载链同一份 `rock3-contracts/capability/devices.toml` 派生，
     /// 非第二真值点）：额定加总族（校验⑦-c1·自检时点判，批N5 件五）的峰值事实源，
     /// 判据真值单点仍住 [`rr3_cross_checks`]。
     pub peak_by_mate: BTreeMap<String, i64>,
-    /// 轴档案（`hardware/machines/axis/<machine>-*.toml` 本机合法装载件，件二装载器产物；
+    /// 轴档案（`rock3-hardware/machines/axis/<machine>-*.toml` 本机合法装载件，件二装载器产物；
     /// 非投影选轴——面板出图要看见全部轴，投影 RR3_ACT_AXIS_STATE 只属于注入面）
     pub axis: Vec<Rr3AxisFile>,
-    /// 角色表（`contracts/capability/roles.toml` 查册验收后的登记面）
+    /// 角色表（`rock3-contracts/capability/roles.toml` 查册验收后的登记面）
     pub roles: Rr3RoleTable,
 }
 

@@ -50,7 +50,7 @@ pub(super) fn rr3_esp32_cfg_check(cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
         return Ok(());
     }
     Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
-        "esp32 板面流钉 16k/双声道/s16le，配置须同款（见 modules/rr3-sense/config-esp32.toml）",
+        "esp32 板面流钉 16k/双声道/s16le，配置须同款（见 rock3-modules/rr3-sense/config-esp32.toml）",
     )))
 }
 

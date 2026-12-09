@@ -31,7 +31,7 @@ mod phases;
 use support::*;
 
 /// 满配装配单：act 三格位各绑 rr3-act、enabled_slots 与 bindings 互认领。
-/// 格位名取自真 `contracts/capability/slots.toml`（Q1 裁定立格 act.relay 后三格齐备）。
+/// 格位名取自真 `rock3-contracts/capability/slots.toml`（Q1 裁定立格 act.relay 后三格齐备）。
 /// schema_version=2 起三新段必填（[platform]/[supplies]/[slots]，ADR-0018 修订 1）；
 /// present 只声明 bindings 用到的非 base 格位（base 格在册恒在，声明即致命）。
 /// schema_version=3 起 [[pin]] 进场（增补轮六批N1）——本夹具只声明舵机轴一条
@@ -57,7 +57,7 @@ rr3-act = ["act.servo", "act.led", "act.relay"]
     include_str!("../src/testdata/pin_servo_pan.toml"),
 );
 
-/// 轴档案夹具（hardware/machines/axis/default-pan.toml，件二装载器落位；批N3 件三）：
+/// 轴档案夹具（rock3-hardware/machines/axis/default-pan.toml，件二装载器落位；批N3 件三）：
 /// 已标定 + 挡块在册——执行轴状态投影 `calibrated=true,hard_stop=yes`，Auto 放行，
 /// 既有 servo 点名断言不红；拒动语义由模块单测钉（e2e 只钉注入链路通）。
 /// 值面参照件二 §4.4 示例档（(center,lo,hi) = (90,60,120)）。
@@ -78,7 +78,7 @@ calibrated = true
 source = "manual"
 "#;
 
-/// config 夹具：与仓内 `modules/rr3-act/config.toml` 同形状（main.rs 的
+/// config 夹具：与仓内 `rock3-modules/rr3-act/config.toml` 同形状（main.rs 的
 /// `config_parse_covers_repo_shape` 钉过同形状解析，漂移当场红）。行程键不在
 /// config（批N3 件五门 g 收敛：行程真值 = 轴档案经 RR3_ACT_AXIS_STATE 注入）。
 const CONFIG: &str = r#"

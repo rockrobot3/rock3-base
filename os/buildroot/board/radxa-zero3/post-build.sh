@@ -4,7 +4,7 @@
 # 运行环境由 Buildroot 提供：${TARGET_DIR}（目标根）、${BINARIES_DIR}（镜像产物目录）、
 # ${HOST_DIR}（宿主工具）。档位：脚本就绪；实测=板上（串口出 shell + rrd 自启）。
 #
-# 六件事（对应 base/os/README.md 的交付物清单）：
+# 六件事（对应 rock3-base/os/README.md 的交付物清单）：
 #   1. rrd 开机自启（BusyBox init 的 /etc/init.d/S99rrd）+ 守护壳 rrd-supervise
 #      （崩溃后 Restart=always/RestartSec=2 与发行版同源，批469）；
 #   2. /var/run tmpfs（rrd 默认 UDS 路径 /var/run/rock3-ipc.sock 落在易失区，
@@ -13,7 +13,7 @@
 #   4. rrd 与模块产物安装位（交叉编译产物经 $BINARIES_DIR 注入，不在 Buildroot 里编译；
 #      manifest 归位 /usr/lib/rockrobot3/modules/<name>/module.toml，entry 改写为装机绝对路径，
 #      config 从仓源随装——线上注册门禁拒绝相对 entry，模块开机即读同目录 config）；
-#   5. 装载消费真值集装机（profiles/contracts/hardware 三目录随装，增补轮六 基-25——
+#   5. 装载消费真值集装机（rock3-profiles/contracts/hardware 三目录随装，增补轮六 基-25——
 #      装载必需件缺席的洞此前在 buildroot 装机侧完全不可见，块-15）；
 #   6. S99rrd 传 --contracts/--profile 启用装载正门（基-23：出厂轨装载门此前不存在——
 #      不传 --profile 时 rrd 走 --manifest 后门、十条校验一个判定位都不跑，L-31）。
@@ -54,7 +54,7 @@ install -m 0644 "$SCRIPT_DIR/extlinux.conf" "$TARGET/extlinux/extlinux.conf"
 # ---- 4/5. 产物 / 模块 / 装载真值集：单一装配程序 rr3-pack -------------------
 # 快路轨（deb）与保底轨（Buildroot）共用同一份装配裁定：三件入口、模块树
 # （manifest entry 绝对化、config/atoms/composite 随装）、装载真值集
-# （profiles/contracts/hardware 按 rrd rr3_truth_set 清单）全部由 rr3-pack
+# （rock3-profiles/contracts/hardware 按 rrd rr3_truth_set 清单）全部由 rr3-pack
 # 落位。本脚本不再保留第二份 entry 改写与文件清单（旧实现见 0.0.2 保底轨）。
 # rr3-pack 由 BINARIES_DIR 注入（宿主原生构建，随 cross-artifacts 产物同级）。
 # 缺产物/坏模块 = 整镜像构建失败：装机半成品比不出镜像更贵（rrd 会 spawn
@@ -72,16 +72,16 @@ if [ ! -x "$PACK" ]; then
 	echo "post-build.sh: ERROR：$PACK 缺席——宿主 rr3-pack 须随 BINARIES_DIR 注入（两轨同一装配程序）" >&2
 	exit 1
 fi
-# 档位名 → 仓根相对装配单路径（ADR-0034：profiles/<kind>/<名>.toml；兼容平铺）。
+# 档位名 → 仓根相对装配单路径（ADR-0034：rock3-profiles/<kind>/<名>.toml；兼容平铺）。
 # rr3-pack --profile 收相对路径，装机位随相对路径落位。
 RR3_PROFILE_NAME="${RR3_PROFILE:-distro}"
 PROFILE_REL=""
-for cand in "$REPO_ROOT/profiles/$RR3_PROFILE_NAME.toml" \
+for cand in "$REPO_ROOT/rock3-profiles/$RR3_PROFILE_NAME.toml" \
 	"$REPO_ROOT"/profiles/*/"$RR3_PROFILE_NAME.toml"; do
 	[ -f "$cand" ] && PROFILE_REL="${cand#"$REPO_ROOT"/}" && break
 done
 if [ -z "$PROFILE_REL" ]; then
-	echo "post-build.sh: ERROR：缺装配单 profiles/*/${RR3_PROFILE_NAME}.toml（RR3_PROFILE=${RR3_PROFILE_NAME}）" >&2
+	echo "post-build.sh: ERROR：缺装配单 rock3-profiles/*/${RR3_PROFILE_NAME}.toml（RR3_PROFILE=${RR3_PROFILE_NAME}）" >&2
 	exit 1
 fi
 "$PACK" --payload "$BINARIES_DIR" --repo "$REPO_ROOT" \
@@ -106,7 +106,7 @@ tmpfs                   /dev/shm        tmpfs   mode=0777               0      0
 tmpfs                   /tmp            tmpfs   mode=1777               0      0
 tmpfs                   /var/run        tmpfs   mode=0755               0      0
 tmpfs                   /var/log        tmpfs   mode=0755               0      0
-# 用户数据：升级不动（docs/design/分区布局与OTA槽位.md 分区表）
+# 用户数据：升级不动（rock3-docs/design/分区布局与OTA槽位.md 分区表）
 LABEL=rr_data           /data           ext4    defaults                0      1
 # 模块级更新暂存区（ADR-0007 决策二），rrd 拉包 → 校验 → 落位
 LABEL=rr_staging        /var/lib/rr3/staging ext4 defaults              0      2

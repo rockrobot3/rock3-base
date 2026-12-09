@@ -19,12 +19,12 @@ pub(super) fn stage(
     let m_sense = rr3_module_manifest("chain", "rr3-sense", sense_bin);
     let m_inter = rr3_module_manifest("chain", "rr3-interact", interact_bin);
     let cfg_arg = rr3_repo_root()
-        .join("modules/rr3-sense/config.toml")
+        .join("rock3-modules/rr3-sense/config.toml")
         .to_str()
         .expect("config 路径必须是 UTF-8")
         .to_string();
     let inter_cfg_arg = rr3_repo_root()
-        .join("modules/rr3-interact/config.toml")
+        .join("rock3-modules/rr3-interact/config.toml")
         .to_str()
         .expect("config 路径必须是 UTF-8")
         .to_string();

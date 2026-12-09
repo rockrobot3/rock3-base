@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 契约册形状的对拍用例：slots/roles/devices/topics/platform/wiring 的成员与判据。
 //!
-//! 判据源一律取仓内真册（`contracts/`、`profiles/`、`hardware/`），不手抄第二份；
+//! 判据源一律取仓内真册（`rock3-contracts/`、`rock3-profiles/`、`rock3-hardware/`），不手抄第二份；
 //! 每个用例钉一类跨表判等（如 tier↔tier_scope、pin↔角色、平台词表），改了契约
 //! 册或解析器都会在这里显形。
 
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR 已是 base/runtime/services/rr-registry -> runtime -> base -> repo root
+    // CARGO_MANIFEST_DIR 已是 rock3-base/runtime/services/rr-registry -> runtime -> base -> repo root
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
 }
 
 fn topics_toml() -> String {
-    std::fs::read_to_string(repo_root().join("contracts/messaging/topics.toml"))
-        .expect("contracts/messaging/topics.toml 必须存在（Task 4 产物）")
+    std::fs::read_to_string(repo_root().join("rock3-contracts/messaging/topics.toml"))
+        .expect("rock3-contracts/messaging/topics.toml 必须存在（Task 4 产物）")
 }
 
 // 集成测试目标是 crate root，子模块按 tests/ 解析（而非 contract/），故显式给路径。
@@ -54,14 +54,14 @@ fn fixture_text() -> String {
 fn staged(tag: &str, text: String) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rr3-mf-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("modules/rr3-sense")).unwrap();
-    std::fs::create_dir_all(dir.join("contracts/messaging")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-modules/rr3-sense")).unwrap();
+    std::fs::create_dir_all(dir.join("rock3-contracts/messaging")).unwrap();
     std::fs::copy(
-        repo_root().join("contracts/messaging/topics.toml"),
-        dir.join("contracts/messaging/topics.toml"),
+        repo_root().join("rock3-contracts/messaging/topics.toml"),
+        dir.join("rock3-contracts/messaging/topics.toml"),
     )
     .unwrap();
-    let m = dir.join("modules/rr3-sense/module.toml");
+    let m = dir.join("rock3-modules/rr3-sense/module.toml");
     std::fs::write(&m, text).unwrap();
     m
 }
@@ -95,16 +95,16 @@ fn facts_of(texts: &[String]) -> Vec<rr_registry::Rr3DependsFacts> {
 // ---------- 能力格查册门（ADR-0012 裁定 5②）：manifest 与 profile 双侧对 slots.toml 查册 ----------
 
 fn slots_toml() -> String {
-    std::fs::read_to_string(repo_root().join("contracts/capability/slots.toml"))
-        .expect("contracts/capability/slots.toml 必须存在（ADR-0012 裁定 1 产物）")
+    std::fs::read_to_string(repo_root().join("rock3-contracts/capability/slots.toml"))
+        .expect("rock3-contracts/capability/slots.toml 必须存在（ADR-0012 裁定 1 产物）")
 }
 
-/// modules/ 六模块的 (模块名, manifest 根 Value)，按名字升序
+/// rock3-modules/ 六模块的 (模块名, manifest 根 Value)，按名字升序
 fn module_manifest_values() -> Vec<(String, toml::Value)> {
-    let modules = repo_root().join("modules");
+    let modules = repo_root().join("rock3-modules");
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&modules)
-        .expect("读不到 modules/ 目录")
+        .expect("读不到 rock3-modules/ 目录")
         .filter_map(|e| e.ok())
         .map(|e| e.path())
     {
@@ -182,7 +182,7 @@ fn pin_budget(supplies: &toml::Table, what: &str) {
     }
 }
 
-/// [enabled_slots] 对账（default/distro 装配单共用）：覆盖模块集合 == modules/ 在册，
+/// [enabled_slots] 对账（default/distro 装配单共用）：覆盖模块集合 == rock3-modules/ 在册，
 /// 每模块格位集合 == manifest provides（normal 格），引用格位全部在表
 fn enabled_slots_check(
     v: &toml::Value,
@@ -199,7 +199,7 @@ fn enabled_slots_check(
     manifest_modules.sort();
     assert_eq!(
         face_modules, manifest_modules,
-        "[enabled_slots] 覆盖的模块集合与 modules/ 漂移"
+        "[enabled_slots] 覆盖的模块集合与 rock3-modules/ 漂移"
     );
     for (module, face) in enabled_slots {
         let mut slots: Vec<String> = face
@@ -240,7 +240,7 @@ fn assert_chip(v: &toml::Value, chip: &str, what: &str) {
             .and_then(|p| p.get("chip"))
             .and_then(toml::Value::as_str),
         Some(chip),
-        "{what} chip 漂移（平台表选 hardware/soc/{chip}.toml）"
+        "{what} chip 漂移（平台表选 rock3-hardware/soc/{chip}.toml）"
     );
 }
 
@@ -344,11 +344,11 @@ fn bindings_walk<'a>(
 /// 层同判）：[[pin]] 的 role 外键查册、direction 与角色一致、instance 有无与
 /// per_instance 相符；[hardware] 不得出现八物理键（门 n 稳态判据的 CI 侧 pin——
 /// 运行期判在 rrd 装载，两轴缺一即带病；spi_device 批N3 件六随 SPI 词形进表）。
-/// 读 contracts/capability/roles.toml（角色册真值）。
+/// 读 rock3-contracts/capability/roles.toml（角色册真值）。
 fn load_roles(root: &std::path::Path) -> rr_registry::Rr3RoleTable {
     rr_registry::rr3_role_parse(
-        &std::fs::read_to_string(root.join("contracts/capability/roles.toml"))
-            .expect("读 contracts/capability/roles.toml"),
+        &std::fs::read_to_string(root.join("rock3-contracts/capability/roles.toml"))
+            .expect("读 rock3-contracts/capability/roles.toml"),
     )
 }
 

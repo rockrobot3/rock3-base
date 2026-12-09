@@ -76,15 +76,15 @@ fn assemble_pinned() {
     assemble_desc_pinned();
 }
 
-/// G4 仓扫描（ADR-0019 修订 1 ③，批J）：modules/ 下每个 atoms/*/assemble.toml
+/// G4 仓扫描（ADR-0019 修订 1 ③，批J）：rock3-modules/ 下每个 atoms/*/assemble.toml
 /// 都必须过形状级真值（schema v2 / 在册表 / 未知字段点名），且 ops 声明在模块
 /// config.toml 上无注入缺——真值数据（battery/charger/bt 三份）与 config 漂移
 /// 由此测试当场拦下。数量钉 17：新增件须走 rr3-mkmod 五件套，删除须走 ADR。
 #[test]
 fn injection_repo_mfts() {
-    let modules = repo_root().join("modules");
+    let modules = repo_root().join("rock3-modules");
     let mut mnames: Vec<PathBuf> = std::fs::read_dir(&modules)
-        .expect("读不到 modules/ 目录")
+        .expect("读不到 rock3-modules/ 目录")
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.is_dir())
@@ -135,8 +135,8 @@ fn injection_repo_mfts() {
 /// esp32 平台表：控制器/ADC/输入专用/冲突组/具名构造。
 fn esp_platform_shape() {
     let esp = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("hardware/soc/esp32.toml"))
-            .expect("hardware/soc/esp32.toml 必须存在（批N1 基-22 产物）"),
+        &std::fs::read_to_string(repo_root().join("rock3-hardware/soc/esp32.toml"))
+            .expect("rock3-hardware/soc/esp32.toml 必须存在（批N1 基-22 产物）"),
     )
     .expect("esp32 平台表须可解析");
     assert_eq!(esp.rr3_platform_name(), "esp32");
@@ -156,8 +156,8 @@ fn esp_platform_shape() {
 /// esp32s3 平台表：控制器通道数/ADC/冲突组（两条）/双轴构造/空词形映射。
 fn s3_platform_shape() {
     let s3 = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("hardware/soc/esp32s3.toml"))
-            .expect("hardware/soc/esp32s3.toml 必须存在（W1/T2）"),
+        &std::fs::read_to_string(repo_root().join("rock3-hardware/soc/esp32s3.toml"))
+            .expect("rock3-hardware/soc/esp32s3.toml 必须存在（W1/T2）"),
     )
     .expect("esp32s3 平台表须可解析");
     assert_eq!(s3.rr3_platform_name(), "esp32s3");
@@ -185,8 +185,8 @@ fn s3_platform_shape() {
 /// rk3566 平台表：无 ADC/无冲突、具名构造两枚（舵机与电池）。
 fn rk_platform_shape() {
     let rk = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("hardware/soc/rk3566.toml"))
-            .expect("hardware/soc/rk3566.toml 必须存在（演练实例，取值待器件核对）"),
+        &std::fs::read_to_string(repo_root().join("rock3-hardware/soc/rk3566.toml"))
+            .expect("rock3-hardware/soc/rk3566.toml 必须存在（演练实例，取值待器件核对）"),
     )
     .expect("rk3566 平台表须可解析");
     assert_eq!(rk.rr3_platform_name(), "rk3566");
@@ -199,8 +199,8 @@ fn rk_platform_shape() {
 /// raspberry-pi-4 平台表：双轴舵机具名构造、pwm0 双通道。
 fn rpi_platform_shape() {
     let rpi = rr_registry::rr3_plat_parse(
-        &std::fs::read_to_string(repo_root().join("hardware/soc/raspberry-pi-4.toml"))
-            .expect("hardware/soc/raspberry-pi-4.toml 必须存在（演练实例，待真板对账）"),
+        &std::fs::read_to_string(repo_root().join("rock3-hardware/soc/raspberry-pi-4.toml"))
+            .expect("rock3-hardware/soc/raspberry-pi-4.toml 必须存在（演练实例，待真板对账）"),
     )
     .expect("rpi4 平台表须可解析");
     assert_eq!(rpi.rr3_platform_name(), "raspberry-pi-4");
@@ -264,7 +264,7 @@ fn interact_ops_slots(facts: &rr_registry::Rr3CompositeFacts, path: &std::path::
 
 /// 单模块 composite.toml：名字同源、unit、atoms 链与非零/零注入面。
 fn assert_composite(name: &str, atoms: &[&str]) {
-    let path = repo_root().join(format!("modules/{name}/composite.toml"));
+    let path = repo_root().join(format!("rock3-modules/{name}/composite.toml"));
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} 读不到: {e}", path.display()));
     let facts = rr_registry::rr3_composite_parse(&text)
@@ -332,9 +332,10 @@ fn composite_pinned() {
 /// roles/devices/platform 的 include_str! 同路）。
 #[test]
 fn descriptor_batch() {
-    let desc =
-        std::fs::read_to_string(repo_root().join("base/runtime/platform/rr-hal/src/descriptor.rs"))
-            .expect("rr-hal descriptor.rs 必须存在");
+    let desc = std::fs::read_to_string(
+        repo_root().join("rock3-base/runtime/platform/rr-hal/src/descriptor.rs"),
+    )
+    .expect("rr-hal descriptor.rs 必须存在");
     for k in rr_registry::RR3_ASSEMBLE_DESC_KEYS.iter() {
         assert!(
             desc.contains(&format!("pub {k}: Option<")),

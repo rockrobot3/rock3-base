@@ -58,7 +58,7 @@ fn zero_read_bail() {
 }
 
 /// 构造一条与板面 mic.rs 同形的 Event 帧（seal/还原链路与收流端同源 rr-ipc；
-/// 与 tools/probes/rr3-audio-rec 测试同款 helper——同值锚定的测试侧孪生）。
+/// 与 rock3-tools/probes/rr3-audio-rec 测试同款 helper——同值锚定的测试侧孪生）。
 fn board_like_frame(seq: u32, pcm: &[u8], dst: u64) -> Rr3Frame {
     let body = serde_json::json!({
         "topic": RR3_AUDIO_TOPIC,
@@ -84,7 +84,7 @@ fn board_like_frame(seq: u32, pcm: &[u8], dst: u64) -> Rr3Frame {
 #[test]
 fn cfg_ok_rej_drift() {
     assert!(rr3_esp32_cfg_check(board_cfg()).is_ok());
-    // 单声道缺省配置（modules/rr3-sense/config.toml 现值）必须被拒——
+    // 单声道缺省配置（rock3-modules/rr3-sense/config.toml 现值）必须被拒——
     // 误吃 esp32 档在探活期点名，不静默出交织垃圾
     let mono = Rr3AudioCfg {
         sample_rate_hz: 16000,

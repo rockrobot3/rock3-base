@@ -6,7 +6,7 @@ use super::*;
 // ---------- 最终整枝评审 C2：append-only 的形状守护 ----------
 
 /// 注册表的全部 44 条 `(name, owner, kind)` 三元组。
-/// 顺序即 `contracts/messaging/topics.toml` 的登记顺序。
+/// 顺序即 `rock3-contracts/messaging/topics.toml` 的登记顺序。
 const RR3_PINNED_TOPICS: [(&str, &str, &str); 44] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
@@ -72,11 +72,11 @@ fn registry_triples(text: &str) -> Vec<(String, String, String)> {
 
     let root: toml::Value = text
         .parse()
-        .expect("contracts/messaging/topics.toml 必须是合法 TOML");
+        .expect("rock3-contracts/messaging/topics.toml 必须是合法 TOML");
     let arr = root
         .get("topic")
         .and_then(toml::Value::as_array)
-        .expect("contracts/messaging/topics.toml 缺 [[topic]] 数组");
+        .expect("rock3-contracts/messaging/topics.toml 缺 [[topic]] 数组");
     arr.iter()
         .map(|e| {
             (
@@ -114,7 +114,7 @@ fn pin_topic_shape(text: &str) -> Vec<(String, String, String)> {
     assert_eq!(
         topics.len(),
         rr_registry::RR3_CONTRACT_TOPIC_COUNT,
-        "契约主题数与钉数单点不一致（改 contracts/messaging/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
+        "契约主题数与钉数单点不一致（改 rock3-contracts/messaging/topics.toml 须同批改 RR3_CONTRACT_TOPIC_COUNT）"
     );
     let names: HashSet<&str> = topics.iter().map(|t| t.0.as_str()).collect();
     assert_eq!(names.len(), topics.len(), "topic 名不得重复登记");
@@ -167,13 +167,13 @@ fn pin_triples(topics: &[(String, String, String)]) {
     );
 }
 
-/// C2：把 `contracts/messaging/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
+/// C2：把 `rock3-contracts/messaging/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
 /// 以及全部 44 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
 ///
 /// 计数做成硬 pin 是**故意**的，不是"禁止 append"：契约只增不改，新增主题合法，
-/// 但必须是一次**有意识的编辑**——同一次改动里既要改 `contracts/messaging/topics.toml`，
+/// 但必须是一次**有意识的编辑**——同一次改动里既要改 `rock3-contracts/messaging/topics.toml`，
 /// 也要更新这里的 `RR3_PINNED_TOPICS` / 四个计数期望，以及把这些形状当事实来写的
-/// 文档（`docs/architecture/architecture.md` §6.3、`docs/architecture/naming.md` §3、`contracts/README.md`）。
+/// 文档（`rock3-docs/architecture/architecture.md` §6.3、`rock3-docs/architecture/naming.md` §3、`rock3-contracts/README.md`）。
 /// 少改任何一处，本用例即红。
 ///（注：本数组在批N4 件六二/九二/九三只改了计数 pin、漏了随批补条——批N5 件二笔3
 /// 补齐七条后重新与 topics.toml 等长，"不多不少"的等价自此恢复。）
@@ -232,13 +232,13 @@ fn retired_undeclarable() {
     );
 }
 
-/// modules/ 下每个模块的 module.toml 都必须过同一份 manifest 契约。
+/// rock3-modules/ 下每个模块的 module.toml 都必须过同一份 manifest 契约。
 /// 骨架可以没有实现，manifest 不可以不合契约——否则要等 rrd 上线才暴露拒注册。
 #[test]
 fn every_contract() {
-    let modules = repo_root().join("modules");
+    let modules = repo_root().join("rock3-modules");
     let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&modules)
-        .expect("读不到 modules/ 目录")
+        .expect("读不到 rock3-modules/ 目录")
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.join("module.toml").is_file())
@@ -258,7 +258,7 @@ fn every_contract() {
             "rr3-power",
             "rr3-sense"
         ],
-        "modules/ 的模块集合漂移：新增须走 rr3-mkmod，删除须走 ADR"
+        "rock3-modules/ 的模块集合漂移：新增须走 rr3-mkmod，删除须走 ADR"
     );
     for name in names {
         let report = rr_registry::rr3_manifest_gate(&modules.join(name).join("module.toml"));
@@ -270,8 +270,8 @@ fn every_contract() {
     }
 }
 
-/// contracts/messaging/topics.toml 每条 owner 的 `path` 必须真的存在。
-/// 曾经 6 个 owner 指向不存在的 modules/rr3-*：契约在说谎，且五步检查无人拦截。
+/// rock3-contracts/messaging/topics.toml 每条 owner 的 `path` 必须真的存在。
+/// 曾经 6 个 owner 指向不存在的 rock3-modules/rr3-*：契约在说谎，且五步检查无人拦截。
 #[test]
 fn every_owner_exists() {
     let root = repo_root();

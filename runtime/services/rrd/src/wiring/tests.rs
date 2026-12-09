@@ -159,7 +159,7 @@ fn wiring_violation() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// 接线路径推导：profiles/<机>.toml → hardware/machines/<机>.toml；
+/// 接线路径推导：rock3-profiles/<机>.toml → rock3-hardware/machines/<机>.toml；
 /// 装配单不存在 = 路径不可推导（canonicalize 的 ENOENT 口径）
 #[test]
 fn wiring_layout() {

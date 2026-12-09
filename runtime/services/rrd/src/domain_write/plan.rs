@@ -8,7 +8,7 @@ use crate::read::{rr3_text_read, RR3_TEXT_FILE_MAX};
 
 /// 证据容器根（§6.1：modules-root 同一条 `<root>/profiles/` 布局纪律推导出
 /// `<root>/docs/evidence`；与装载期⑥-e 文件半边同一条推导）。推不出两级父目录
-/// = 装配单路径形状破，**拒**——旧序退回相对路径 `docs/evidence`，root 侧写口
+/// = 装配单路径形状破，**拒**——旧序退回相对路径 `rock3-docs/evidence`，root 侧写口
 /// 按 CWD 解析等于"证据根由启动目录决定"，这是猜路径不是推导。
 pub(super) fn rr3_evidence_root(
     profile_path: &std::path::Path,
@@ -16,7 +16,7 @@ pub(super) fn rr3_evidence_root(
     let Some(root) = profile_path
         .parent()
         .and_then(|p| p.parent())
-        .map(|p| p.join("docs/evidence"))
+        .map(|p| p.join("rock3-docs/evidence"))
     else {
         return Err((
             Rr3StatusCode::Invalid,

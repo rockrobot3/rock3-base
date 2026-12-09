@@ -7,8 +7,8 @@
   Layer 0 无感正是验证目标）
 - **OS**：Raspberry Pi OS Bookworm 64-bit（Debian 12 系，与 CI distro-smoke 的
   `rust:bookworm` 同系 glibc；systemd 在位；自带 dpkg-deb）
-- **关联**：[0.0.6 方案](../../../../docs/docs-rock/process/dev/0.0.6/0.0.6版本洛克三号树莓派验证方案.md)（§5.2 验收判据 / §5.3 已知边界）·
-  [ADR-0013](../../../../docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)（快路轨：发行版现成镜像 + payload 层安装）·
+- **关联**：[0.0.6 方案](../../../../rock3-docs/docs-rock/process/dev/0.0.6/0.0.6版本洛克三号树莓派验证方案.md)（§5.2 验收判据 / §5.3 已知边界）·
+  [ADR-0013](../../../../rock3-docs/docs-rock/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md)（快路轨：发行版现成镜像 + payload 层安装）·
   [distro README](../README.md)（boards/ 一板一文件纪律）
 
 本板验证的命题：**同一 payload、不改一行产品代码，装进 Layer 0 完全不同的板**
@@ -25,7 +25,7 @@
 ## 1. 宿主出包（macOS 开发机）
 
 ```bash
-bash tools/deploy/pack-arm64.sh
+bash rock3-tools/deploy/pack-arm64.sh
 # 产物：/tmp/rr3-arm64-deploy/rockrobot3_${RR3_DEB_VERSION:-0.0.6}_arm64.deb.stage（staging 布局树）
 # 脚本内含 aarch64 静态 ELF 体检与 entry 装机绝对化断言，绿了才往下走
 ```
@@ -73,10 +73,10 @@ sudo reboot                             # 判据 6：重启自恢复（systemd e
 > **时点口径（2026-11-17 订正）**：本节逐条是 0.0.2 批D（2026-10-05）的边界快照；
 > 0.0.6 批F5a 起 linux 归 HAL 后端已实装并在板上跑过，链④真件档也已在 §11 收口。
 > 下文"仍 sim / 未接线"只作历史对照，现状以 §8/§10/§11 与
-> [`backend.rs`](../../../../base/runtime/platform/rr-hal/src/backend.rs) 为准。
+> [`backend.rs`](../../../../rock3-base/runtime/platform/rr-hal/src/backend.rs) 为准。
 
 - **probe 已接 linux（MC-4 起）**：`rr3_probe_default` 在 linux 目标默认
-  [`Rr3LinuxProbe`](../../../../base/runtime/services/rrd/src/probe.rs) 五面在位探测，
+  [`Rr3LinuxProbe`](../../../../rock3-base/runtime/services/rrd/src/probe.rs) 五面在位探测，
   `RR3_PROBE=sim` 才是显式开发档；**批D 时点**确为 sim 预留（本节原文）。
   缺格判定仍可由装配单缺 binding 表达——两者并行，互不替代。
 - **`RR3_HAL_BACKEND` 板上可不设**：批F5a 起 linux 目标的平台默认是 linux 后端
@@ -131,7 +131,7 @@ sudo reboot                             # 判据 6：重启自恢复（systemd e
 |---|---|
 | 板联网 | 房间 WiFi（NetworkManager keyfile 首启注入：initramfs 前置 cpio 段 + `rdinit=/wifi-hook.sh` 写 keyfile 后 `exec /init` 交还正常启动——USB RNDIS/CDC 路线在 macOS 端驱动废 + 串口无 getty，均判死弃用）；bootfs 注入脚手架**已于 2026-10-07 拆除并复验**：config/cmdline 还原备份、initramfs 剥钩子段（cmp 一致）→ 冷启动**无脚手架自主联网**（WXYYBG wlan0 activated，keyfile 持久化生效）+ 六模块 running + boots 15→16 累积 |
 | 验证① counters/重启回归 | 含 brain 新 deb 装机 → counters 跨 rrd 重启自增（11→14）→ `sudo reboot` 后 `{"boots":15}` **跨整机重启累积**（批E' 修复健康复验）；`rrd.service` enabled，冷启动六模块全新 running |
-| 验证② brain 随 deb 进 boot | `profiles/variants/distro.toml` cognition 四格绑定 + payload 补 pkg 树后：六模块全 `running`（`rr3-brain` task=7，`python3 -m rr3_brain` 真进程，shim `RR3_BRAIN_CONFIG`/`PYTHONPATH` 双装机绝对注入）；`denied_publish = 0`；reboot 冷启动复验同绿 |
+| 验证② brain 随 deb 进 boot | `rock3-profiles/variants/distro.toml` cognition 四格绑定 + payload 补 pkg 树后：六模块全 `running`（`rr3-brain` task=7，`python3 -m rr3_brain` 真进程，shim `RR3_BRAIN_CONFIG`/`PYTHONPATH` 双装机绝对注入）；`denied_publish = 0`；reboot 冷启动复验同绿 |
 | 验证③ build-onboard.sh 实测 | 全链 exit 0：①板上依赖门（apt `rustc 1.85.1` ≥1.82 门过 + `libasound2-dev` 1.2.14 + pkg-config）→ ②rsync 源码同步 → ③`cargo fetch --locked`（crates.io 直连，sense/interact 各自 manifest）→ ④板上 release 构建 `--features alsa` 两件（1m58s）→ ⑤产物归位 payload → ⑥动态 ELF aarch64 + ldd 含 libasound 断言。音频件换装验收仍归批F5a（洞 M，修订版 6 拆分），本批只证构建能力 |
 | 验证④ 麦克风 | **USB 麦阵列未采购**（R22 修订版 6 定案：PS3 Eye 或同级 ≥2 麦多通道 UAC 阵列；I2S HAT 存档备选）——真麦采集/DoA/换装验收按 R14 口径诚实标注：sense 板上运行仍是 sim 音源，多通道下混 mono 的真件验收归批F4/F5a |
 | 真板暴露缺陷（同批结清） | ①`cp -R src dst`（dst 不存在）BSD 下摊平包树——brain pkg 装机层级丢一截，两组装脚本改"dst 已存在 + 尾斜杠"；②shim 缺 `RR3_BRAIN_CONFIG` 注入——装机布局多一层 `pkg/`，brain config 回退按"包上一级"指到虚位，rr3-pack shim 补 config 位注入 + 单测同步；③build-onboard.sh ③ 段在仓库根 `cargo fetch`——分立 workspace 无根 manifest，改对两个构建 manifest 各自 fetch；④rr-hal `linux.rs` `errno()` 按 Option 解构（alsa-gated 代码从未被宿主编译踩过，R13 musl×alsa 互斥），改裸 i32 |
@@ -186,7 +186,7 @@ act: intent: trace=1 servo angle=45，state#1 已发
 **① 板上 `cargo test -p rr-hal` 补跑**（批F5a 五件 linux 后端 + sim 后端全用例）：
 
 - 操作步骤：板联网（ssh <board-host> 可达）→ rsync 源码同步（口径同批F1 验证③
-  build-onboard.sh 第②段，排除 `target/`）→ `cd base/runtime && cargo test -p rr-hal`
+  build-onboard.sh 第②段，排除 `target/`）→ `cd rock3-base/runtime && cargo test -p rr-hal`
   （板上 rustc 1.85.1 过 ≥1.82 构建门，apt 源 USTC）。
 - 预期输出：全用例绿（宿主同数）+ 零 warning（`--all-targets` 同款口径）。
 - 判定标准：`test result: ok` 全部目标 + 退出码 0；flaky 按判例复跑两次再定性。
@@ -207,7 +207,7 @@ act: intent: trace=1 servo angle=45，state#1 已发
 
 **③ 部署链回归演练**（deb 重装 + reboot 自恢复全链）：
 
-- 操作步骤：宿主 `bash tools/deploy/pack-arm64.sh` 出包 → 传板 `dpkg -i` →
+- 操作步骤：宿主 `bash rock3-tools/deploy/pack-arm64.sh` 出包 → 传板 `dpkg -i` →
   六模块 running 巡检（`sudo rr3-ctl status`）→ `sudo reboot` → 冷启动复验
   `{"boots":<n+1>}` 累积 + 六模块全新 running。
 - 预期输出：同批D §4 六判据 + 批F1 验证① 口径（counters/boots 跨重启累积）。
@@ -220,9 +220,9 @@ act: intent: trace=1 servo angle=45，state#1 已发
 - 为什么加：sense `config-esp32.toml` 曾在仓内重标（10-31 深夜 500/400/500）而板上
   装机副本仍是 10-21 旧档（650/700/650），模块启动只打印"来源路径"不比内容 ⇒ 旧档
   静默生效，症状是"怎么喊都不回应"，排查代价极高。本步把该面变成**可机械判定**。
-- 操作步骤：`bash tools/deploy/verify-board-config.sh --repo . --remote pi@<板地址> --profile pi4b-solo`
+- 操作步骤：`bash rock3-tools/deploy/verify-board-config.sh --repo . --remote pi@<板地址> --profile pi4b-solo`
   （仓根执行；装机根缺省 `/usr/lib/rockrobot3`，与两轨安装位一致；`--profile`
-  只比该机型装配单与板级资产——deb 按机型只装一份 `profiles/<kind>/<name>.toml`）。
+  只比该机型装配单与板级资产——deb 按机型只装一份 `rock3-profiles/<kind>/<name>.toml`）。
 - 预期输出：每模块每 config 文件一行 `PASS <模块>/<文件> sha=<12 位>`，末行
   `结论：装机面（模块 config / 装配单 / systemd unit / 板级资产）与仓内一致`。
 - 判定标准：退出码 0（全 PASS）。任一行 `DRIFT`/`MISS` 即未过。
@@ -232,9 +232,9 @@ act: intent: trace=1 servo angle=45，state#1 已发
 
 **⑤ 板级资产收编**（2026-11-22，W5-3；`/etc` 不再手改）：
 
-- 真值：`base/os/distro/boards/pi4b-solo/etc/asound.conf`、
+- 真值：`rock3-base/os/distro/boards/pi4b-solo/etc/asound.conf`、
   `.../etc/systemd/system/rrd.service.d/pi4b-solo.conf` 与
-  `modules/rr3-sense/config-pi4b.toml` 全部入仓。
+  `rock3-modules/rr3-sense/config-pi4b.toml` 全部入仓。
 - 打包：`rr3-pack` 按 `--profile` 把 `boards/<profile>/` 装到
   `/usr/lib/rockrobot3/boards/<profile>/`；postinst 把 `etc/systemd/**` 覆盖到
   `/etc/systemd/**`，其余 `/etc` 件**只在缺失时铺**（不覆盖现场既有配置）。
@@ -259,14 +259,14 @@ act: intent: trace=1 servo angle=45，state#1 已发
 | 项 | 实测 |
 |---|---|
 | 硬件 | MAX7219 双位级联点阵（两片级联，`RR3_MAX7219_CHIPS = 2`），SPI 接线 VCC/GND/DIN(GPIO10 MOSI)/CS(GPIO8 CE0)/CLK(GPIO11 SCLK)，`dtparam=spi=on` 在位；**pin 1 = 靠 3.5mm 音频孔端**（接线方向教训见运维教训 3） |
-| 后端实装 | [linux_display.rs](../../../../base/runtime/platform/rr-hal/src/linux_display.rs)：spidev UAPI（模式 0 / MSB / 8bit / 1MHz），CS 包络由内核 `write()` 管理；init 序列 DISPLAYTEST→SCANLIMIT→DECODE→INTENSITY→SHUTDOWN；惰性 ensure + `last` 快照承载读回语义；ioctl 号/包组装纯函数单测 + temp 树错误传播测试 |
-| 键位 | descriptor 十键批：`spi_device` 进 `Rr3HalBindings` + `RR3_ASSEMBLE_DESC_KEYS` + contract 钉死表（**两处同批**纪律）；`profiles/variants/distro.toml` 补 `spi_device = "/dev/spidev0.0"`；face 装配 `desc_key = "spi_device"` |
+| 后端实装 | [linux_display.rs](../../../../rock3-base/runtime/platform/rr-hal/src/linux_display.rs)：spidev UAPI（模式 0 / MSB / 8bit / 1MHz），CS 包络由内核 `write()` 管理；init 序列 DISPLAYTEST→SCANLIMIT→DECODE→INTENSITY→SHUTDOWN；惰性 ensure + `last` 快照承载读回语义；ioctl 号/包组装纯函数单测 + temp 树错误传播测试 |
+| 键位 | descriptor 十键批：`spi_device` 进 `Rr3HalBindings` + `RR3_ASSEMBLE_DESC_KEYS` + contract 钉死表（**两处同批**纪律）；`rock3-profiles/variants/distro.toml` 补 `spi_device = "/dev/spidev0.0"`；face 装配 `desc_key = "spi_device"` |
 | 硬证据 | `systemctl restart rrd` 六模块 running 后：`rr3-interact` 进程 `fd 5 -> /dev/spidev0.0`（Rust HAL 真实开设备，非脚本演示）；`denied_publish = 0`；面板/动画秀（python 预验六节目）→ Rust 后端同屏出帧 |
 
 **真板暴露问题（同批结清）**：
 
 1. **procfs 探测陷阱**（产品缺陷）：`/proc/asound/cards` 的 stat 尺寸**恒 0**
-   （`cat` 有三卡）——[probe.rs](../../../../base/runtime/services/rrd/src/probe.rs) 按
+   （`cat` 有三卡）——[probe.rs](../../../../rock3-base/runtime/services/rrd/src/probe.rs) 按
    `metadata.len()` 判空导致真板音频格恒"探测不到"，rrd 拒起 sense/interact
    （链④验收前置卡点）。修：按 `read()` 内容判空（`rr3_file_nonempty`）。
    procfs 文件 stat 尺寸语义与普通文件不同，宿主 CI 无 procfs 覆盖故未暴露。
@@ -279,7 +279,7 @@ act: intent: trace=1 servo angle=45，state#1 已发
    死代码删除（esp32_uart `rr3_bridge_conn_new`）+ linux_link.rs E0425 修复 +
    全仓 rustfmt 对齐；宿主门禁复绿（fmt clean + 全 workspace **489 passed /
    0 failed** + aarch64 musl check 干净）。
-4. **rsync 排除清单收窄**：[build-onboard.sh](../../../../tools/deploy/build-onboard.sh)
+4. **rsync 排除清单收窄**：[build-onboard.sh](../../../../rock3-tools/deploy/build-onboard.sh)
    排除四个 ESP32 工具目录（源码同步瘦身，口径同批F1 ②段）。
 
 **运维教训（板上线事故登记）**：
@@ -342,7 +342,7 @@ SIGKILL 2s 兜底；systemctl kill 后 6s 六模块恢复
 ## 12 维护窗：板面音频收流（rr3-audio-rec，#16 第二问）
 
 `rr3-audio-rec` 与 `rr3-sense` 竞争同一条板面 UART（`flock` 单消费者），取证必须
-停 rrd，且收兵必须还原。唯一入口是 [`tools/deploy/audio-rec.sh`](../../../../tools/deploy/audio-rec.sh)：
+停 rrd，且收兵必须还原。唯一入口是 [`rock3-tools/deploy/audio-rec.sh`](../../../../rock3-tools/deploy/audio-rec.sh)：
 编排 stop → 等 flock 释放 → 收流 → 必还原 → 打印模块态，`trap` 保证 Ctrl-C/信号
 路径也还原；脚本不解析帧语义（机制全在 rr3-audio-rec）。
 
@@ -363,7 +363,7 @@ ssh pi@<host> 'cd ~/rr3-src/tools/probes/rr3-audio-rec && \
 ### 12.2 执行
 
 ```bash
-sudo tools/deploy/audio-rec.sh --secs 1800 --out /tmp/q2.wav
+sudo rock3-tools/deploy/audio-rec.sh --secs 1800 --out /tmp/q2.wav
 ```
 
 退出码：`0` 收流正常且还原成功 / `1` 前置或还原失败 / `2` 用法错误；其余为

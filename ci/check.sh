@@ -121,15 +121,15 @@ if ! command -v cargo >/dev/null 2>&1; then
   fail=1
 else
   if ( cd "$root/runtime" && cargo check --locked -q --all-targets --workspace ); then
-    echo "PASS  base/runtime workspace 编译"
+    echo "PASS  rock3-base/runtime workspace 编译"
   else
-    echo "FAIL  base/runtime workspace 编译"
+    echo "FAIL  rock3-base/runtime workspace 编译"
     fail=1
   fi
   if ( cd "$root/ota/rr3-ota-ctl" && cargo check --locked -q --all-targets ); then
-    echo "PASS  base/ota/rr3-ota-ctl 编译"
+    echo "PASS  rock3-base/ota/rr3-ota-ctl 编译"
   else
-    echo "FAIL  base/ota/rr3-ota-ctl 编译"
+    echo "FAIL  rock3-base/ota/rr3-ota-ctl 编译"
     fail=1
   fi
 fi

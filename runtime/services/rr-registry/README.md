@@ -1,7 +1,7 @@
 # rr-registry —— manifest 与主题注册表校验器
 
 [SC] 契约层的消费方：字段契约 `src/module.schema.toml`（编译期内嵌）与
-[`contracts/messaging/topics.toml`](../../../../contracts/messaging/topics.toml)（主题所有权）的**校验实现**。
+[`rock3-contracts/messaging/topics.toml`](../../../../rock3-contracts/messaging/topics.toml)（主题所有权）的**校验实现**。
 
 | 文件 | 内容 |
 |---|---|
@@ -14,10 +14,10 @@
 以及 **rrd 的注册握手与发布判定**——`conn.rs` 用 `rr3_manifest_chk` 决定要不要
 让这条连接进在册表，`registry.rs` 的 `RrdRegistry::rr3_reg_pub_check` 拿 `Rr3TopicSet`
 判在册与 owner（职责与顺序见
-[`architecture.md`](../../../../docs/docs-rock/architecture/architecture.md) §6.3；接到哪一段属实况，见
-[`docs/status.md`](../../../../docs/docs-rock/status.md)）。
+[`architecture.md`](../../../../rock3-docs/docs-rock/architecture/architecture.md) §6.3；接到哪一段属实况，见
+[`rock3-docs/status.md`](../../../../rock3-docs/docs-rock/status.md)）。
 主题与 kind 的清单本身不在这里复述，事实源是
-[`contracts/messaging/topics.toml`](../../../../contracts/messaging/topics.toml)。
+[`rock3-contracts/messaging/topics.toml`](../../../../rock3-contracts/messaging/topics.toml)。
 
 测试：`cargo test -p rr-registry`；契约用例由 check.sh 的 ②/③ 点名执行，
-**条数只登记在 [`docs/process/conventions.md`](../../../../docs/docs-rock/process/conventions.md) §2**。
+**条数只登记在 [`rock3-docs/process/conventions.md`](../../../../rock3-docs/docs-rock/process/conventions.md) §2**。

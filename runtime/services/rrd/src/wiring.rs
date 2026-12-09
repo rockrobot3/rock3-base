@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 装机接线档 `hardware/machines/<machine>.toml`：机器可查、人照它插线。
+//! 装机接线档 `rock3-hardware/machines/<machine>.toml`：机器可查、人照它插线。
 //!
 //! 接线是可检查的数据（面板出图、自检点名、`rated_a` 与件 `demands.peak_ma` 互校）。
 //! 它拦不住插错线（物理原因），但每条线组有判据可点。九字段全必填：`connector`/
@@ -68,8 +68,7 @@ pub fn rr3_wiring_locate(
         ));
     }
     let root = crate::profile::rr3_profiles_root(&abs)?;
-    let path = root
-        .join("hardware")
+    let path = crate::profile::rr3_layout_dir(root, "hardware")
         .join("machines")
         .join(format!("{machine}.toml"));
     Ok((path, machine))

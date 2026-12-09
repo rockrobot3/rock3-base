@@ -24,7 +24,7 @@ use tables::*;
 /// 缺角色同样不是致命项（校验②后果 = 降），进 [`Rr3ProfileBoot::role_missing`]。
 /// `slots_path`/`roles_path`/`devices_path`/`wiring_path` 由调用方给定（`--contracts`
 /// 运行期定位或编译期仓内路径；接线档由 [`crate::wiring::rr3_wiring_path`]
-/// 按 `hardware/machines/<machine>.toml` 布局推导）——查册真值仍只有 rr-registry 那几册
+/// 按 `rock3-hardware/machines/<machine>.toml` 布局推导）——查册真值仍只有 rr-registry 那几册
 /// 与接线档本体，这里只管从哪读。
 pub fn rr3_boot_inputs(
     profile_path: &Path,
@@ -207,7 +207,7 @@ fn rr3_boot_load(
     // "无线的机器"）。
     let (wiring_abs, wiring) = rr3_load_wiring(wiring_path)?;
     // 平台事实表装载（增补轮六 §4.6，批N1 基-22；校验③④⑤⑧的判据前件）：按
-    // [platform].chip 在 platform_dir 下选册（daemon 传 hardware/soc/，与
+    // [platform].chip 在 platform_dir 下选册（daemon 传 rock3-hardware/soc/，与
     // roles/devices 同源）。fail-closed 与 roles 同口径但更严——platform.rs 解析本就
     // 回 Err 版（roles/devices 宽容回空表走"表为空"点名，那是集合词表；平台表宽容 =
     // ④⑤⑧ 静默不判，§18 F-6 同病），读不到/形状坏都逐条点名拒 boot，不降级。

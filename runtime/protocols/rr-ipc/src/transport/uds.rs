@@ -7,7 +7,7 @@
 //! `UnixStream` 具体类型继续走 socket 专有门（读超时 / shutdown），conn.rs 一行不动。
 //!
 //! cfg(unix)：uds 依赖 `std::os::unix::net`。Windows 侧本模块不参与编译——
-//! 与 rrd 的 `conn` / `daemon` 同一条 cfg 边界（见 `docs/status.md` 能力表口径）。
+//! 与 rrd 的 `conn` / `daemon` 同一条 cfg 边界（见 `rock3-docs/status.md` 能力表口径）。
 
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -115,7 +115,7 @@ impl Rr3UdsListener {
         }
     }
 
-    /// 客户端连接入口（M3 起的模块、`tools/sim/rr3-sim` 的假设备都走这里）。
+    /// 客户端连接入口（M3 起的模块、`rock3-tools/sim/rr3-sim` 的假设备都走这里）。
     pub fn rr3_connect(path: &Path) -> io::Result<UnixStream> {
         UnixStream::connect(path)
     }

@@ -38,7 +38,7 @@ fn tmpdir(tag: &str) -> PathBuf {
     crate::test_fixtures::tmpdir_ns("rrd-axis-write-t-", tag)
 }
 
-/// 装机布局夹具：profiles/default.toml（机型名 = 文件名 stem）。Drop 清树，
+/// 装机布局夹具：rock3-profiles/default.toml（机型名 = 文件名 stem）。Drop 清树，
 /// 断言 panic 后 /tmp 不留残迹。
 struct Root {
     dir: PathBuf,
@@ -63,7 +63,7 @@ impl Root {
         p
     }
 
-    /// 装配链的落位（写入面推导的同一位置）：hardware/machines/axis/
+    /// 装配链的落位（写入面推导的同一位置）：rock3-hardware/machines/axis/
     fn axis_dir(&self) -> PathBuf {
         self.dir.join("hardware").join("machines").join("axis")
     }

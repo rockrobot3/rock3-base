@@ -75,6 +75,6 @@ fn topics_prefix_self() {
     let errs = rr_registry::rr3_topics_chk(&topics_toml(), &owners);
     assert!(
         errs.is_empty(),
-        "contracts/messaging/topics.toml 自身必须自洽: {errs:?}"
+        "rock3-contracts/messaging/topics.toml 自身必须自洽: {errs:?}"
     );
 }

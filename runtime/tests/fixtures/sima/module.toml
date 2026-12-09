@@ -1,5 +1,5 @@
-# 基座测试夹具 manifest（spec §6 / R5）：刻意不进 modules/、不进 contracts/messaging/topics.toml，
-# 所以不吃"7 个 owner / 21 条 topic"的契约 pin；rr-registry 的 contract.rs 只遍历 modules/
+# 基座测试夹具 manifest（spec §6 / R5）：刻意不进 rock3-modules/、不进 rock3-contracts/messaging/topics.toml，
+# 所以不吃"7 个 owner / 21 条 topic"的契约 pin；rr-registry 的 contract.rs 只遍历 rock3-modules/
 # （已核实 contract.rs:464 的 read_dir 目标），不会把这两份扫进契约用例。
 #
 # entry 为什么是占位符：注册门禁要求 entry 是**绝对路径**（conn.rs 的 rr3_manifest_entry_is_absolute），

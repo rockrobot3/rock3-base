@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 执行件档案写入面：标定档案（`hardware/machines/axis/<machine>-<instance>.toml`）的写入编排。
+//! 执行件档案写入面：标定档案（`rock3-hardware/machines/axis/<machine>-<instance>.toml`）的写入编排。
 //!
 //! 机制与策略分离：装载、校验、序列化、原子落盘全在 [`crate::axis`] 与
 //! [`crate::profile`]；本模块只做写入策略——谁能写（档案外键 pin ∈ 装配单 `[[pins]]`
@@ -34,7 +34,7 @@ pub struct Rr3AxisWriteArgs {
     pub candidate: PathBuf,
 }
 
-const USAGE: &str = "用法: axis_write --profile <装配单.toml> --candidate <候选档案.toml>\n说明: 执行件档案写入面（批N3 件四）——候选档案过装载全判据（十四键全键必填、类型域界、词表在册、行程自洽、pin 外键 ∈ 装配单 [[pins]]）后，原子落盘到 hardware/machines/axis/<machine>-<instance>.toml（tmp→fsync→rename 唯一写路径）。坏目标不覆盖；同 pin 异名副本拒写（boot 链恰一份合法才投影）。产线标定流程见 docs/process/dev/0.0.8/0.0.8版本真件装配与标定手册.md 件2b。";
+const USAGE: &str = "用法: axis_write --profile <装配单.toml> --candidate <候选档案.toml>\n说明: 执行件档案写入面（批N3 件四）——候选档案过装载全判据（十四键全键必填、类型域界、词表在册、行程自洽、pin 外键 ∈ 装配单 [[pins]]）后，原子落盘到 rock3-hardware/machines/axis/<machine>-<instance>.toml（tmp→fsync→rename 唯一写路径）。坏目标不覆盖；同 pin 异名副本拒写（boot 链恰一份合法才投影）。产线标定流程见 rock3-docs/process/dev/0.0.8/0.0.8版本真件装配与标定手册.md 件2b。";
 
 /// 路径型开关取值：缺参数与疑似开关的值都拒（与 rrd cli 的
 /// `need_path_value` 同一条口径——fail-open 的形状两处都不许有）。
@@ -103,7 +103,7 @@ pub fn rr3_axis_write_run(cfg: &Rr3AxisWriteArgs) -> Result<String, String> {
 }
 
 /// 装配单装载与落位：pin_id 全集来自 [[pins]]，axis/ 由接线布局推导，机型 stem
-/// 取自接线档文件名（`hardware/machines/<machine>.toml` → `<machine>`）。
+/// 取自接线档文件名（`rock3-hardware/machines/<machine>.toml` → `<machine>`）。
 /// 写入面只吃装载域，不做 boot 的十条校验（整机合法性归 boot 正门）。
 #[cfg(unix)]
 fn rr3_aw_layout(cfg: &Rr3AxisWriteArgs) -> Result<(BTreeSet<String>, PathBuf, String), String> {
