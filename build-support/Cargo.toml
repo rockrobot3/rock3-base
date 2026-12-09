@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# build 脚本公用的宿主侧机制（publish = false：只在本伞仓内被 build-dependencies 引用）。
+[package]
+name = "rr3-build-support"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+# 与 esp-idf-sys 0.35.0 自身依赖对齐（其 Cargo.toml.orig 声明 embuild "0.32"）；
+# 五个 esp-idf 工程的 build-dependencies 同钉 =0.32.0，避免同仓两版 embuild。
+embuild = "=0.32.0"
