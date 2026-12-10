@@ -67,6 +67,9 @@ pub(super) const RR3_COUNTER_INBOX_BACKLOG_DROP: &str = "inbox_backlog_drop";
 /// `SystemTime` 却自称"单调"是误称，本型纠正；与 rrd 侧 watchdog 的 ms 语义
 /// 同构（rrd 同样是进程内单调毫秒）。`rr3.heartbeat` 的 `timestamp_ns` 仍走
 /// 墙钟（契约规定 CLOCK_REALTIME，见 [`rr3_now_ns`]）。
+/// `Clone`/`Copy`（0.0.8 批844 C3a）：只含 `Instant` 锚点，副本与原值同一时基——
+/// 轮次工作线程持副本算唤醒窗与轮末基准，与事件泵读到的毫秒同轴（不另起锚点）。
+#[derive(Clone, Copy)]
 pub struct Rr3TimeBase {
     anchor: Instant,
 }
