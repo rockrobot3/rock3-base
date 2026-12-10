@@ -232,17 +232,19 @@ impl Rr3Inner {
 /// 决定"最后一个句柄析构才拆连接"——短生命周期线程的克隆不得带走整条连接）。
 pub struct Rr3BusClient {
     pub(super) inner: Arc<Rr3Inner>,
-    /// 句柄令牌：`Arc` 强计数 = 存活句柄数。reader/心跳线程持 `inner` 而非本
-    /// 令牌，故不能用 `inner` 计数判末句柄（批844 C3a 根因：轮次线程克隆析构
-    /// 触发无条件 shutdown，主 reader 读到 EOF，模块被 supervisor 判死）。
-    handle: Arc<()>,
+    /// 句柄计数：存活句柄数（reader/心跳线程持 `inner` 而非本计数，故不能用
+    /// `inner` 判末句柄——批844 C3a 根因：轮次线程克隆析构触发无条件 shutdown，
+    /// 主 reader 读到 EOF，模块被 supervisor 判死）。`fetch_sub` 返回值判末句柄，
+    /// 并发析构无窗口。
+    handles: Arc<AtomicUsize>,
 }
 
 impl Clone for Rr3BusClient {
     fn clone(&self) -> Self {
+        self.handles.fetch_add(1, Ordering::Relaxed);
         Self {
             inner: self.inner.clone(),
-            handle: Arc::clone(&self.handle),
+            handles: Arc::clone(&self.handles),
         }
     }
 }
@@ -325,7 +327,7 @@ impl Rr3BusClient {
         }
         Ok(Self {
             inner,
-            handle: Arc::new(()),
+            handles: Arc::new(AtomicUsize::new(1)),
         })
     }
 
@@ -339,7 +341,8 @@ impl Drop for Rr3BusClient {
     fn drop(&mut self) {
         // 末句柄才拆连接：短命线程（轮次/临时发布）克隆析构不得触发 shutdown，
         // 否则主 reader 读 EOF、整个模块被 supervisor 判死（批844 C3a 根因）。
-        if Arc::strong_count(&self.handle) > 1 {
+        // fetch_sub 的旧值 == 1 即本句柄是最后一个（并发析构无 race 窗口）。
+        if self.handles.fetch_sub(1, Ordering::AcqRel) != 1 {
             return;
         }
         // 停心跳 + 关 socket 解阻塞 reader。不 join：Drop 不该等线程收尾，
