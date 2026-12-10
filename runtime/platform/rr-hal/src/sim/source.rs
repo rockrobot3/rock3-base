@@ -98,18 +98,7 @@ impl Rr3SimAudioSource {
 
 impl Rr3AudioSource for Rr3SimAudioSource {
     fn open(&mut self, cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
-        if ![
-            cfg.sample_rate_hz != 0,
-            cfg.channels != 0,
-            cfg.bit_depth == 16,
-        ]
-        .iter()
-        .all(|ok| *ok)
-        {
-            return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
-                &format!("sim 源要求 16bit 采样且 rate/channels 非零，收到 {cfg:?}"),
-            )));
-        }
+        super::rr3_sim_cfg_chk("源", cfg)?;
         *self.open.lock().unwrap_or_else(|p| p.into_inner()) = Some(Rr3SimOpen {
             cfg,
             cursor: 0,

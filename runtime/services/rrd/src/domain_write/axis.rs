@@ -171,16 +171,8 @@ fn rr3_axis_old(
     axis_path: &Path,
 ) -> Result<Value, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    // 批818：写口重读装配单带上界（与 boot/plan 同一入口）。
-    let text = rr3_text_read(&paths.profile, RR3_TEXT_FILE_MAX)
-        .map_err(|e| invalid(format!("读不到装配单 {}: {e}", paths.profile.display())))?;
-    let profile = crate::profile::rr3_profile_parse(&text).map_err(|errs| {
-        invalid(format!(
-            "装配单 {} 形状不合: {}",
-            paths.profile.display(),
-            errs.join("; ")
-        ))
-    })?;
+    // 装配单读取与解析走域写口单点（与 plan 同口径，批818 的带帽读取在单点内）。
+    let (_, profile) = super::plan::rr3_profile_load(paths)?;
     let pin_ids: std::collections::BTreeSet<String> =
         profile.pins.iter().map(|p| p.rr3_pin_id()).collect();
     let existing = crate::axis::rr3_act_profile_load(axis_path, &pin_ids).map_err(|errs| {

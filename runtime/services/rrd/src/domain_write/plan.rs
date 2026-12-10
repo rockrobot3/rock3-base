@@ -174,9 +174,10 @@ fn rr3_domain_read(
     Ok((text, dom))
 }
 
-/// 读装配单文本并解析（读不到 / 形状不合各自带因点名）。
+/// 读装配单文本并解析（读不到 / 形状不合各自带因点名）。域写口各路径共用本单点：
+/// `axis` 的旧值提取也调它，两条写路径的报错口径不会各漂一套。
 #[cfg(unix)]
-fn rr3_profile_load(
+pub(super) fn rr3_profile_load(
     paths: &Rr3DomainWritePaths,
 ) -> Result<(String, crate::profile::Rr3Profile), (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);

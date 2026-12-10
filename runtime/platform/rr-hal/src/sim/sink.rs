@@ -38,18 +38,7 @@ impl Rr3SimAudioSink {
 
 impl Rr3AudioSink for Rr3SimAudioSink {
     fn open(&mut self, cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
-        if ![
-            cfg.sample_rate_hz != 0,
-            cfg.channels != 0,
-            cfg.bit_depth == 16,
-        ]
-        .iter()
-        .all(|ok| *ok)
-        {
-            return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
-                &format!("sim 扬声器要求 16bit 采样且 rate/channels 非零，收到 {cfg:?}"),
-            )));
-        }
+        super::rr3_sim_cfg_chk("扬声器", cfg)?;
         *self.open.lock().unwrap_or_else(|p| p.into_inner()) = Some(cfg);
         Ok(())
     }
