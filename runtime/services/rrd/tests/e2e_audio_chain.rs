@@ -12,7 +12,9 @@
 //!    brain、无 tts_pcm 流——`pcm_bytes` 对账必拒，MC-1：无流不静默，拒因折
 //!    result.error）与 `rr3-interact/face/expression`（应答体 expression/previous
 //!    由 interact 进程里的表情机真实算出）——模块侧 rr3_reply_call 的 trace_id
-//!    语义在这条线上被端到端复证。
+//!    语义在这条线上被端到端复证；
+//! 5. 异步播报（批844 C4）：假脑身份发真形状 tts_pcm 流 + B 档点名，回执立即
+//!    返回（主循环不等播放），起播/收口走 `tts/start` / `tts/end` 事件面。
 //!
 //! 模块二进制**由测试现场 cargo build**（独立工程，`CARGO_BIN_EXE` 够不着它们）：
 //! 增量编译下缓存命中，代价只在首次全量。
@@ -48,7 +50,7 @@ fn audio_sense_end_end() {
     let (m_sense, m_inter, cfg, inter_cfg) = phases::stage(&sense_bin, &interact_bin);
     // ① boot 两模块 + 旁观连接先就位（onset 是一次性边沿）
     let mut rrd = phases::start(&m_sense, &m_inter, &cfg, &inter_cfg);
-    let (mut obs, obs_task, sense_task, _inter_task) = phases::register(&mut rrd);
+    let (mut obs, obs_task, sense_task, inter_task) = phases::register(&mut rrd);
     // ②–③ vad 边沿与 pcm 流的连续后缀
     phases::vad_edge(&mut obs, sense_task);
     let last = phases::pcm_ordered(&mut obs);
@@ -57,7 +59,9 @@ fn audio_sense_end_end() {
     phases::face_expr(&mut obs, obs_task);
     phases::bad_args(&mut obs, obs_task);
     phases::stream_alive(&mut obs, last);
-    // ⑤ 采集新鲜度记账
+    // ⑤ 异步播报：假脑下行流 + B 档点名 → 立即回执 → start/end 事件面
+    phases::tts_async_queued(&rrd, &mut obs, obs_task, inter_task);
+    // ⑥ 采集新鲜度记账
     phases::counters(&rrd);
 }
 

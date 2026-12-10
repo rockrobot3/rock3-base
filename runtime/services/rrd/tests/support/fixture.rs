@@ -205,6 +205,27 @@ pub fn rr3_read_call_reply(c: &mut RrdClient, id: u64) -> Value {
     panic!("600 帧内没等到 rr3.call 应答 id={id}——应答没来或晚于 12s 的流量上界");
 }
 
+/// 在持续广播流里等某个主题的事件帧（无关帧直接丢弃）。
+///
+/// 与 [`rr3_read_call_reply`] 同一口径与同一条理由：`rr3_read_where` 的 64 帧预算
+/// 前提是"连接上没有持续帧流"，50fps 的音频广播不满足；流式环境下的挑选不走队列
+/// 回存，预算 600 帧只是防挂死的上界（事件真的不来会在这里如实 panic）。
+pub fn rr3_read_topic(c: &mut RrdClient, topic: &str) -> Rr3Frame {
+    for _ in 0..600 {
+        match rr3_try_recv(c) {
+            Ok(f) => {
+                let hit = matches!(rr3_body_split(&f.payload), Ok((Rr3PayloadType::Event, _)))
+                    && rr3_json_of(&f)["topic"] == topic;
+                if hit {
+                    return f;
+                }
+            }
+            Err(e) => panic!("没等到 {topic}（读帧提前结束: {e:?}）"),
+        }
+    }
+    panic!("600 帧内没等到 {topic}——事件没来或晚于 12s 的流量上界");
+}
+
 /// 夹具 manifest 的 entry 占位符（两份 module.toml 顶部注释解释了为什么留占位符）
 pub const RR3_ENTRY_PLACEHOLDER: &str = "@SIM_PEER_ENTRY@";
 
