@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 总线客户端用例：假 rrd 的帧面夹具（请求/事件/心跳）、注册与心跳、
+//! 上行调用与订阅分发——判据只读线上字节，不碰真实 rrd。
+
 use super::conn::rr3_now_ns;
 
 use super::*;

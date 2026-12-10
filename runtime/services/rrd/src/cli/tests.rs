@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+//! rrd CLI 用例：参数形状（boot-role/路径/退避）与拒绝面——判据在解析层，
+//! 不拉起进程。
+
 use super::*;
 
 use crate::registry::RR3_RESTART_BACKOFF;
