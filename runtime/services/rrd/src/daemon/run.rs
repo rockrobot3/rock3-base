@@ -11,10 +11,8 @@ use crate::registry::RrdRegistry;
 use crate::supervisor::{rr3_spawn_supervisor, Rr3SuperMsg, Rr3Supervisor};
 use crate::{rr3_lock, rr3_log};
 
-use super::boot::{
-    rr3_boot_announce, rr3_ctr_wire, rr3_daemon_bind, rr3_daemon_boot, rr3_daemon_logs,
-    Rr3DaemonBoot,
-};
+use super::boot::{rr3_boot_announce, rr3_daemon_boot, Rr3DaemonBoot};
+use super::runtime::{rr3_ctr_wire, rr3_daemon_bind, rr3_daemon_logs};
 use super::task::{rr3_daemon_accept, rr3_daemon_queue, Rr3AcceptCtx};
 use super::tick::rr3_spawn_watchdog;
 
