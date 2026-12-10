@@ -313,19 +313,19 @@ fn lp_edge_identity() {
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 0)
         .unwrap();
     assert_eq!(
-        r.rr3_reg_lp_edge("rr3-sima", t1, true),
+        r.rr3_reg_lp_edge("rr3-sima", t1, true, 1),
         Some(true),
         "在世实例置旗是上升沿"
     );
     assert_eq!(
-        r.rr3_reg_lp_edge("rr3-sima", t1, true),
+        r.rr3_reg_lp_edge("rr3-sima", t1, true, 1),
         Some(false),
         "重复置位不是沿"
     );
     // 判死后同 task 失去在世子身份，清旗动作必须被拒
     let _ = r.rr3_reg_death_cur("rr3-sima", false, 600);
     assert_eq!(
-        r.rr3_reg_lp_edge("rr3-sima", t1, false),
+        r.rr3_reg_lp_edge("rr3-sima", t1, false, 1),
         None,
         "判死连接无权清旗"
     );
@@ -335,12 +335,12 @@ fn lp_edge_identity() {
         .rr3_reg_add(&facts("rr3-sima", 100, 500, "always"), chan().0, 700)
         .unwrap();
     assert_eq!(
-        r.rr3_reg_lp_edge("rr3-sima", t1, false),
+        r.rr3_reg_lp_edge("rr3-sima", t1, false, 1),
         None,
         "旧 task 仍无权"
     );
     assert_eq!(
-        r.rr3_reg_lp_edge("rr3-sima", t2, false),
+        r.rr3_reg_lp_edge("rr3-sima", t2, false, 1),
         Some(true),
         "新实例清旗是下降沿"
     );

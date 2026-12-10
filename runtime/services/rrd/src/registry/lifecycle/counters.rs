@@ -22,6 +22,7 @@ impl RrdRegistry {
             pre_degraded: BTreeSet::new(),
             providers: BTreeMap::new(),
             low_power: false,
+            lp_since_ms: None,
             counters: BTreeMap::new(),
             ctr_cap_noted: false,
             fanout_last: BTreeMap::new(),

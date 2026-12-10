@@ -107,6 +107,11 @@ pub struct RrdRegistry {
     /// 解除即恢复新 spawn。放本表的理由与 `denied_publish` 同款：
     /// conn 与 supervisor 两路共见的守护级状态，真值只许有一份。
     low_power: bool,
+    /// 低电旗**置位时刻**（同一单调毫秒轴，`None` = 未置位）。与布尔旗分开存是
+    /// 为了让"卡住"可判：旗一旦置位，解除它的唯一来源是 rr3-power 的 battery/ok；
+    /// 若那个模块已死/卡死，spawn 会被无限拒绝，而拒绝行只说"第 N 次被拒"，
+    /// 读日志的人得靠次数乘重试间隔反推时长。置位时长进周期摘要即可一眼看出。
+    lp_since_ms: Option<u64>,
     /// 运维计数聚合表（0.0.4 批B，Q1/Q2 裁定）：键 = `模块名/键`（模块自报经心跳
     /// `counters` 字段归并）或 rrd 自有键（`boots` 启动自增 / `conn_refused` 满员
     /// 拒连，均不走心跳）。write-through

@@ -285,7 +285,7 @@ fn rr3_pub_power_latch(
     let (reason, raise) = rr3_pub_edge(topic)?;
     let (percent, voltage_mv) = rr3_pub_levels(parsed);
     let edge = crate::registry::rr3_reg_with(&ctx.shared, |g| {
-        g.rr3_reg_lp_edge(&me.name, me.task, raise)
+        g.rr3_reg_lp_edge(&me.name, me.task, raise, ctx.rr3_ctx_now_ms())
     })?;
     if !edge {
         return Some((false, percent, voltage_mv, 0));

@@ -324,7 +324,7 @@ mod tests {
             holds: 0,
         };
         // 第一拍：低电旗置位 → 拒绝 + 计划回表（被拒不记账）。
-        rr3_lock(&shared).rr3_reg_lp_raise();
+        rr3_lock(&shared).rr3_reg_lp_raise(0);
         let mut due = vec![(Instant::now(), plan)];
         let ctx = Rr3SpawnCtx {
             shared: &shared,

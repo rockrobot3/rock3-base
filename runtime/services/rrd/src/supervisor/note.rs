@@ -34,10 +34,11 @@ pub fn rr3_phase_tally(snap: &[(String, u64, Rr3Phase)]) -> (usize, usize, usize
     (up, degraded, failed)
 }
 
-/// 摘要行（纯格式化）：一行里给出"跑了多久、欠什么、有几个、刚才最慢多久"。
+/// 摘要行（纯格式化）：一行里给出"跑了多久、欠什么、有几个、低电段多久、刚才最慢多久"。
 /// `uptime` 是守护启动至今（区分"刚重启"与"稳定数小时"），`worst` 只含本窗口；
 /// `beat` 是扫尸节拍——它同时是每拍耗时的基线（稳态下一拍≈节拍），不印出来，
-/// "最慢一拍=200000us"就无从判断是闲等还是真卡。
+/// "最慢一拍=200000us"就无从判断是闲等还是真卡。`lp_age_ms` 是低电旗已置位
+/// 毫秒数：spawn 全被拒时，这一格是"卡在低电段"与"另有原因"的分界线。
 pub fn rr3_super_note(
     window: Duration,
     beat: Duration,
@@ -45,11 +46,18 @@ pub fn rr3_super_note(
     sizes: (usize, usize, usize),
     phases: (usize, usize, usize),
     worst: Duration,
+    lp_age_ms: Option<u64>,
 ) -> String {
     let (jobs, alive, due) = sizes;
     let (up, degraded, failed) = phases;
+    // 低电段：未置位写"无"（不是省略——读者要能区分"没卡"与"没印"）；置位时给
+    // 已置位秒数，这是"spawn 全被拒且迟迟不恢复"时唯一能自证的时长事实。
+    let lp = match lp_age_ms {
+        Some(ms) => format!("低电=置位{}s", ms / 1000),
+        None => "低电=无".to_string(),
+    };
     format!(
-        "supervisor 稳态 窗口={}s 节拍={}ms 运行={}s 计划={jobs} 活={alive} 待启={due} 模块 up={up} degraded={degraded} failed={failed} 最慢一拍={}us",
+        "supervisor 稳态 窗口={}s 节拍={}ms 运行={}s 计划={jobs} 活={alive} 待启={due} 模块 up={up} degraded={degraded} failed={failed} {lp} 最慢一拍={}us",
         window.as_secs(),
         beat.as_millis(),
         uptime.as_secs(),
@@ -89,7 +97,13 @@ impl Rr3NoteWin {
         if !self.win.rr3_win_due(now) {
             return false;
         }
-        let snap = rr3_lock(shared).rr3_reg_snapshot();
+        // 快照与低电旗时龄同一把锁取：分两问会在两次之间出现"快照说待启 1、
+        // 旗说已解除"的错位摘录，摘要行宁可少一个数也不能自相矛盾。
+        let (snap, lp) = {
+            let g = rr3_lock(shared);
+            let lp = g.rr3_reg_lp_age_ms(crate::daemon::rr3_now_ms(t0));
+            (g.rr3_reg_snapshot(), lp)
+        };
         rr3_log(&rr3_super_note(
             self.win.rr3_win_span(),
             self.beat,
@@ -97,6 +111,7 @@ impl Rr3NoteWin {
             sizes,
             rr3_phase_tally(&snap),
             self.worst,
+            lp,
         ));
         self.worst = Duration::ZERO;
         true
@@ -107,8 +122,9 @@ impl Rr3NoteWin {
 mod tests {
     use super::*;
 
-    /// 摘要行必须一次说清五件事：窗口、三个待处理计数、模块三态、最慢一拍；
-    /// 且单位固定（秒 / 微秒），读者不必二次换算。
+    /// 摘要行必须一次说清六件事：窗口、三个待处理计数、模块三态、低电段、最慢
+    /// 一拍；且单位固定（秒 / 微秒），读者不必二次换算。低电段两种形状都要出现
+    /// （未置位写"无"、置位写秒数——"没印"不能冒充"没卡"）。
     #[test]
     fn note_line_shape() {
         let s = rr3_super_note(
@@ -118,6 +134,7 @@ mod tests {
             (4, 3, 1),
             (3, 1, 0),
             Duration::from_micros(187),
+            None,
         );
         assert!(s.starts_with("supervisor 稳态 "), "行首须可 grep: {s}");
         for needle in [
@@ -130,10 +147,24 @@ mod tests {
             "up=3",
             "degraded=1",
             "failed=0",
+            "低电=无",
             "最慢一拍=187us",
         ] {
             assert!(s.contains(needle), "缺 {needle}: {s}");
         }
+        let held = rr3_super_note(
+            Duration::from_secs(600),
+            Duration::from_millis(200),
+            Duration::from_secs(8432),
+            (4, 0, 4),
+            (0, 0, 0),
+            Duration::from_micros(187),
+            Some(642_000),
+        );
+        assert!(
+            held.contains("低电=置位642s"),
+            "置位时长必须按秒落行（卡住时唯一能自证的时长事实）: {held}"
+        );
     }
 
     /// registered 尚未起跳也必须在场（判活归心跳超时，不归摘要）；三态互斥且
@@ -169,6 +200,14 @@ mod tests {
             "同一窗口只许一行"
         );
         assert!(feed(&mut w, Duration::from_secs(21), 9), "下一窗口再落");
+        // 低电段端到端（批861）：旗置位后窗口末那一行必须带"低电=置位"——
+        // 这是"spawn 全被拒且迟迟不恢复"时唯一能自证时长的出口。
+        assert!(rr3_lock(&shared).rr3_reg_lp_raise(0), "首次置位是上升沿");
+        assert!(feed(&mut w, Duration::from_secs(32), 3), "置位段照常落行");
+        assert!(
+            !crate::rr3_log_query("低电=置位", 1).is_empty(),
+            "置位段的摘要行必须自证时长"
+        );
         let mut off = Rr3NoteWin::rr3_note_new(Duration::ZERO, beat, t0);
         assert!(
             !off.rr3_note_feed(

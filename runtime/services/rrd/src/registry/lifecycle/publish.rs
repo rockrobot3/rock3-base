@@ -141,19 +141,26 @@ impl RrdRegistry {
 
     /// 置全局低电旗。返回是否为**首次**置位（上升沿）——conn 用它保证同一次低电段
     /// 只广播一次 `rr3-runtime/system/power`（重复 battery/low 不重复点名）。
-    pub fn rr3_reg_lp_raise(&mut self) -> bool {
+    /// `now_ms` 只在上升沿落账（置位时刻）；重复置位不刷新它，否则"置位多久"会被
+    /// 同一低电段里重复到达的 battery/low 反复推到当下。
+    pub fn rr3_reg_lp_raise(&mut self, now_ms: u64) -> bool {
         let rising = !self.low_power;
         self.low_power = true;
+        if rising {
+            self.lp_since_ms = Some(now_ms);
+        }
         rising
     }
 
     /// 清全局低电旗（批N5 件二笔3，§17 运维留痕"low_power 旗补解除路径"）。
     /// 返回是否为真**下降沿**（此前确实在低电段）——conn 用它保证同一次低电段
     /// 只广播一次 `reason=battery-ok` 的解除点名（重复 battery/ok 不重复广播）。
-    /// 与 raise 同一张表同一面：两个沿一个对，谁触发谁点名。
+    /// 与 raise 同一张表同一面：两个沿一个对，谁触发谁点名。置位时刻同批清掉，
+    /// 下一段低电重新记——两段之间的时长不是"已置位"。
     pub fn rr3_reg_lp_lower(&mut self) -> bool {
         let falling = self.low_power;
         self.low_power = false;
+        self.lp_since_ms = None;
         falling
     }
 
@@ -162,13 +169,19 @@ impl RrdRegistry {
     /// 安全兜底就交给了无主数据。把身份判据与旗动作并进同一把锁关死这个窗口。
     /// 返回 `None` = 本连接已不是在世实例（已按 [`Self::rr3_reg_note_stale`]
     /// 节流留痕）；`raise` 由 conn 按主题给出（低电置位 / 恢复清位）。
-    pub fn rr3_reg_lp_edge(&mut self, name: &str, src_task: u64, raise: bool) -> Option<bool> {
+    pub fn rr3_reg_lp_edge(
+        &mut self,
+        name: &str,
+        src_task: u64,
+        raise: bool,
+        now_ms: u64,
+    ) -> Option<bool> {
         if let Err(stale) = self.rr3_reg_pub_gate(name, src_task) {
             self.rr3_reg_note_stale(name, src_task, &stale);
             return None;
         }
         Some(if raise {
-            self.rr3_reg_lp_raise()
+            self.rr3_reg_lp_raise(now_ms)
         } else {
             self.rr3_reg_lp_lower()
         })
@@ -177,5 +190,11 @@ impl RrdRegistry {
     /// supervisor 的 spawn 漏斗（`rr3_boot_spawn`）每 spawn 前读这一问。
     pub fn rr3_reg_lp_is_set(&self) -> bool {
         self.low_power
+    }
+
+    /// 低电旗已置位多久（毫秒，单调轴）；未置位回 `None`。
+    /// 只服务周期摘要的"卡住可判"——不参与任何 spawn/解除判定。
+    pub fn rr3_reg_lp_age_ms(&self, now_ms: u64) -> Option<u64> {
+        self.lp_since_ms.map(|at| now_ms.saturating_sub(at))
     }
 }

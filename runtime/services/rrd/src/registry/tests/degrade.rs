@@ -205,12 +205,28 @@ fn provider_satisfied() {
 fn low_flag_once_again() {
     let mut r = RrdRegistry::new(1000);
     assert!(!r.rr3_reg_lp_is_set(), "初始未置位");
-    assert!(r.rr3_reg_lp_raise(), "首次置位是上升沿");
+    assert!(r.rr3_reg_lp_raise(1_000), "首次置位是上升沿");
+    assert_eq!(
+        r.rr3_reg_lp_age_ms(4_500),
+        Some(3_500),
+        "置位时龄按置位时刻算"
+    );
     assert!(r.rr3_reg_lp_is_set());
-    assert!(!r.rr3_reg_lp_raise(), "重复置位不再是上升沿");
+    assert!(!r.rr3_reg_lp_raise(2_000), "重复置位不再是上升沿");
+    assert_eq!(
+        r.rr3_reg_lp_age_ms(4_500),
+        Some(3_500),
+        "重复置位不得刷新置位时刻"
+    );
     assert!(r.rr3_reg_lp_lower(), "旗已置位：lower 是真下降沿");
     assert!(!r.rr3_reg_lp_is_set(), "解除即出段");
+    assert_eq!(r.rr3_reg_lp_age_ms(4_500), None, "解除后无时龄");
     assert!(!r.rr3_reg_lp_lower(), "重复解除不再是下降沿");
-    assert!(r.rr3_reg_lp_raise(), "解除后可再升起（episodes 语义）");
+    assert!(r.rr3_reg_lp_raise(9_000), "解除后可再升起（episodes 语义）");
+    assert_eq!(
+        r.rr3_reg_lp_age_ms(9_400),
+        Some(400),
+        "新一段从新置位时刻起算"
+    );
     assert!(r.rr3_reg_lp_is_set());
 }
