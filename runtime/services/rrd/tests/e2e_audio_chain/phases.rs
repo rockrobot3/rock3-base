@@ -373,6 +373,14 @@ pub(super) fn tts_async_queued(rrd: &RrdTest, obs: &mut RrdClient, obs_task: u64
     assert_eq!(reply["result"]["planned_ms"], TTS_PLAN_MS, "{reply}");
     assert_eq!(reply["result"]["unit"], 1, "{reply}");
     assert_eq!(reply["result"]["units"], 1, "{reply}");
+    assert_eq!(
+        reply["result"]["chars"], 4,
+        "应答带计费字符数（'异步播报' = 4）: {reply}"
+    );
+    assert!(
+        reply["result"].get("played_ms").is_none(),
+        "B 档应答不带 played_ms（同步面字段不混进异步面，C 档判据 §4.1）: {reply}"
+    );
     assert!(
         waited <= Duration::from_millis(200),
         "回执墙钟 {waited:?} 越过 200ms：主循环被播放面阻塞（C2 判据）"
