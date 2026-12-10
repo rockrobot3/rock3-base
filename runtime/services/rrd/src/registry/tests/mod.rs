@@ -6,7 +6,28 @@ use crate::manifest::rr3_manifest_parse;
 use rr_ipc::Rr3Frame;
 use std::sync::mpsc;
 
-fn facts(name: &str, hb: u64, wd: u64, policy: &str) -> Rr3ManifestFacts {
+/// 测试 manifest 的列表字面量（`"a", "b"`；空列表回落空串，模板负责 `[]`）。
+fn rr3_list(items: &[&str]) -> String {
+    items
+        .iter()
+        .map(|t| format!("\"{t}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// manifest 夹具单一模板（批871）：四类用例（基础 / rpc / subscribes / depends）
+/// 只给差异项，模板本身只写一遍——此前四份同形模板各写一份，健康参数或入口路径
+/// 一漂移，用例之间就失去可比性（同文件内 11 个重复窗口）。
+/// `rpc`/`deps` 是拼好的可选段（空串 = 该段不出现），`subs` 是 subscribes 列表体。
+fn facts_text(
+    name: &str,
+    policy: &str,
+    hb: u64,
+    wd: u64,
+    rpc: &str,
+    subs: &str,
+    deps: &str,
+) -> Rr3ManifestFacts {
     let text = format!(
         r#"[manifest]
 schema_version = 1
@@ -18,9 +39,9 @@ entry = "/usr/bin/{name}"
 
 [events]
 publishes = []
-subscribes = []
+subscribes = [{subs}]
 
-[resources]
+{rpc}{deps}[resources]
 restart_policy = "{policy}"
 
 [health]
@@ -29,6 +50,10 @@ watchdog_timeout_ms = {wd}
 "#
     );
     rr3_manifest_parse(&text).expect("测试 manifest 必须可读")
+}
+
+fn facts(name: &str, hb: u64, wd: u64, policy: &str) -> Rr3ManifestFacts {
+    facts_text(name, policy, hb, wd, "", "", "")
 }
 
 fn chan() -> (
@@ -43,66 +68,14 @@ fn facts_exposes(name: &str, exposes: &[&str]) -> Rr3ManifestFacts {
     let rpc = if exposes.is_empty() {
         String::new()
     } else {
-        let list = exposes
-            .iter()
-            .map(|t| format!("\"{t}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("[rpc]\nexposes = [{list}]\n\n")
+        format!("[rpc]\nexposes = [{}]\n\n", rr3_list(exposes))
     };
-    let text = format!(
-        r#"[manifest]
-schema_version = 1
-name = "{name}"
-version = "0.0.1"
-type = "module"
-lang = "rust"
-entry = "/usr/bin/{name}"
-
-[events]
-publishes = []
-subscribes = []
-
-{rpc}[resources]
-restart_policy = "never"
-
-[health]
-heartbeat_ms = 100
-watchdog_timeout_ms = 500
-"#
-    );
-    rr3_manifest_parse(&text).expect("测试 manifest 必须可读")
+    facts_text(name, "never", 100, 500, &rpc, "", "")
 }
 
 /// 带 `[events].subscribes` 的 facts（广播影子统计用例的夹具）
 fn facts_subs(name: &str, subs: &[&str]) -> Rr3ManifestFacts {
-    let list = subs
-        .iter()
-        .map(|t| format!("\"{t}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let text = format!(
-        r#"[manifest]
-schema_version = 1
-name = "{name}"
-version = "0.0.1"
-type = "module"
-lang = "rust"
-entry = "/usr/bin/{name}"
-
-[events]
-publishes = []
-subscribes = [{list}]
-
-[resources]
-restart_policy = "never"
-
-[health]
-heartbeat_ms = 100
-watchdog_timeout_ms = 500
-"#
-    );
-    rr3_manifest_parse(&text).expect("测试 manifest 必须可读")
+    facts_text(name, "never", 100, 500, "", &rr3_list(subs), "")
 }
 
 mod beat;
@@ -147,36 +120,8 @@ fn frame_to(dst: u64) -> Rr3Frame {
 
 /// 带 [depends].required 的 facts（wd 取 60s：判死只该发生在被点名的提供者身上）
 fn facts_with_depends(name: &str, deps: &[&str]) -> Rr3ManifestFacts {
-    let list = deps
-        .iter()
-        .map(|d| format!("\"{d}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let text = format!(
-        r#"[manifest]
-schema_version = 1
-name = "{name}"
-version = "0.0.1"
-type = "module"
-lang = "rust"
-entry = "/usr/bin/{name}"
-
-[events]
-publishes = []
-subscribes = []
-
-[depends]
-required = [{list}]
-
-[resources]
-restart_policy = "always"
-
-[health]
-heartbeat_ms = 100
-watchdog_timeout_ms = 60000
-"#
-    );
-    rr3_manifest_parse(&text).expect("测试 manifest 必须可读")
+    let block = format!("[depends]\nrequired = [{}]\n\n", rr3_list(deps));
+    facts_text(name, "always", 100, 60000, "", "", &block)
 }
 
 fn providers_of(pairs: &[(&str, &[&str])]) -> BTreeMap<String, BTreeSet<String>> {
