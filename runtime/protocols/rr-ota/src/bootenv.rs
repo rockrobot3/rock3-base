@@ -283,25 +283,30 @@ pub fn rr3_env_read(dev: &Rr3EnvDev) -> Result<Rr3BootEnv, String> {
     Rr3BootEnv::rr3_env_parse(&buf)
 }
 
+/// 把已打开的设备档定位到 env 区偏移（读/写两路共用同一报错文案：路径与偏移都点名，
+/// 否则"定位失败"只能靠猜是设备换了还是偏移写错了）。
+#[cfg(unix)]
+fn rr3_env_seek(mut f: std::fs::File, dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
+    use std::io::{Seek, SeekFrom};
+    f.seek(SeekFrom::Start(dev.rr3_dev_offset()))
+        .map(|_| f)
+        .map_err(|e| {
+            format!(
+                "定位 {} 到 {} 失败：{e}",
+                dev.rr3_dev_path(),
+                dev.rr3_dev_offset()
+            )
+        })
+}
+
 /// 以读打开设备区并按偏移定位（失败点名路径与偏移）。
 #[cfg(unix)]
 fn rr3_env_open_r(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
-    use std::io::{Seek, SeekFrom};
     std::fs::OpenOptions::new()
         .read(true)
         .open(dev.rr3_dev_path())
         .map_err(|e| format!("打开 {} 失败：{e}", dev.rr3_dev_path()))
-        .and_then(|mut f| {
-            f.seek(SeekFrom::Start(dev.rr3_dev_offset()))
-                .map(|_| f)
-                .map_err(|e| {
-                    format!(
-                        "定位 {} 到 {} 失败：{e}",
-                        dev.rr3_dev_path(),
-                        dev.rr3_dev_offset()
-                    )
-                })
-        })
+        .and_then(|f| rr3_env_seek(f, dev))
 }
 
 /// 把 env 整区写回 config 指明的设备位置（仅 unix）。
@@ -367,22 +372,11 @@ fn rr3_env_put(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
 /// 以写打开设备区并按偏移定位（失败点名路径与偏移）。
 #[cfg(unix)]
 fn rr3_env_open_w(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
-    use std::io::{Seek, SeekFrom};
     std::fs::OpenOptions::new()
         .write(true)
         .open(dev.rr3_dev_path())
         .map_err(|e| format!("以写打开 {} 失败：{e}", dev.rr3_dev_path()))
-        .and_then(|mut f| {
-            f.seek(SeekFrom::Start(dev.rr3_dev_offset()))
-                .map(|_| f)
-                .map_err(|e| {
-                    format!(
-                        "定位 {} 到 {} 失败：{e}",
-                        dev.rr3_dev_path(),
-                        dev.rr3_dev_offset()
-                    )
-                })
-        })
+        .and_then(|f| rr3_env_seek(f, dev))
 }
 
 #[cfg(test)]
