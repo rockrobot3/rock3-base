@@ -20,6 +20,25 @@ fn connect_explicit() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// 句柄计数（批844 C3a 根因回归）：短命克隆析构不得拆共享连接——末句柄才关。
+#[test]
+fn clone_drop_keeps_bus() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let path = fake_on("clone", log.clone());
+    let client =
+        Rr3BusClient::rr3_connect_at(path.to_str().unwrap(), MANIFEST).expect("连假 rrd 应成功");
+    let short = client.clone();
+    drop(short);
+    assert!(
+        client
+            .rr3_publish("rr3-bus-t/x/y", serde_json::json!({ "k": 1 }))
+            .is_ok(),
+        "短命克隆析构后主句柄仍须可写（连接未被拆）"
+    );
+    drop(client);
+    let _ = std::fs::remove_file(&path);
+}
+
 #[test]
 fn mft_name_heartbeat() {
     let id = rr3_manifest_ident(MANIFEST).unwrap();

@@ -228,15 +228,21 @@ impl Rr3Inner {
     }
 }
 
-/// 模块侧总线客户端。`Clone` 是同一连接的另一个句柄（Arc 共享）。
+/// 模块侧总线客户端。`Clone` 是同一连接的另一个句柄（Arc 共享；句柄计数令牌
+/// 决定"最后一个句柄析构才拆连接"——短生命周期线程的克隆不得带走整条连接）。
 pub struct Rr3BusClient {
     pub(super) inner: Arc<Rr3Inner>,
+    /// 句柄令牌：`Arc` 强计数 = 存活句柄数。reader/心跳线程持 `inner` 而非本
+    /// 令牌，故不能用 `inner` 计数判末句柄（批844 C3a 根因：轮次线程克隆析构
+    /// 触发无条件 shutdown，主 reader 读到 EOF，模块被 supervisor 判死）。
+    handle: Arc<()>,
 }
 
 impl Clone for Rr3BusClient {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
+            handle: Arc::clone(&self.handle),
         }
     }
 }
@@ -317,7 +323,10 @@ impl Rr3BusClient {
             reader.rr3_abort();
             return Err(format!("起心跳线程失败: {e}"));
         }
-        Ok(Self { inner })
+        Ok(Self {
+            inner,
+            handle: Arc::new(()),
+        })
     }
 
     /// rrd 分配的本模块 task 号
@@ -328,6 +337,11 @@ impl Rr3BusClient {
 
 impl Drop for Rr3BusClient {
     fn drop(&mut self) {
+        // 末句柄才拆连接：短命线程（轮次/临时发布）克隆析构不得触发 shutdown，
+        // 否则主 reader 读 EOF、整个模块被 supervisor 判死（批844 C3a 根因）。
+        if Arc::strong_count(&self.handle) > 1 {
+            return;
+        }
         // 停心跳 + 关 socket 解阻塞 reader。不 join：Drop 不该等线程收尾，
         // reader 看到 EOF 自行退出并唤醒所有 pending。
         self.inner.stop.store(true, Ordering::Relaxed);
