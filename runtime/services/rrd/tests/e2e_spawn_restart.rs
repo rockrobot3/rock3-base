@@ -24,8 +24,6 @@
 //! S2 把两条路放在同一框里对照。
 mod support;
 
-use std::process::Command;
-
 use support::*;
 
 /// 一条**只观察**的连接：注册完什么都不做，所以它的 `watchdog_timeout_ms` 取 60s
@@ -55,29 +53,6 @@ fn rr3_broadcast_count(line: &str) -> u64 {
         .and_then(|s| s.split(" 个连接").next())
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(|| panic!("广播行里没有可解析的连接数：{line}"))
-}
-
-/// **卫生，不是判据**：尽力杀掉一个不属于本测试进程树的挂死夹具。
-///
-/// 为什么需要：`go_silent` 那一世睡在 `sleep(3600s)` 里、不再读 socket，rrd 死后没人收它
-/// （std 的 `Child` drop 既不 kill 也不 wait，而 rrd 才是它的父进程）。S4 的判据链要求
-/// "第三世也被起出来"，那第三世就是这条泄漏。
-/// 为什么不算判据、也不算依赖：它不断言任何东西，失败一律忽略；且只动 `ps` 查出来
-/// 确实是 `sim_peer` 的那一个——pid 被回收也不会误杀别人。
-/// （`ps` 而不是 `/proc/{pid}/cmdline`：macOS 没有 /proc，照抄 Linux 写法这条卫生在
-/// mac 上会静默变成 no-op，挂死夹具全部泄漏——S5 同一个教训。）
-/// （产品侧的对应事实是已知边界③：rrd 不持有 SIGCHLD，也不在退出时杀子进程；S5 只管常驻支。）
-fn rr3_kill_hung_fixture(pid: u64) {
-    let ps = Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "command="])
-        .output();
-    let is_sim_peer = ps
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("sim_peer"))
-        .unwrap_or(false);
-    if is_sim_peer {
-        let _ = Command::new("/bin/kill").arg(pid.to_string()).status();
-    }
 }
 
 #[path = "e2e_spawn_restart/core.rs"]

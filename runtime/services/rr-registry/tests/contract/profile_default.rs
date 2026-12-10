@@ -3,6 +3,18 @@
 
 use super::*;
 
+/// default 与 distro 两档共用的 [[pin]] 期望（参考机同一组六键）：两档的
+/// `assert_profile_pins_schema3` 调用点只写一次清单——分开抄两份时，加键只改
+/// 一处就会出现"一档红一档绿"的假一致。
+const RR3_DEFAULT_PINS: &[&str] = &[
+    "act.axis.pwm",
+    "act.led.gpio",
+    "act.relay.gpio",
+    "power.battery.meter",
+    "power.charger.meter",
+    "ui.face.spi",
+];
+
 /// 器件词表形状 pin（增补轮六批N1 §4.1b 的 CI 全集层，与 roles/slots pin 同判）：
 /// 装载形状门（bus 取值域封闭、i2c ⇒ addrs 非空、baud_ok 非空、peak_ma > 0）+
 /// 型号集与 mate 集封闭——加器件 = append 不红，改型号/删型号 = 契约级变更当场红
@@ -202,18 +214,7 @@ fn default_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) {
 
 /// schema 3 [pins] 角色集与 roles.toml 对账（六格参考机绑定面）
 fn default_pins(v: &toml::Value, root: &std::path::Path) {
-    assert_profile_pins_schema3(
-        v,
-        root,
-        &[
-            "act.axis.pwm",
-            "act.led.gpio",
-            "act.relay.gpio",
-            "power.battery.meter",
-            "power.charger.meter",
-            "ui.face.spi",
-        ],
-    );
+    assert_profile_pins_schema3(v, root, RR3_DEFAULT_PINS);
 }
 
 /// [bindings] 逐格对表查册 + 全部 normal 格位恰好绑定一次（placeholder/retired 格不进生产装配面）
@@ -328,18 +329,7 @@ fn distro_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) {
 
 /// schema 3 [pins] 角色集与 roles.toml 对账（六格参考机绑定面）
 fn distro_pins(v: &toml::Value, root: &std::path::Path) {
-    assert_profile_pins_schema3(
-        v,
-        root,
-        &[
-            "act.axis.pwm",
-            "act.led.gpio",
-            "act.relay.gpio",
-            "power.battery.meter",
-            "power.charger.meter",
-            "ui.face.spi",
-        ],
-    );
+    assert_profile_pins_schema3(v, root, RR3_DEFAULT_PINS);
 }
 
 /// [bindings] 逐格对表查册（表内格位、非基础层、provider 确实 provides）+ 未绑 normal 格位为空

@@ -97,21 +97,6 @@ fn rr3_observer(rrd: &mut RrdTest, name: &str) -> RrdClient {
     c
 }
 
-/// 挂死夹具的卫生清理（S4/S5 同款，本文件自备一份）：go_silent 的第二世睡在
-/// `sleep(3600s)` 里，rrd 被 Drop 杀死后没人收它。不断言、失败一律忽略——卫生不是判据。
-fn rr3_kill_hung_fixture(pid: u64) {
-    let ps = Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "command="])
-        .output();
-    let is_sim_peer = ps
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("sim_peer"))
-        .unwrap_or(false);
-    if is_sim_peer {
-        let _ = Command::new("/bin/kill").arg(pid.to_string()).status();
-    }
-}
-
 /// 线上注册一个**依赖者**并手动喂到 Running：注册 → 等自己的 registered 广播 →
 /// 一颗心跳（Registered → Running 的唯一升级时刻在 `rr3_reg_beat`，一拍即 Promoted）。
 /// 返回连接与 rrd 分配的 task。心跳 id 从 2 起（注册帧占了 1）。

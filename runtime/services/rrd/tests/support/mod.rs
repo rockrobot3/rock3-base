@@ -42,6 +42,7 @@ mod ctl;
 mod fixture;
 mod frames;
 mod inst;
+mod kill;
 
 /// 用例套接字路径：pid+tag 唯一名（Global Constraints 8）。九个起法入口共用本函数，
 /// 派生规则不再各抄一份。
@@ -74,3 +75,5 @@ pub use fixture::*;
 pub use frames::*;
 #[allow(unused_imports)]
 pub use inst::*;
+#[allow(unused_imports)]
+pub use kill::*;

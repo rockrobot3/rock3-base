@@ -5,8 +5,23 @@ use super::register_sima;
 use super::support::*;
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::{Rr3PayloadType, Rr3StatusCode};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::Duration;
+
+/// 发一条 Event 帧并读回 RPC 应答（越权/冒充两个拒发用例的共用两条动作）：
+/// 帧参数位固定 src=2、dst=rrd；调用方只关心 topic 与应答体。
+fn rr3_pub_reply(a: &mut RrdClient, topic: &str) -> Value {
+    rr3_send(
+        a,
+        &rr3_json_frame(
+            Rr3PayloadType::Event,
+            &json!({"topic": topic}),
+            2,
+            RR3_TASK_RRD,
+        ),
+    );
+    rr3_read_rpc(a)
+}
 
 /// 合法发布：叠加层在册 + 前缀是自己 → 转发给别的连接，且不回 ACK
 #[test]
@@ -75,16 +90,7 @@ fn foreign_pub_counted() {
     register_sima(&mut a);
 
     for topic in ["rr3-simb/pong/state", "rr3-simb/pong/typo"] {
-        rr3_send(
-            &mut a,
-            &rr3_json_frame(
-                Rr3PayloadType::Event,
-                &json!({"topic": topic}),
-                2,
-                RR3_TASK_RRD,
-            ),
-        );
-        let v = rr3_read_rpc(&mut a);
+        let v = rr3_pub_reply(&mut a, topic);
         assert_eq!(
             v["error"]["code"],
             Rr3StatusCode::Permission as i32,
@@ -113,16 +119,7 @@ fn impersona_refused() {
     rr3_read_rpc(&mut a);
 
     for topic in ["rr3-runtime/system/heartbeat", "rr3-runtime/module/state"] {
-        rr3_send(
-            &mut a,
-            &rr3_json_frame(
-                Rr3PayloadType::Event,
-                &json!({"topic": topic}),
-                2,
-                RR3_TASK_RRD,
-            ),
-        );
-        let v = rr3_read_rpc(&mut a);
+        let v = rr3_pub_reply(&mut a, topic);
         assert_eq!(
             v["error"]["code"],
             Rr3StatusCode::Permission as i32,
