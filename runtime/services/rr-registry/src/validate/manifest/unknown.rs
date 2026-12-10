@@ -2,9 +2,17 @@
 //! manifest 未知字段反向断言（自 `manifest.rs` 抽出，判据不变）：从字段规格重建
 //! 允许键树，对 manifest 逐层对账；atom 与 module 两侧共用本实现。
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use toml::Value;
 
 use crate::schema::Rr3FieldSpec;
+
+/// 允许键树：段 → 键集（批878 收类型别名——两层容器原样写进签名会触发
+/// `clippy::type_complexity`；别名让签名自解释，两条豁免随之退役）。
+type Rr3AllowTree<'a> = BTreeMap<&'a str, BTreeSet<&'a str>>;
+/// 键集：顶层标量键与段内键同形（同一别名，避免逐处展开）。
+type Rr3KeySet<'a> = BTreeSet<&'a str>;
 
 /// manifest 未知字段反向断言（0.0.5 收口批 E'，fail-closed）：schema 正向遍历只查
 /// "必填在位、类型与规则合法"，manifest 里多出来的键（typo 如 `uses.slost`）无人看，
@@ -29,8 +37,8 @@ pub fn rr3_no_unknown_keys(
 /// 顶层逐段对账：在册段进段内核，顶层标量键放行，其余未登记段即红。
 fn rr3_top_scan(
     table: &toml::Table,
-    allow: &std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>>,
-    top_scalars: &std::collections::BTreeSet<&str>,
+    allow: &Rr3AllowTree<'_>,
+    top_scalars: &Rr3KeySet<'_>,
     what: &str,
     errs: &mut Vec<String>,
 ) {
@@ -44,12 +52,7 @@ fn rr3_top_scan(
 }
 
 /// 未进段树的顶层键：在册标量键放行，其余未登记段即红。
-fn rr3_top_unknown(
-    name: &str,
-    top_scalars: &std::collections::BTreeSet<&str>,
-    what: &str,
-    errs: &mut Vec<String>,
-) {
+fn rr3_top_unknown(name: &str, top_scalars: &Rr3KeySet<'_>, what: &str, errs: &mut Vec<String>) {
     // 顶层标量键（契约登记在案）不做段内对账，其余未登记段即红
     if top_scalars.contains(name) {
         return;
@@ -61,16 +64,9 @@ fn rr3_top_unknown(
 
 /// 从字段规格重建允许键树：段 → 键集；一段式 path = 顶层标量键
 /// （如 atom manifest 的 schema_version），不进段树单独放行。
-#[allow(clippy::type_complexity)]
-fn rr3_allow_tree(
-    specs: &[crate::schema::Rr3FieldSpec],
-) -> (
-    std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>>,
-    std::collections::BTreeSet<&str>,
-) {
-    let mut allow: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
-        Default::default();
-    let mut top_scalars: std::collections::BTreeSet<&str> = Default::default();
+fn rr3_allow_tree(specs: &[crate::schema::Rr3FieldSpec]) -> (Rr3AllowTree<'_>, Rr3KeySet<'_>) {
+    let mut allow: Rr3AllowTree<'_> = Default::default();
+    let mut top_scalars: Rr3KeySet<'_> = Default::default();
     for s in specs {
         rr3_allow_one(s, &mut allow, &mut top_scalars);
     }
@@ -78,11 +74,10 @@ fn rr3_allow_tree(
 }
 
 /// 单条字段规格入树：两段式 path 进段键集，一段式进顶层标量集。
-#[allow(clippy::type_complexity)]
 fn rr3_allow_one<'a>(
     s: &'a Rr3FieldSpec,
-    allow: &mut std::collections::BTreeMap<&'a str, std::collections::BTreeSet<&'a str>>,
-    top_scalars: &mut std::collections::BTreeSet<&'a str>,
+    allow: &mut Rr3AllowTree<'a>,
+    top_scalars: &mut Rr3KeySet<'a>,
 ) {
     match s.path.split_once('.') {
         Some((section, key)) => {
@@ -98,7 +93,7 @@ fn rr3_allow_one<'a>(
 fn rr3_chk_section(
     name: &str,
     value: &Value,
-    keys: &std::collections::BTreeSet<&str>,
+    keys: &Rr3KeySet<'_>,
     what: &str,
     errs: &mut Vec<String>,
 ) {
@@ -115,7 +110,7 @@ fn rr3_chk_section(
 fn rr3_section_key_err(
     name: &str,
     k: &str,
-    keys: &std::collections::BTreeSet<&str>,
+    keys: &Rr3KeySet<'_>,
     what: &str,
     errs: &mut Vec<String>,
 ) {
