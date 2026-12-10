@@ -54,17 +54,7 @@ fn esp32_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let p = repo.join("rock3-profiles/variants/esp32-mini.toml");
     let boot = boot_inputs(&p).expect("esp32-mini 装配单必须过完整装载门（rtos 档）");
-    let mods: Vec<String> = boot
-        .manifests
-        .iter()
-        .map(|m| {
-            m.parent()
-                .and_then(Path::file_name)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
+    let mods = mod_names(&boot);
     assert_eq!(
         mods,
         vec!["rr3-act", "rr3-sense"],
@@ -105,17 +95,7 @@ fn pi4b_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let p = repo.join("rock3-profiles/rigs/pi4b-board.toml");
     let boot = boot_inputs(&p).expect("pi4b-board 装配单必须过完整装载门（rtos 薄板档）");
-    let mods: Vec<String> = boot
-        .manifests
-        .iter()
-        .map(|m| {
-            m.parent()
-                .and_then(Path::file_name)
-                .and_then(|n| n.to_str())
-                .unwrap_or_default()
-                .to_string()
-        })
-        .collect();
+    let mods = mod_names(&boot);
     assert_eq!(
         mods,
         vec!["rr3-act"],
@@ -155,17 +135,7 @@ fn pi4b_host_boot_drill() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let p = repo.join("rock3-profiles/rigs/pi4b-host.toml");
     let boot = boot_inputs(&p).expect("pi4b-host 装配单必须过完整装载门（host 档）");
-    let mods: Vec<String> = boot
-        .manifests
-        .iter()
-        .map(|m| {
-            m.parent()
-                .and_then(Path::file_name)
-                .and_then(|n| n.to_str())
-                .unwrap_or_default()
-                .to_string()
-        })
-        .collect();
+    let mods = mod_names(&boot);
     assert_eq!(
         mods,
         vec!["rr3-brain", "rr3-connect", "rr3-interact"],
@@ -307,17 +277,7 @@ fn s3_boot() -> Rr3ProfileBoot {
 
 /// 三源一致（present/bindings/enabled_slots）且 boot 队列恰两模块。
 fn s3_sources_agree(boot: &Rr3ProfileBoot) {
-    let mods: Vec<String> = boot
-        .manifests
-        .iter()
-        .map(|m| {
-            m.parent()
-                .and_then(Path::file_name)
-                .and_then(|n| n.to_str())
-                .unwrap_or_default()
-                .to_string()
-        })
-        .collect();
+    let mods = mod_names(boot);
     assert_eq!(mods, vec!["rr3-act", "rr3-sense"], "S3 boot 队列");
     assert!(boot.missing.is_empty(), "三源一致: {:?}", boot.missing);
     assert!(
