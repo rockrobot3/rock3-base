@@ -36,6 +36,8 @@ mod profile_esp32;
 mod profile_pi4b;
 #[path = "contract/profile_pi4b_solo.rs"]
 mod profile_pi4b_solo;
+#[path = "contract/profile_spacemit.rs"]
+mod profile_spacemit;
 #[path = "contract/root_cases.rs"]
 mod root_cases;
 #[path = "contract/shape.rs"]
