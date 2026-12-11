@@ -33,6 +33,14 @@ restart_secs=${RR3_SUPERVISE_RESTART_SECS:-2}
 heartbeat=${RR3_SUPERVISE_HEARTBEAT:-/var/run/rrd.heartbeat}
 hb_age=${RR3_SUPERVISE_HEARTBEAT_AGE:-60}
 poll=${RR3_SUPERVISE_POLL:-5}
+# 持久日志位与崩溃快照位（批921，#32 B+C，批477 材料拍板）：持久位可写则壳
+# 日志/控制台常驻 /data/rr3/logs（自带上界 ≤~150 KiB，掉电可回溯"重启过几次、
+# 每次 rc 多少"）；不可写回落 /var/log 缺省并点名——观测面故障不阻断启动。
+# 快照位只在子进程非 0 退出（崩溃/假死 KILL）时收 rrd/unit 日志目录一份
+# （稳态不写闪存，无磨损）；两路径都由 S99rrd 一处注入。
+persist_dir=${RR3_SUPERVISE_PERSIST_DIR:-}
+snap_src=${RR3_SUPERVISE_SNAPSHOT_SRC:-}
+snap_dir=${RR3_SUPERVISE_SNAPSHOT_DIR:-}
 
 # 日志有界（批470）：崩溃环下每 2s 一行，无上界会持续吃 /var/log（tmpfs，吃的是
 # 内存）。单代轮转与 rrd 自身日志同策：超 64KiB 即把当前文件挪成 .1（旧 .1 覆盖），
@@ -98,6 +106,42 @@ rr3_sv_hb_age() {
 	echo $((now - hb))
 }
 
+# 持久位探测（批921 B）：注入了持久目录才探测——mkdir + 写探针，成功把壳日志
+# 与控制台指到持久位（掉电可回溯）；失败回落当前值（缺省 /var/log 或显式注入）
+# 并点名一行——观测面降级不阻断启动（批477 材料原则）。每次壳启动跑一次。
+rr3_sv_persist_probe() {
+	[ -n "$persist_dir" ] || return 0
+	if mkdir -p "$persist_dir" 2>/dev/null \
+		&& : >"$persist_dir/.probe" 2>/dev/null; then
+		rm -f "$persist_dir/.probe"
+		log="$persist_dir/rrd-supervise.log"
+		console="$persist_dir/rrd-console.log"
+	else
+		persist_dir=""
+		rr3_sv_log "持久日志位不可写（RR3_SUPERVISE_PERSIST_DIR=${RR3_SUPERVISE_PERSIST_DIR}），回落 ${log}——日志留存降级"
+	fi
+}
+
+# 崩溃快照（批921 C）：子进程非 0 退出且非本壳主动停止时，把 rrd/unit 日志目录
+# 整拷到快照位（固定名 latest：旧份先删 = 保留最近一份，真板判据"只有一份"）。
+# 稳态不写闪存（正常退出与 TERM 停止不快照）；快照位不可建/复制失败只点名，
+# 不阻断重启——观测通道故障不放大成可用性故障。
+rr3_sv_snapshot() {
+	[ "$rc" -ne 0 ] || return 0
+	[ -n "$snap_src" ] && [ -n "$snap_dir" ] || return 0
+	[ -d "$snap_src" ] || return 0
+	if ! mkdir -p "$snap_dir" 2>/dev/null; then
+		rr3_sv_log "崩溃快照位不可建（${snap_dir}）——本轮现场不落闪存"
+		return 0
+	fi
+	rm -rf "${snap_dir:?}/latest" 2>/dev/null || true
+	if cp -r "$snap_src" "$snap_dir/latest" 2>/dev/null; then
+		rr3_sv_log "崩溃快照已钉（rc=${rc}，${snap_dir}/latest，保留最近一份）"
+	else
+		rr3_sv_log "崩溃快照复制失败（${snap_src} → ${snap_dir}/latest）——本轮现场不落闪存"
+	fi
+}
+
 # 主循环：bin + 参数由调用方给（S99rrd 传 /usr/bin/rrd 与三参数）。
 rr3_sv_main() {
 	bin=$1
@@ -106,6 +150,7 @@ rr3_sv_main() {
 		rr3_sv_log "目标不可执行：${bin}（镜像装配缺件，拒绝空转）"
 		return 1
 	fi
+	rr3_sv_persist_probe
 	stop=0
 	child=""
 	# trap 只置位并转交信号：真正的重启判定在 wait 返回后做，避免 trap 里起进程。
@@ -147,6 +192,7 @@ rr3_sv_main() {
 		rm -f "$child_pid_file"
 		child=""
 		[ "$stop" -ne 0 ] && break
+		rr3_sv_snapshot
 		if [ "$rc" -eq 0 ]; then
 			rr3_sv_log "rrd 正常退出（rc=0），不再拉起"
 			return 0
@@ -159,176 +205,9 @@ rr3_sv_main() {
 	return 0
 }
 
-# 自检夹具：四个假目标——失败一次再成功 / 常驻并报就绪 / 正常退出 / 带 stderr 噪声。
-rr3_sv_st_fixtures() {
-	cat >"$dir/fake" <<'EOS'
-#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" >"$d/n"
-[ "$n" -ge 2 ] && exit 0
-exit 7
-EOS
-	cat >"$dir/idle" <<'EOS'
-#!/bin/sh
-: >"$(dirname "$0")/ready"
-exec sleep 30
-EOS
-	cat >"$dir/ok" <<'EOS'
-#!/bin/sh
-exit 0
-EOS
-	cat >"$dir/noisy" <<'EOS'
-#!/bin/sh
-echo "console-boom" >&2
-exit 0
-EOS
-	cat >"$dir/dead" <<'EOS'
-#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n5" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" >"$d/n5"
-[ "$n" -ge 2 ] && exit 0
-date +%s >"$d/hb5"
-exec sleep 60
-EOS
-	cat >"$dir/alive" <<'EOS'
-#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n6" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" >"$d/n6"
-i=0
-while [ "$i" -lt 25 ]; do
-	date +%s >"$d/hb6"
-	sleep 0.1
-	i=$((i + 1))
-done
-exit 0
-EOS
-	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive"
-}
-
-# 例一：失败一次（rc=7）后再成功退出（rc=0）——恰好拉起两次且不再拉起。
-rr3_sv_st_restart() {
-	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>"$dir/err1" || fail=1
-	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
-		&& grep -q 'rc=7' "$dir/log1" && grep -q '正常退出' "$dir/log1"; then
-		echo "PASS  self-test/失败一次后正常退出（恰好拉起两次）"
-	else
-		echo "FAIL  self-test/失败一次后正常退出（n=$(cat "$dir/n" 2>/dev/null || echo 无)；log=$(head -3 "$dir/log1" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err1" 2>/dev/null | tr '\n' '|')）"
-		fail=1
-	fi
-}
-
-# 例二：TERM 转交。就绪再发信号（批475）：子进程未起就 TERM 会打在"trap 尚未
-# 安装"的窗口，外壳按默认动作退出（rc=143）——本用例曾在共享 runner 上偶发假红。
-# ready 由 idle 在 exec 前创建，而 trap 安装先于 spawn，见 ready 即证明信号必被接管。
-rr3_sv_st_term() {
-	RR3_SUPERVISE_LOG="$dir/log2" RR3_SUPERVISE_CHILD_PID="$dir/pid2" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>"$dir/err2" &
-	sv=$!
-	i=0
-	while [ "$i" -lt 50 ] && [ ! -f "$dir/ready" ]; do
-		sleep 0.1
-		i=$((i + 1))
-	done
-	if [ ! -f "$dir/ready" ]; then
-		echo "FAIL  self-test/TERM 用例准备超时（ls=$(ls "$dir" 2>/dev/null | tr '\n' ',')；log=$(head -3 "$dir/log2" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err2" 2>/dev/null | tr '\n' '|')）"
-		fail=1
-		kill -KILL "$sv" 2>/dev/null || true
-		wait "$sv" 2>/dev/null || true
-		return 0
-	fi
-	kill -TERM "$sv" 2>/dev/null || true
-	wait "$sv"
-	rc=$?
-	if [ "$rc" -eq 0 ] && grep -q '收到终止信号' "$dir/log2"; then
-		echo "PASS  self-test/TERM 转交子进程并退出"
-	else
-		echo "FAIL  self-test/TERM 转交（rc=${rc}）"
-		fail=1
-	fi
-}
-
-# 例三：日志超界单代轮转（预置 70KB，当前文件必须重新计）。
-rr3_sv_st_log() {
-	printf '%70000s\n' '' >"$dir/log3"
-	RR3_SUPERVISE_LOG="$dir/log3" RR3_SUPERVISE_CHILD_PID="$dir/pid3" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
-	sz3=$(wc -c <"$dir/log3" 2>/dev/null || echo 0)
-	if [ "${sz3:-0}" -lt 512 ] && [ -f "$dir/log3.1" ]; then
-		echo "PASS  self-test/日志超界轮转（上界 64KiB×2）"
-	else
-		echo "FAIL  self-test/日志轮转（当前 ${sz3} 字节）"
-		fail=1
-	fi
-}
-
-# 例四：控制台捕获（早期失败在 stderr 上也要留下）。
-rr3_sv_st_console() {
-	RR3_SUPERVISE_LOG="$dir/log4" RR3_SUPERVISE_CHILD_PID="$dir/pid4" \
-		RR3_SUPERVISE_CONSOLE="$dir/console4" RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
-	if grep -q 'console-boom' "$dir/console4" 2>/dev/null; then
-		echo "PASS  self-test/控制台输出被截断捕获（早期失败可见）"
-	else
-		echo "FAIL  self-test/控制台捕获"
-		fail=1
-	fi
-}
-
-# 例五：假死重启（批920 #33）。第一次启动写一次心跳后长眠（进程活着心跳停更
-# = 活锁/STOP 的镜像）；短龄阈值 1s + 轮询 0.2s 下壳应连续两次超龄后 KILL 重启，
-# 第二次启动 exit 0 终止——判据三件套：假死判定成立、正常退出、恰好两代。
-rr3_sv_st_stale() {
-	RR3_SUPERVISE_LOG="$dir/log5" RR3_SUPERVISE_CHILD_PID="$dir/pid5" \
-		RR3_SUPERVISE_HEARTBEAT="$dir/hb5" RR3_SUPERVISE_HEARTBEAT_AGE=1 \
-		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/dead" >/dev/null 2>"$dir/err5" || fail=1
-	if grep -q '假死判定成立' "$dir/log5" 2>/dev/null \
-		&& grep -q '正常退出' "$dir/log5" \
-		&& [ "$(cat "$dir/n5" 2>/dev/null)" = 2 ]; then
-		echo "PASS  self-test/假死判定 KILL 重启（心跳停更两次超龄）"
-	else
-		echo "FAIL  self-test/假死判定（n=$(cat "$dir/n5" 2>/dev/null || echo 无)；log=$(head -4 "$dir/log5" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err5" 2>/dev/null | tr '\n' '|')）"
-		fail=1
-	fi
-}
-
-# 例六：恢复不误杀（批920 #33 反例）。夹具每 0.1s 刷心跳、2.5s 后自然退出 0
-# ——健康进程龄恒小于 1s，壳不得出现超龄点名的假阳性（单次超龄都不许有：
-# 误杀会把健康 rrd 重启成可观测的服务抖动）。
-rr3_sv_st_alive() {
-	RR3_SUPERVISE_LOG="$dir/log6" RR3_SUPERVISE_CHILD_PID="$dir/pid6" \
-		RR3_SUPERVISE_HEARTBEAT="$dir/hb6" RR3_SUPERVISE_HEARTBEAT_AGE=1 \
-		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/alive" >/dev/null 2>&1 || fail=1
-	if [ "$(cat "$dir/n6" 2>/dev/null)" = 1 ] && ! grep -q '心跳超龄' "$dir/log6" 2>/dev/null; then
-		echo "PASS  self-test/健康心跳不误杀（零超龄点名，恰一代）"
-	else
-		echo "FAIL  self-test/健康心跳不误杀（n=$(cat "$dir/n6" 2>/dev/null || echo 无)；log=$(head -3 "$dir/log6" 2>/dev/null | tr '\n' '|')）"
-		fail=1
-	fi
-}
-
-# 自检入口：只做夹具创建与汇总，判据各成一例（单函数 <50 行）。
-rr3_sv_selftest() {
-	dir=$(mktemp -d) || return 1
-	trap 'rm -rf "$dir"' EXIT
-	fail=0
-	rr3_sv_st_fixtures
-	rr3_sv_st_restart
-	rr3_sv_st_term
-	rr3_sv_st_log
-	rr3_sv_st_console
-	rr3_sv_st_stale
-	rr3_sv_st_alive
-	return "$fail"
-}
+# 自检册（批921 拆出）：夹具与判据例住 rrd-supervise-selftest.sh，在机制函数
+# 定义后 source（bash 动态作用域）；`--self-test` 入口留在主册尾部。
+. "$(dirname "$0")/rrd-supervise-selftest.sh"
 
 if [ "${1:-}" = "--self-test" ]; then
 	rr3_sv_selftest

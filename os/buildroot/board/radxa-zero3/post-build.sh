@@ -186,6 +186,14 @@ case "$1" in
 		# 两变量必须同值：rdd 落盘与壳读龄不是同一份路径即假死判定永不成立。
 		export RR3_HEARTBEAT_FILE=/var/run/rrd.heartbeat
 		export RR3_SUPERVISE_HEARTBEAT=/var/run/rrd.heartbeat
+		# 日志留存接线（批921 #32 B+C）：持久位 /data/rr3/logs（壳自带上界 ≤~150KiB，
+		# 掉电可回溯重启记录与控制台）+ 崩溃快照两端（只在非 0 退出时收
+		# /var/run/rock3-ipc.sock.log 一份到 /data/rr3/crash/latest，稳态不写闪存）。
+		# /data 挂载先于 rcS（inittab ::sysinit mount -a）；不可写由壳回落 /var/log
+		# 并点名降级，不阻断启动（观测面故障不放大成可用性故障）。
+		export RR3_SUPERVISE_PERSIST_DIR=/data/rr3/logs
+		export RR3_SUPERVISE_SNAPSHOT_SRC=/var/run/rock3-ipc.sock.log
+		export RR3_SUPERVISE_SNAPSHOT_DIR=/data/rr3/crash
 		if ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \
 			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \
