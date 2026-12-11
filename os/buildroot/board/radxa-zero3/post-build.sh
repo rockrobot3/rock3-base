@@ -180,6 +180,12 @@ case "$1" in
 		# rrd 的 ctl.reboot 走 /sbin/reboot 回退（systemctl 不在）；面板/运维 reboot
 		# 是产品动作，缺省恒拒只保留给 e2e/调试路径。
 		export RR3_REBOOT_OK=1
+		# 假死判龄接线（批920 #33）：心跳文件路径一处注入两端消费——rrd 的喂狗
+		# 线程每 5s 落 epoch 秒（RR3_HEARTBEAT_FILE），壳按龄判假死
+		# （RR3_SUPERVISE_HEARTBEAT 同值；阈值 60s ≥ 2× 喂狗周期，壳内置缺省）。
+		# 两变量必须同值：rdd 落盘与壳读龄不是同一份路径即假死判定永不成立。
+		export RR3_HEARTBEAT_FILE=/var/run/rrd.heartbeat
+		export RR3_SUPERVISE_HEARTBEAT=/var/run/rrd.heartbeat
 		if ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \
 			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \

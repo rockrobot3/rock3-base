@@ -7,9 +7,12 @@
 //! 时静默 no-op，不制造假失败。
 
 use std::ffi::{CString, OsStr};
+use std::fs;
 use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// 喂狗间隔（毫秒）：watchdog 线程按它限频。
 pub(super) const NOTIFY_MS: u64 = 5_000;
@@ -107,14 +110,62 @@ fn rr3_notify_send(msg: &str) {
     }
 }
 
-/// 喂一次 systemd 看门狗（watchdog 线程每 [`NOTIFY_MS`] 调用）。
+/// 喂一次 systemd 看门狗（watchdog 线程每 [`NOTIFY_MS`] 调用）；同一节拍顺带
+/// 落出厂轨心跳（见 [`rr3_hb_touch`]）——两个外部判活消费者共用一条
+/// 节拍线，判活语义漂移只可能在这一个函数里发生。
 pub(super) fn rr3_notify_watchdog() {
     rr3_notify_send("WATCHDOG=1");
+    rr3_hb_touch();
+}
+
+/// 出厂轨心跳文件的解析规则：`RR3_HEARTBEAT_FILE` 在册且非空串才启用
+/// （缺省 no-op——发行版轨判活是 systemd `WatchdogSec`，不写多余文件）。
+fn rr3_hb_path_from(raw: Option<&OsStr>) -> Option<PathBuf> {
+    let p = PathBuf::from(raw?);
+    if p.as_os_str().is_empty() {
+        return None;
+    }
+    Some(p)
+}
+
+static HEARTBEAT: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+fn rr3_hb_path() -> Option<&'static Path> {
+    HEARTBEAT
+        .get_or_init(|| rr3_hb_path_from(std::env::var_os("RR3_HEARTBEAT_FILE").as_deref()))
+        .as_deref()
+}
+
+/// 出厂轨心跳写面（status 敞口 #33，批920）：BusyBox init 无 systemd，守护壳
+/// 只判退出码，rrd 主循环卡死（活锁 / STOP）时壳无动作、整机永久僵死。喂狗
+/// 线程每 [`NOTIFY_MS`] 把 epoch 秒落进注入的心跳文件，壳判龄（超龄连续 2 次
+/// KILL 重启）。时钟早于 2001-09（epoch < 1e9，无 RTC 板首启）或读不到单调
+/// 时钟时跳过——壳把无效 / 陈旧读数视作"不判"，与只判退出码的原语义等价
+/// 降级，不因无时钟误杀。写失败静默（tmpfs 满 / 路径不可写时判活退回退出码，
+/// 不因观测面失败打死主流程）。
+pub(super) fn rr3_hb_touch() {
+    let Some(path) = rr3_hb_path() else {
+        return;
+    };
+    rr3_hb_write(path, SystemTime::now());
+}
+
+/// 心跳落盘本体（测试友好版）：epoch 越界即跳过，返回是否真的写了。
+fn rr3_hb_write(path: &Path, now: SystemTime) -> bool {
+    let Ok(d) = now.duration_since(UNIX_EPOCH) else {
+        return false;
+    };
+    let secs = d.as_secs();
+    if secs < 1_000_000_000 {
+        return false;
+    }
+    fs::write(path, format!("{secs}\n")).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn notify_addr_socket() {
@@ -137,5 +188,40 @@ mod tests {
         assert!(!WARNED.load(Ordering::Relaxed), "成功后必须清告警位");
         rr3_notify_ok();
         assert!(!WARNED.load(Ordering::Relaxed), "健康时成功不重复点名");
+    }
+
+    /// 心跳写面（批920）：epoch 落盘内容是秒数文本；早于 2001-09（无 RTC 板
+    /// 首启）跳过不写——壳把无效读数视作"不判"，不因无时钟误杀。
+    #[test]
+    fn heartbeat_write_skips_pre_epoch() {
+        let dir = std::env::temp_dir().join(format!("rr3-hb-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("建临时目录");
+        let p = dir.join("hb");
+        assert!(
+            !rr3_hb_write(&p, UNIX_EPOCH),
+            "epoch=0 必须跳过（无 RTC 板首启）"
+        );
+        assert!(!p.exists(), "跳过时不得落盘");
+        let valid = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert!(rr3_hb_write(&p, valid), "合法 epoch 必须落盘");
+        let text = fs::read_to_string(&p).expect("读心跳");
+        assert_eq!(text.trim(), "1700000000", "心跳内容 = epoch 秒文本");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 心跳路径解析：env 缺席 / 空串都不启用（发行版轨 no-op），有值才写。
+    #[test]
+    fn heartbeat_path_needs_value() {
+        assert_eq!(rr3_hb_path_from(None), None, "env 缺席 = 不启用");
+        assert_eq!(
+            rr3_hb_path_from(Some(OsStr::new(""))),
+            None,
+            "空串 = 不启用"
+        );
+        assert_eq!(
+            rr3_hb_path_from(Some(OsStr::new("/var/run/rrd.heartbeat"))),
+            Some(PathBuf::from("/var/run/rrd.heartbeat")),
+            "有值 = 注入生效"
+        );
     }
 }
