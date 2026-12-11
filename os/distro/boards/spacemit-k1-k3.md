@@ -2,9 +2,9 @@
 
 - **状态**：**待硬件（无真板）**。本文件是接入清单与现状对照，不是实测回执；
   真板证据未取得前，任何"已通过"结论都不成立。
-- **当前可达面**：只有**代码面**——交叉编译腿、运行镜像构建门与发布腿；平台数据面
-  （平台表 / 装配单 / 接线档）与板卡载体都**尚未建立**。这与本仓"每个芯片平台都是
-  独立开发板"的目标形态之间的差距，逐条列在 §1 与 §3。
+- **当前可达面**：**代码面全链**——交叉编译腿、运行镜像构建门与发布腿；平台数据面
+  三件（平台表 / 装配单 / 接线档）**已建为演练实例**（2026-12-11，装载门 drill
+  端到端真判）；板卡载体（真板）仍**待硬件**。差距逐条列在 §1 与 §3。
 - **目标机型**：`riscv64gc-unknown-linux-gnu`（gnu 档，apt 交叉 gcc + QEMU）；
   `mode = gnu`、`assert = any`、`extra = with-brain`。
 - **关联**：[ADR-0013](../../../../rock3-docs/docs-closed/process/adr/ADR-0013-OS双轨-发行版快路与Buildroot保底.md) ·
@@ -33,9 +33,9 @@ bash rock3-tools/deploy/build-riscv-image.sh --push
 
 | 面 | 现状 | 补齐动作 |
 |---|---|---|
-| `rock3-hardware/soc/<平台>.toml` | **缺**（现有 esp32 / esp32s3 / raspberry-pi-4 / rk3566 四册） | 按控制器词表 / ADC 脚集 / input-only 脚集 / 冲突矩阵建册；未核对项如实标"演练实例" |
-| `rock3-profiles/<kind>/<档>.toml` | **缺** | 参考 `rock3-profiles/reference/default.toml` 形状建 riscv 档（`chip` / `tier` / `hal_backend` / faces / bindings） |
-| `rock3-hardware/<档>/wiring.toml` | **缺** | 接线档与 `[pins]` 派生视图；阈值/额定先写声明预算位，标注待万用表 |
+| `rock3-hardware/soc/<平台>.toml` | **已建（演练实例）**：`spacemit-k1.toml`（2026-12-11，Linux 词形同构 + 全待器件标注，构造面显式空表） | 真板到货后按绑定实录回填通道上界 / ADC 脚集 / input-only / 开漏约束；表值 1 是最小可用口径 |
+| `rock3-profiles/<kind>/<档>.toml` | **已建（演练实例）**：`reference/spacemit-k1.toml`（2026-12-11，host 档，chip/supplies/budget/bindings 全段——格位面只走软件层 cognition 四格，brain 单模块；装载门 drill `spacemit_boot_drill` 端到端真判 soc 表选册） | 真板到货后按实录扩充 faces/bindings/[[pin]]（net.wifi 的 link_ifname 与外设末梢如实待实测） |
+| `rock3-hardware/<档>/wiring.toml` | **已建（演练实例）**：`machines/spacemit-k1.toml` + `harnesses/spacemit-k1-wiring.toml`（2026-12-11，电源主干一条 J0，位号/线序/额定全为声明预算位） | 真板到货后按丝印与万用表实录逐键回填（含 boards/spacemit-k1.toml 按实录更名） |
 | `rock3-hardware/<档>/axis/*.toml` | **缺** | 轴档案真板标定后才建，缺省只警告（见 RK3566 册 §0 同口径） |
 | 平台册（本文件） | 首版 | 随真板证据逐段替换"待取证" |
 
@@ -58,8 +58,9 @@ bash rock3-tools/deploy/build-riscv-image.sh --push
 
 ## 3. 未闭环项（到货前不得冒领）
 
-1. 平台表 / 装配单 / 接线档三件**全缺**（§1）；本平台今天不满足"独立开发板"的
-   数据面要件。
+1. 数据面三件（平台表 / 装配单 / 接线档）**已建为演练实例**（§1，2026-12-11），
+   装载门已真判（drill）——但全部取值仍无真板背书：真板到货前不得冒领"已核"，
+   通道上界 / ADC / input-only / 开漏 / 链路名 / 位号额定全部按 §1 补齐动作列回填。
 2. 真板引导链与分区布局未定：是否复用 `rock3-docs/design/分区布局与OTA槽位.md` 的
    A/B 槽位设计，取决于该板固件与存储形态。
 3. `build-riscv-image.sh` 的 QEMU 冒烟只证目标 ISA 可执行；板上真实启动、串口
