@@ -117,6 +117,10 @@ EOF
 # 守护壳（批469）：与发行版 rrd.service 的 Restart=always/RestartSec=2 同源——
 # rrd 崩溃后 2s 自动回来。壳源码在板级目录（可读可测），装机为 /usr/bin/rrd-supervise。
 install -m 0755 "$SCRIPT_DIR/rrd-supervise.sh" "$TARGET/usr/bin/rrd-supervise"
+# 自检册随壳装机（批921）：--self-test 在板上也能真跑九例（出厂前自证重启/
+# 判龄/快照行为），镜像断言（buildroot-image-check-init.sh）按原 basename 抽
+# 两文件同目录跑宿主自检——拆册后 source 路径成立。
+install -m 0755 "$SCRIPT_DIR/rrd-supervise-selftest.sh" "$TARGET/usr/bin/rrd-supervise-selftest"
 
 cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 #!/bin/sh
