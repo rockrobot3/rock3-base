@@ -28,6 +28,12 @@ ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/roc
 # 退避由 rrd 内层 watchdog/supervisor 管，systemd 这层只兜底，2s 足够
 Restart=always
 RestartSec=2
+# 崩溃快照（批925，#32 发行版轨 C 对称）：ExecStopPost 在停止路径总跑，脚本按
+# SERVICE_RESULT 判——非 success（崩溃/WatchdogSec 判死/kill）才收 rrd 日志目录
+# 一份到 /var/lib/rockrobot3/crash/latest（保留最近一份；稳态不写闪存）。正常
+# stop/reboot 不快照。与出厂轨守护壳 C 方案同语义（批921），机制住脚本、挂点
+# 与快照位住本 unit——脚本本体由 rr3-pack 随包落 usr/lib/rockrobot3/bin/。
+ExecStopPost=/usr/lib/rockrobot3/bin/rr3-crash-snapshot
 # 自身看门狗（P2-2）：watchdog 线程每 5s 发 WATCHDOG=1；30s 未喂则 systemd
 # 判 rrd 死锁并重启。模块 watchdog 只能发现模块死，发现不了 rrd 自己卡住。
 WatchdogSec=30
