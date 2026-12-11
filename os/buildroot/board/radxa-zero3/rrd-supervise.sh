@@ -15,6 +15,10 @@
 # 记一行日志后按间隔重启；本壳收到 TERM/INT 时把信号转交子进程并退出。
 # 控制台：每次拉起前截断并接住 rrd 的 stdout/stderr（/var/log/rrd-console.log）——
 # start-stop-daemon -b 会丢弃它们，早期失败否则只剩"未存活"一句。
+# CI 判据链（批920）：镜像内三道判据（在场/两级语法/宿主自检六例）住
+# ci/platform/buildroot-image-check-init.sh（buildroot 轨 image job 执法，
+# S99rrd 锚钉心跳接线三键）；假死判据的板上演练（kill -STOP/-CONT 双向）
+# 留真板取证——status 敞口 #33 不冒领。
 set -u
 
 log=${RR3_SUPERVISE_LOG:-/var/log/rrd-supervise.log}
