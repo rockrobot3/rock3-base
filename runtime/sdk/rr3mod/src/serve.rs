@@ -39,17 +39,26 @@ pub fn serve(
     }
 }
 
-/// 单帧分派（步骤 2–4）：非 SEND 或解不开只排空；Request 走 RPC 面，Event 走
-/// 订阅面（topic 本地过滤是 Dispatcher 的职责），其余 payload 只排空。
+/// 运维计数键（随心跳上行，rrd 按 `rr3.ctl.counters` 聚合；键归属 rr3mod）：
+/// 非 SEND 帧与坏载荷帧在主循环静默排空时的计数——对端异常时"模块没消息"
+/// 必须有账可查，不与满箱丢帧（`inbox_backlog_drop`，rr-bus reader 侧）混算。
+const RR3_COUNTER_FRAME_SKIP_OP: &str = "frame_skip_opcode";
+const RR3_COUNTER_FRAME_SKIP_BODY: &str = "frame_skip_body";
+
+/// 单帧分派（步骤 2–4）：非 SEND 或解不开只排空并计数（盲点补账，批974——
+/// 此前零计数，对端持续发坏帧时主循环看似"没消息"而无账）；Request 走 RPC 面，
+/// Event 走订阅面（topic 本地过滤是 Dispatcher 的职责），其余 payload 只排空。
 fn rr3_handle_frame(
     bus: &BusHandle,
     dispatcher: &mut impl Dispatcher,
     frame: Rr3Frame,
 ) -> Result<(), String> {
     if frame.header.opcode != opcode::SEND {
+        bus.client.rr3_counter_bump(RR3_COUNTER_FRAME_SKIP_OP, 1);
         return Ok(());
     }
     let Ok((ty, body)) = rr_bus_api::Rr3BusClient::rr3_frame_body(&frame) else {
+        bus.client.rr3_counter_bump(RR3_COUNTER_FRAME_SKIP_BODY, 1);
         return Ok(());
     };
     if ty == Rr3PayloadType::Request {
@@ -221,6 +230,28 @@ mod tests {
             bad_reply["result"],
             json!({ "error": RESP_ERROR_TEXT }),
             "on_rpc Err 折 {{\"error\": …}}"
+        );
+    }
+
+    /// 排空路计数（批974）：非 SEND 与坏 JSON 帧此前静默排空零账——负例夹具
+    /// 预推两路各一帧，serve 止步后断言 `frame_skip_*` 各 1（对端异常时
+    /// "模块没消息"有账可查，不与满箱丢帧混算）。
+    #[test]
+    fn serve_frame_skip_counters() {
+        let bus = connect_client("serve-skip", FakeMode::SkipPrimed);
+        let mut d = RecordingDispatcher::new(2, "");
+        let err = serve(bus.clone(), &mut d, Duration::from_millis(5)).unwrap_err();
+        assert_eq!(err, "节拍止步", "夹具止步语义不变");
+        let snap = bus.client.rr3_counter_snap();
+        assert_eq!(
+            snap.get(RR3_COUNTER_FRAME_SKIP_OP),
+            Some(&1),
+            "非 SEND 帧排空须计数"
+        );
+        assert_eq!(
+            snap.get(RR3_COUNTER_FRAME_SKIP_BODY),
+            Some(&1),
+            "坏载荷帧排空须计数"
         );
     }
 

@@ -252,6 +252,16 @@ impl Clone for Rr3BusClient {
 }
 
 impl Rr3BusClient {
+    /// 生命周期累计快照（只读口，批974）：与 rrd `rr3.ctl.counters` 聚合表同语义，
+    /// 模块侧调试/健康读口——不占用上行通道，不动心跳水位。
+    pub fn rr3_counter_snap(&self) -> BTreeMap<String, u64> {
+        self.inner
+            .counters
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
     /// 一站式连接：读环境变量 → 取身份 → 绝对化 entry → 连接 → 注册 → 起心跳。
     /// 模块 main 的第一行就该是它；失败即返回 `Err`，由调用方决定退出。
     pub fn rr3_connect(manifest_text: &str) -> Result<Self, String> {

@@ -34,10 +34,12 @@ pub const REQ_BAD_TOPIC: &str = "rr3mod-t/bad";
 /// Err 路的折返文案（serve 折 {"error": …} 后 fake rrd 记到的原文）
 pub const RESP_ERROR_TEXT: &str = "业务拒绝";
 
-/// 假 rrd 行为三形状
+/// 假 rrd 行为四形状
 pub enum FakeMode {
     /// 注册应答后预推回调序帧（echo/boom Event + 两枚 rr3.call）
     Primed,
+    /// 注册应答后预推排空路帧（非 SEND + SEND 坏 JSON，批974 负例夹具）
+    SkipPrimed,
     /// 只应答注册与心跳（Clone 冒烟用）
     Quiet,
     /// 注册应答后立即关流（死亡探针形状：reader EOF → stop 位 → serve 探针返）
@@ -167,6 +169,40 @@ fn rr3_prime_frames(stream: &mut UnixStream) {
     );
 }
 
+/// 排空路预推帧（批974 负例夹具）：非 SEND 帧（合法 Event 载荷挂 RECV opcode，
+/// 主循环按 opcode 先行排空）+ SEND 坏 JSON 帧（rr3_frame_body 拒）——两条
+/// 静默排空路径各一例，serve 测试断言 `frame_skip_*` 计数各 1。
+fn rr3_prime_skip_frames(stream: &mut UnixStream) {
+    for (op, payload) in [
+        (
+            opcode::RECV,
+            rr3_body_encode(
+                Rr3PayloadType::Event,
+                json!({ "topic": "rr3mod-t/skip" }).to_string().as_bytes(),
+            ),
+        ),
+        (
+            opcode::SEND,
+            rr3_body_encode(Rr3PayloadType::Event, b"not-json"),
+        ),
+    ] {
+        let frame = Rr3Frame {
+            header: Rr3Header {
+                opcode: op,
+                flags: 0,
+                trace_id: 0,
+                timestamp_ns: 0,
+                src_task: RR3_TASK_RRD,
+                dst_task: 7,
+                payload_len: payload.len() as u32,
+                payload_crc32: rr_ipc::rr3_crc32(&payload),
+            },
+            payload,
+        };
+        let _ = rr3_frame_write(stream, &frame);
+    }
+}
+
 fn fake_rrd_stream(listener: UnixListener) -> Option<UnixStream> {
     let Ok((stream, _)) = listener.accept() else {
         return None;
@@ -192,6 +228,7 @@ fn fake_on_request(
     v: &Value,
     drop_after_register: bool,
     primed: bool,
+    skip_primed: bool,
 ) -> bool {
     let method = v["method"].as_str().unwrap_or("").to_string();
     let id = v["id"].as_u64().unwrap_or(0);
@@ -210,6 +247,9 @@ fn fake_on_request(
         }
         if primed {
             rr3_prime_frames(stream);
+        }
+        if skip_primed {
+            rr3_prime_skip_frames(stream);
         }
     }
     // 心跳与其他上行方法只记账不应答（heartbeat_ms=50000 测试窗口内不拍）
@@ -233,14 +273,20 @@ fn fake_record_event(log: &Arc<Mutex<Vec<Value>>>, v: &Value) {
 fn fake_rrd(listener: UnixListener, log: Arc<Mutex<Vec<Value>>>, mode: FakeMode) {
     let drop_after_register = matches!(mode, FakeMode::DropAfterRegister);
     let primed = matches!(mode, FakeMode::Primed);
+    let skip_primed = matches!(mode, FakeMode::SkipPrimed);
     let Some(mut stream) = fake_rrd_stream(listener) else {
         return;
     };
     while let Some((ty, v)) = fake_read_frame(&mut stream) {
         let keep = match ty {
-            Rr3PayloadType::Request => {
-                fake_on_request(&mut stream, &log, &v, drop_after_register, primed)
-            }
+            Rr3PayloadType::Request => fake_on_request(
+                &mut stream,
+                &log,
+                &v,
+                drop_after_register,
+                primed,
+                skip_primed,
+            ),
             Rr3PayloadType::Response => {
                 fake_record_response(&log, &v);
                 true
