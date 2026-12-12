@@ -105,6 +105,42 @@ fn rr3_daemon_sup(cfg: &RrdConfig, shared: &Arc<Mutex<RrdRegistry>>, t0: Instant
     sup
 }
 
+/// accept 前置就绪段（批953 从 [`rr3_daemon_run`] 拆出）：在册表与预降级、计数器、
+/// 监督面、boot 队列——accept 循环的全部前置件一次备齐，主骨架只留阶段顺序。
+fn rr3_accept_ready(
+    cfg: &RrdConfig,
+    boot: &Rr3DaemonBoot,
+    topics: Rr3TopicSet,
+    t0: Instant,
+) -> Result<Rr3AcceptCtx, String> {
+    let shared = Arc::new(Mutex::new(RrdRegistry::new(cfg.restart_base_ms)));
+    // 冷启动基准定格（ctl.health 的 boot_ms 列）：在册表的时刻轴本就是
+    // `rr3_now_ms(t0)`（相对 daemon 入口），故基准取 0——与注册行日志同一个起点。
+    rr3_lock(&shared).rr3_reg_boot_set(0);
+    // G4：装配缺项的模块预降级——注册入表即 Degraded，且不被解除传播捞回
+    if !boot.predegraded.is_empty() {
+        rr3_lock(&shared).rr3_reg_predegrade(boot.predegraded.clone());
+    }
+    let topics = Arc::new(topics);
+    let (ctr_store, counters_gate) = rr3_ctr_wire(&shared, t0);
+    // 监督面先于 boot 队列起：boot 的第一个子进程可能同毫秒注册完，
+    // 监视线程必须在跑才有东西扫它（详见 [`rr3_daemon_sup`]）。
+    let sup = rr3_daemon_sup(cfg, &shared, t0);
+    let ctx = Rr3AcceptCtx {
+        shared,
+        topics,
+        t0,
+        pre_register_timeout_ms: cfg.pre_register_timeout_ms,
+        sup,
+        ctr_store,
+        counters_gate,
+    };
+    // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递；边界日志与
+    // boot 核对线程同段（`rr3_boot_start`），fatal 裁定直接向上抛（尚未进入 accept）。
+    rr3_boot_start(cfg, boot, &ctx.shared, &ctx.sup, t0)?;
+    Ok(ctx)
+}
+
 /// 守护主循环：永不返回（除非 bind 失败）。集成测试靠父进程 kill 收尾。
 ///
 /// 线程与投递的次序**有意义**，别重排（三件事各不相同）：
@@ -131,35 +167,13 @@ pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String
     let listener = rr3_daemon_bind(cfg)?;
     rr3_daemon_logs(cfg);
     rr3_boot_announce(cfg, &boot);
-
-    let shared = Arc::new(Mutex::new(RrdRegistry::new(cfg.restart_base_ms)));
-    // 冷启动基准定格（ctl.health 的 boot_ms 列）：在册表的时刻轴本就是
-    // `rr3_now_ms(t0)`（相对 daemon 入口），故基准取 0——与注册行日志同一个起点。
-    rr3_lock(&shared).rr3_reg_boot_set(0);
-    // G4：装配缺项的模块预降级——注册入表即 Degraded，且不被解除传播捞回
-    if !boot.predegraded.is_empty() {
-        rr3_lock(&shared).rr3_reg_predegrade(boot.predegraded.clone());
-    }
-    let topics = Arc::new(topics);
-    let (ctr_store, counters_gate) = rr3_ctr_wire(&shared, t0);
-
-    // 监督面先于 boot 队列起：boot 的第一个子进程可能同毫秒注册完，
-    // 监视线程必须在跑才有东西扫它（详见 [`rr3_daemon_sup`]）。
-    let sup = rr3_daemon_sup(cfg, &shared, t0);
-
-    // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递；边界日志与
-    // boot 核对线程同段（`rr3_boot_start`），fatal 裁定直接向上抛。
-    rr3_boot_start(cfg, &boot, &shared, &sup, t0)?;
-    rr3_daemon_accept(
-        listener,
-        Rr3AcceptCtx {
-            shared,
-            topics,
-            t0,
-            pre_register_timeout_ms: cfg.pre_register_timeout_ms,
-            sup,
-            ctr_store,
-            counters_gate,
-        },
-    )
+    // rrd 自身冷启动墙钟（批953）：boot_ms 轴只记模块注册延迟（相对 daemon 入口），
+    // 入口→监听就绪的耗时此前无观测——流畅度基线缺 rrd 侧分母。announce 是"能收
+    // 注册"的事实点，此行定格装配+bind+落盘通道的总开销。
+    rr3_log(&format!(
+        "rrd 就绪 t={}ms（进程入口→装配+bind+落盘通道）",
+        t0.elapsed().as_millis()
+    ));
+    let ctx = rr3_accept_ready(cfg, &boot, topics, t0)?;
+    rr3_daemon_accept(listener, ctx)
 }
