@@ -13,6 +13,12 @@
 # rrd 与各模块产物**不在 Buildroot 里编译**（它们是本仓自己的 workspace），由
 # aarch64 交叉编译后经 post-build.sh 装入目标根文件系统。
 
+# ---- 编译缓存（批939）：全量 make 面跨拍命中 --------------------------------
+# ccache 只拦编译中间产物（.o），包 hash 校验与 host 工具链自建不受影响；产物
+# 等价性由镜像内容断言每拍兜底。缓存目录与体积上限由流水线注入（BR2_CCACHE_DIR +
+# CCACHE_MAXSIZE，见 buildroot.yml image job——GitHub 缓存限 2GB 保 10GB 总预算）。
+BR2_CCACHE=y
+
 # ---- 架构与工具链 -----------------------------------------------------------
 BR2_aarch64=y
 BR2_cortex_a55=y
