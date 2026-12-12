@@ -20,7 +20,7 @@ crate 按依赖方向分六层（[ADR-0034](../../rock3-docs/docs-closed/process
 | `mechanisms/` | `rr-periph-proto` | ESP32 外设帧面协议共享层：task 位形/主题/magic/请求应答组帧解析（宿主与固件双向复用，零 esp-idf 依赖） |
 | `platform/` | `rr-hal` | 硬件能力 trait + 数据类型 + 占位后端；具名后端有哪几路、各路由什么承载，以 `src/backend.rs` 的后端表为准，本表不复述 |
 | `sdk/` | `rr-hal-api` | 能力面契约（`no_std`）：9 trait 同步签名 + 值类型 + 错型（ADR-0018 修订 1 ③）——件 ↔ 硬件的唯一契约面，单元只许直依本 crate（门 ⑨-w） |
-| `sdk/` | `rr3mod` | 模块公共骨架（0.0.8 W-A 批0）：bootstrap 收敛序列 / serve 主循环骨架 / Dispatcher 注册面——只编排不重写，总线语义真值在 rr-bus-api / rr-core / rr-ipc；六消费方同批改（0.0.8 方案 §5） |
+| `sdk/` | `rr3mod` | 模块公共骨架（0.0.8 W-A 批0）：bootstrap 收敛序列 / serve 主循环骨架 / Dispatcher 注册面——只编排不重写，总线语义真值在 rr-bus-api / rr-core / rr-ipc；六消费方同批改（0.0.8 方案 §5）。批974 起 serve 主循环的静默排空帧带计数（`frame_skip_opcode`/`frame_skip_body` 随心跳上行，rrd 按 `rr3.ctl.counters` 聚合；对端异常时"模块没消息"有账可查）+ `Rr3BusClient::rr3_counter_snap` 生命周期累计快照读口 |
 | `services/` | `rrd` | 主守护进程装配层（supervisor / health / config），事件总线的宿主：CLI 参数、主题装载、manifest 运行期事实、在册表、上行 RPC、UDS 监听与连接处理 |
 | `services/` | `rr-registry` | manifest 字段字典与校验器、主题注册表 `Rr3TopicSet`、前缀归属规则——rrd 与 rr3-mkmod 共用 |
 
