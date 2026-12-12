@@ -293,6 +293,23 @@ mod tests {
     }
 
     /// B-9：残留死 socket（实例已亡、文件还在）= 清掉后正常 bind（接续原 cleanup 语义）
+    /// 等"垂死窗口"关闭（批982）：drop 后内核关闭 listen fd 有延迟（qemu 单核
+    /// 模拟下尤甚——批951/批982 两拍 CI flake），窗口内 connect 仍成功，会被
+    /// `rr3_bind_exclusive` 的探测误判"存活实例"而拒启。等 connect 翻 refused
+    /// 再进入断言，模拟崩溃现场的语义不变；生产侧 fail-closed 语义不动
+    /// （拒启是安全方向，rrd.service Restart 自愈重试）。
+    fn wait_probe_dead(p: &Path) {
+        for _ in 0..200 {
+            match UnixStream::connect(p) {
+                Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return,
+                Ok(s) => drop(s),
+                Err(_) => return,
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// B-9：残留死 socket（实例已亡、文件还在）= 清掉后正常 bind（接续原 cleanup 语义）
     #[test]
     fn bind_stale_socket() {
         let p = tmp_sock("excl-stale");
@@ -300,6 +317,7 @@ mod tests {
             let _s = Rr3UdsListener::rr3_bind(&p).expect("先绑一次");
         }
         assert!(p.exists(), "drop 后 socket 文件残留（模拟崩溃现场）");
+        wait_probe_dead(&p);
         let live = Rr3UdsListener::rr3_bind_exclusive(&p).expect("残留须被清掉并成功 bind");
         drop(live);
         let _ = std::fs::remove_file(&p);
