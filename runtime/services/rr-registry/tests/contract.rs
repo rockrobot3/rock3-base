@@ -251,3 +251,60 @@ fn assert_profile_pins_schema3(v: &toml::Value, root: &std::path::Path, expect_p
     assert_hardware_derived(v);
     assert_domain_rails(v, pins);
 }
+
+/// manifest schema 版本闸（批1003 补执法缺口）：模块面 `[manifest].schema_version`
+/// 与原子件面 `schema_version` 必须逐字等于契约常量——"破坏性变更须升
+/// schema_version 并同步 rr-registry 测试"由本测试兑现；注入不存在版本
+/// （如 99）此前全绿（常量定义并导出却无人消费，负例注入实锤缺口）。
+#[test]
+fn manifest_schema_version_pinned() {
+    // 模块面：manifest.schema_version ↔ RR3_MANIFEST_SCHEMA_VERSION
+    for (name, v) in module_manifest_values() {
+        let got = v
+            .get("manifest")
+            .and_then(|m| m.get("schema_version"))
+            .and_then(toml::Value::as_integer)
+            .unwrap_or_else(|| panic!("{name} 缺 manifest.schema_version 或非整数"));
+        assert_eq!(
+            got as u32,
+            rr_registry::RR3_MANIFEST_SCHEMA_VERSION,
+            "{name} manifest.schema_version = {got}，契约 = {}（升版本须同批改 \
+             RR3_MANIFEST_SCHEMA_VERSION 并过契约级评审）",
+            rr_registry::RR3_MANIFEST_SCHEMA_VERSION
+        );
+    }
+    // 原子件面：schema_version ↔ RR3_ATOM_SCHEMA_VERSION
+    let modules = repo_root().join("rock3-modules");
+    for entry in std::fs::read_dir(&modules)
+        .expect("读不到 rock3-modules/ 目录")
+        .filter_map(|e| e.ok())
+    {
+        let atoms = entry.path().join("atoms");
+        if !atoms.is_dir() {
+            continue;
+        }
+        for a in std::fs::read_dir(&atoms)
+            .expect("读 atoms/ 目录失败")
+            .filter_map(|e| e.ok())
+        {
+            let f = a.path().join("atom.toml");
+            if !f.is_file() {
+                continue;
+            }
+            let v: toml::Value = toml::from_str(&std::fs::read_to_string(&f).unwrap())
+                .expect("atom.toml 必须可解析");
+            let got = v
+                .get("schema_version")
+                .and_then(toml::Value::as_integer)
+                .unwrap_or_else(|| panic!("{} 缺 schema_version 或非整数", f.display()));
+            assert_eq!(
+                got as u32,
+                rr_registry::RR3_ATOM_SCHEMA_VERSION,
+                "{} schema_version = {got}，契约 = {}（升版本须同批改 \
+                 RR3_ATOM_SCHEMA_VERSION 并过契约级评审）",
+                f.display(),
+                rr_registry::RR3_ATOM_SCHEMA_VERSION
+            );
+        }
+    }
+}
