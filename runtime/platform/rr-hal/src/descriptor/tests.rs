@@ -39,10 +39,10 @@ fn full_parses_keys() {
     assert_eq!(b.link_ifname.as_deref(), Some("wlan0"));
     assert_eq!(b.spi_device.as_deref(), Some("/dev/spidev0.0"));
     assert_eq!(b.oled_addr, Some(0x3C));
-    assert_eq!(b.i2c_sda, Some(21));
-    assert_eq!(b.i2c_scl, Some(22));
-    assert_eq!(b.adc_rail_pin, Some(34));
-    assert_eq!(b.cred_store.as_deref(), Some("nvs:rr3"));
+    assert_eq!(b.board.i2c_sda, Some(21));
+    assert_eq!(b.board.i2c_scl, Some(22));
+    assert_eq!(b.board.adc_rail_pin, Some(34));
+    assert_eq!(b.board.cred_store.as_deref(), Some("nvs:rr3"));
 }
 
 /// 空文本 = 空绑定（合法，装配单未给 [hardware]；纯 sim 形态照常起）。

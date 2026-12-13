@@ -46,7 +46,7 @@ pub(super) fn rr3_board_payload(b: &Rr3HalBindings) -> Option<Value> {
 
 /// 凭证库键（描述符有值才注入，值保持字符串）。
 pub(super) fn rr3_cred_store_put(m: &mut Map<String, Value>, b: &Rr3HalBindings) {
-    if let Some(v) = &b.cred_store {
+    if let Some(v) = &b.board.cred_store {
         m.insert(
             RR3_BOARD_BINDING_CRED_STORE.to_string(),
             json!(v.to_string()),
@@ -57,16 +57,16 @@ pub(super) fn rr3_cred_store_put(m: &mut Map<String, Value>, b: &Rr3HalBindings)
 /// 十个板侧引脚键逐键入载荷：`Some` 者按十进制字符串写（描述符值全字符串同形）。
 pub(super) fn rr3_board_pins(m: &mut Map<String, Value>, b: &Rr3HalBindings) {
     let pins: [(&str, Option<u8>); 10] = [
-        (RR3_BOARD_BINDING_I2C_SDA, b.i2c_sda),
-        (RR3_BOARD_BINDING_I2C_SCL, b.i2c_scl),
-        (RR3_BOARD_BINDING_ADC_RAIL_PIN, b.adc_rail_pin),
-        (RR3_BOARD_BINDING_UART2_TX, b.uart2_tx),
-        (RR3_BOARD_BINDING_UART2_RX, b.uart2_rx),
-        (RR3_BOARD_BINDING_LEDC_PAN, b.ledc_pan),
-        (RR3_BOARD_BINDING_LEDC_TILT, b.ledc_tilt),
-        (RR3_BOARD_BINDING_I2S_BCLK, b.i2s_bclk),
-        (RR3_BOARD_BINDING_I2S_SD, b.i2s_sd),
-        (RR3_BOARD_BINDING_I2S_WS, b.i2s_ws),
+        (RR3_BOARD_BINDING_I2C_SDA, b.board.i2c_sda),
+        (RR3_BOARD_BINDING_I2C_SCL, b.board.i2c_scl),
+        (RR3_BOARD_BINDING_ADC_RAIL_PIN, b.board.adc_rail_pin),
+        (RR3_BOARD_BINDING_UART2_TX, b.board.uart2_tx),
+        (RR3_BOARD_BINDING_UART2_RX, b.board.uart2_rx),
+        (RR3_BOARD_BINDING_LEDC_PAN, b.board.ledc_pan),
+        (RR3_BOARD_BINDING_LEDC_TILT, b.board.ledc_tilt),
+        (RR3_BOARD_BINDING_I2S_BCLK, b.board.i2s_bclk),
+        (RR3_BOARD_BINDING_I2S_SD, b.board.i2s_sd),
+        (RR3_BOARD_BINDING_I2S_WS, b.board.i2s_ws),
     ];
     for (key, v) in pins {
         let Some(v) = v else {

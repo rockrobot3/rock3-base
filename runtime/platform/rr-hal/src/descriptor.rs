@@ -7,15 +7,17 @@
 //!
 //! 分层：`rock3-profiles/<机型>.toml` 是人写数据源（rrd 点名形状错误）；本模块是运行期消费端，键义与取值域在此裁。
 //!
-//! 键集纪律：`[hardware]` **不扩键**，扩键/扩 role 走契约级评审，且必须本文件、
-//! `rr3_env_override_map`、`RR3_ASSEMBLE_DESC_KEYS` 与 `tests/contract.rs` 四处同批。
+//! 键集纪律：`[hardware]` **不扩键**，扩键/扩 role 走契约级评审——宿主域键必须
+//! 本文件、`rr3_env_override_map`、`RR3_ASSEMBLE_DESC_KEYS` 与 `tests/contract.rs`
+//! 四处同批；板侧十一键字段面真值单点在 rr-ipc [`Rr3BoardBindings`]（组合复用），
+//! 扩批走 bindings.rs 与在册表同批（rr-registry 契约测试双面机判）。
 //!
 //! 键分两轨：**引脚派生键**由装配单 `[pins]` 派生；**板侧直给键**（`i2c_sda`/`uart2_*`/
 //! `ledc_*`/`i2s_*`/`cred_store` 等）不进派生集、不设 `RR3_HAL_*` 覆盖位。
 
 use std::collections::BTreeMap;
 
-use rr_ipc::{rr3_cred_store_parse, rr3_gpio_num_parse};
+use rr_ipc::{rr3_cred_store_parse, rr3_gpio_num_parse, Rr3BoardBindings};
 
 use crate::backend::{rr3_i2c_addr_parse, rr3_pwm_index_parse};
 
@@ -23,8 +25,9 @@ use crate::backend::{rr3_i2c_addr_parse, rr3_pwm_index_parse};
 /// `键 = "值"`）。未设 = 无描述符（`--manifest` 调试后门或纯 sim 形态）。
 pub const RR3_HAL_BINDINGS_ENV: &str = "RR3_HAL_BINDINGS";
 
-/// 一块板/形态的物理绑定（不可变快照）。`None` = 该键未给：对应能力面在选择时
-/// 落占位后端（使用时以 `Unsupported` 显式回错），**没有**任何键的代码缺省。
+/// 一块板/形态的物理绑定（不可变快照）。宿主域键 `None` = 该键未给：对应能力面
+/// 在选择时落占位后端（使用时以 `Unsupported` 显式回错），**没有**任何键的代码缺省；
+/// 板侧十一键走 [`Rr3BoardBindings`] 同样的 `None` = 未注入 fail-closed 纪律。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rr3HalBindings {
     /// ALSA 设备名（音频采集/回放；如 `default`、`hw:0,0`）
@@ -54,30 +57,10 @@ pub struct Rr3HalBindings {
     /// I2C 显示面 SSD1306 从地址（7-bit，`0x` 前缀十六进制；Pi 真机 = 0x3C）。
     /// 与 `i2c_bus` 两键齐备 = 显示面走 OLED 档；缺一回落 `spi_device`。
     pub oled_addr: Option<u8>,
-    /// I2C 数据线 GPIO 编号（板侧自愈路径；esp32-mini = 21，真值源
-    /// rock3-profiles/variants/esp32-mini.toml [hardware]，经桥 rr3.set_bindings 注入板侧）
-    pub i2c_sda: Option<u8>,
-    /// I2C 时钟线 GPIO 编号（板侧自愈路径；esp32-mini = 22）
-    pub i2c_scl: Option<u8>,
-    /// 电池分压 ADC 输入脚 GPIO 编号（板侧打印面；esp32-mini = 34）
-    pub adc_rail_pin: Option<u8>,
-    /// UART2 发送脚 GPIO 编号（板侧桥链路装配对账；esp32-mini = 18，批N9 件五）
-    pub uart2_tx: Option<u8>,
-    /// UART2 接收脚 GPIO 编号（板侧桥链路装配对账；esp32-mini = 19，批N9 件五）
-    pub uart2_rx: Option<u8>,
-    /// LEDC pan 轴信号脚 GPIO 编号（板侧舵机装配对账；esp32-mini = 32，批N9 件五）
-    pub ledc_pan: Option<u8>,
-    /// LEDC tilt 轴信号脚 GPIO 编号（板侧舵机装配对账；esp32-mini = 33，批N9 件五）
-    pub ledc_tilt: Option<u8>,
-    /// I2S BCLK 脚 GPIO 编号（板侧双麦装配对账；esp32-mini = 4，批N9 件五）
-    pub i2s_bclk: Option<u8>,
-    /// I2S SD 脚 GPIO 编号（板侧双麦装配对账；esp32-mini = 27，批N9 件五）
-    pub i2s_sd: Option<u8>,
-    /// I2S WS 脚 GPIO 编号（板侧双麦装配对账；esp32-mini = 26，批N9 件五）
-    pub i2s_ws: Option<u8>,
-    /// 凭据存储源标记 `nvs:<namespace>`（板侧读数面可见；esp32-mini = `nvs:rr3`，
-    /// 批N17 件二——非 GPIO 字符串键，取值域裁决真值单点在 rr-ipc）
-    pub cred_store: Option<String>,
+    /// 板侧绑定面：桥 `rr3.set_bindings` 载荷同形的十一键（字段集真值单点在
+    /// rr-ipc [`Rr3BoardBindings`]——组合复用不复制字段，两侧漂移即编译断路；
+    /// 逐键参考机值与取值域见 bindings.rs 字段档）。
+    pub board: Rr3BoardBindings,
     /// ESP32 外设桥 UART 设备路径（组合档 Pi×ESP32 宿主侧真值；如 `/dev/ttyAMA0`）。
     /// P0-3/P0-4：后端选择是部署事实，必须进装配单显式数据，不靠隐式 env。
     /// 舵机/显示/音频采集面的 esp32 后端共用此路径（Rr3UartConn flock 单消费者
@@ -145,51 +128,59 @@ const RR3_BIND_SETS: [(&str, Rr3BindSet); 25] = [
             .is_some()
     }),
     ("i2c_sda", |b, s| {
-        rr3_gpio_num_parse(s).map(|v| b.i2c_sda = Some(v)).is_some()
+        rr3_gpio_num_parse(s)
+            .map(|v| b.board.i2c_sda = Some(v))
+            .is_some()
     }),
     ("i2c_scl", |b, s| {
-        rr3_gpio_num_parse(s).map(|v| b.i2c_scl = Some(v)).is_some()
+        rr3_gpio_num_parse(s)
+            .map(|v| b.board.i2c_scl = Some(v))
+            .is_some()
     }),
     ("adc_rail_pin", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.adc_rail_pin = Some(v))
+            .map(|v| b.board.adc_rail_pin = Some(v))
             .is_some()
     }),
     ("uart2_tx", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.uart2_tx = Some(v))
+            .map(|v| b.board.uart2_tx = Some(v))
             .is_some()
     }),
     ("uart2_rx", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.uart2_rx = Some(v))
+            .map(|v| b.board.uart2_rx = Some(v))
             .is_some()
     }),
     ("ledc_pan", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.ledc_pan = Some(v))
+            .map(|v| b.board.ledc_pan = Some(v))
             .is_some()
     }),
     ("ledc_tilt", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.ledc_tilt = Some(v))
+            .map(|v| b.board.ledc_tilt = Some(v))
             .is_some()
     }),
     ("i2s_bclk", |b, s| {
         rr3_gpio_num_parse(s)
-            .map(|v| b.i2s_bclk = Some(v))
+            .map(|v| b.board.i2s_bclk = Some(v))
             .is_some()
     }),
     ("i2s_sd", |b, s| {
-        rr3_gpio_num_parse(s).map(|v| b.i2s_sd = Some(v)).is_some()
+        rr3_gpio_num_parse(s)
+            .map(|v| b.board.i2s_sd = Some(v))
+            .is_some()
     }),
     ("i2s_ws", |b, s| {
-        rr3_gpio_num_parse(s).map(|v| b.i2s_ws = Some(v)).is_some()
+        rr3_gpio_num_parse(s)
+            .map(|v| b.board.i2s_ws = Some(v))
+            .is_some()
     }),
     ("cred_store", |b, s| {
         let v = rr3_cred_store_parse(s);
         let ok = v.is_some();
-        b.cred_store = v;
+        b.board.cred_store = v;
         ok
     }),
     ("ina219_addr", |b, s| {

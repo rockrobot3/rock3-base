@@ -72,8 +72,8 @@ fn bridge_req_envelope() {
 fn board_string_values() {
     let mut b = Rr3HalBindings::default();
     assert_eq!(rr3_board_payload(&b), None, "三键全缺 = 无载荷");
-    b.i2c_sda = Some(21);
-    b.adc_rail_pin = Some(34);
+    b.board.i2c_sda = Some(21);
+    b.board.adc_rail_pin = Some(34);
     let p = rr3_board_payload(&b).expect("有键必须有载荷");
     assert_eq!(p["i2c_sda"], "21", "值保持字符串（描述符同形纪律）");
     assert_eq!(p["adc_rail_pin"], "34");
@@ -82,7 +82,7 @@ fn board_string_values() {
         p.get("cred_store").is_none(),
         "未注入键不入载荷（cred_store 同）"
     );
-    b.cred_store = Some("nvs:rr3".to_string());
+    b.board.cred_store = Some("nvs:rr3".to_string());
     let p = rr3_board_payload(&b).expect("有键必须有载荷");
     assert_eq!(p["cred_store"], "nvs:rr3", "cred_store 字符串值随键");
 }
