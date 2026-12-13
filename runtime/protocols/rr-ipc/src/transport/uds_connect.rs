@@ -79,10 +79,12 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
-    /// 有界连接的超时分支（批989，Linux backlog 语义）：不 accept 的监听端先用
-    /// 非阻塞 connect 灌满 backlog（每发占一格，满后翻 WouldBlock），再连一发
-    /// 必须限时翻 TimedOut 并点名对端 accept 面——裸阻塞 connect 在此形状会
-    /// 无限挂起。macOS 满背压语义不同，本分支只在 Linux 拍执法（CI 即 Linux）。
+    /// 有界连接的超时分支（批989，Linux backlog 语义）：不 accept 的监听端
+    /// backlog 128 格，成功的 UDS connect 即时完成并占格（fd 关闭才腾格）——
+    /// 探针即灌满器：持住每一发成功的有界连接，满格后下一发自然翻 TimedOut。
+    /// 首版用阻塞 connect 灌满，第 129 发恰是"无限挂起"的被修形状自身
+    /// （本机 macOS 不编译该测试、CI ubuntu 首拍即红——平台盲区由执法腿
+    /// 抓回，根因修复改探针自灌）。macOS 满背压语义不同，只在 Linux 拍执法。
     #[test]
     #[cfg(target_os = "linux")]
     fn connect_deadline_timeout() {
@@ -92,18 +94,18 @@ mod tests {
         Rr3UdsListener::rr3_cleanup(&p).unwrap();
         let listener = UnixListener::bind(&p).expect("bind 应成功");
         let mut held = Vec::new();
-        for _ in 0..512 {
-            match UnixStream::connect(&p) {
-                Ok(s) => held.push(s),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break, // backlog 已满
-                Err(_) => break,
+        let mut full = false;
+        for _ in 0..200 {
+            match Rr3UdsListener::rr3_connect_deadline(&p, Duration::from_millis(50)) {
+                Ok(s) => held.push(s), // 占住一格，继续灌
+                Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                    full = true;
+                    break;
+                }
+                Err(e) => panic!("灌满期出现非预期错误: {e}"),
             }
         }
-        assert!(
-            held.len() > 8,
-            "灌满前应先入队多条（backlog 128），实得 {}",
-            held.len()
-        );
+        assert!(full, "backlog 未按预期灌满（backlog 128 语义变化?）");
         let err = Rr3UdsListener::rr3_connect_deadline(&p, Duration::from_millis(300))
             .expect_err("backlog 满时必须限时失败");
         assert_eq!(err.kind(), io::ErrorKind::TimedOut, "{err}");
@@ -111,6 +113,7 @@ mod tests {
             err.to_string().contains("accept 面疑似卡死"),
             "点名文案缺失: {err}"
         );
+        assert!(held.len() > 8, "满格前应成功入队多条，实得 {}", held.len());
         drop(held);
         drop(listener);
         let _ = std::fs::remove_file(&p);
