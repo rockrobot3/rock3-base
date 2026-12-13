@@ -2,9 +2,9 @@
 //! 发布面：前缀强制、命名空间冒充拒绝、主题在册与转发读法。
 
 use super::register_sima;
-use super::support::*;
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::{Rr3PayloadType, Rr3StatusCode};
+use rrd_testkit::*;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -54,7 +54,7 @@ fn legal_pub_peers() {
     );
     assert_eq!(rr3_json_of(&got)["seq"], 1, "体必须原样转发");
     // needle 收窄（基-23 夹具适配）：监听面夹具改走缺格跳过装配单正门，启动期会打
-    // 一行"拒绝启动 rr3-listenstub：缺格 act.servo"（见 support::rr3_listen_profile），
+    // 一行"拒绝启动 rr3-listenstub：缺格 act.servo"（见 rrd_testkit::rr3_listen_profile），
     // rr3_logs 全量回放必把它带进来。这条断言抓的是"合法发布被 rrd 拒"——发布拒因
     // 实词见 registry.rs（"未注册主题 …，拒绝发布"），用"拒绝发布"仍抓得住拒发，
     // 不再误伤启动期的"拒绝启动"（判据收窄，不变弱）。

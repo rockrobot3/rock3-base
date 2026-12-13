@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::support::*;
+use rrd_testkit::*;
 
 use super::{rr3_module_manifest, DOA_CONFIG};
 

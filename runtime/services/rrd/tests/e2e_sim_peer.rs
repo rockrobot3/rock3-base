@@ -9,11 +9,9 @@
 //!
 //! 身份来自 manifest 文件（`RR3_MANIFEST`），`RR3_SIM_PEER_ROLE` 只选行为脚本。
 
-mod support;
-
 use rr_ipc::{rr3_body_split, Rr3PayloadType};
+use rrd_testkit::*;
 use std::time::Duration;
-use support::*;
 
 /// simb 旁观连接上线（两处同款）：注册旁观者并消费注册回执。
 /// 走 `rr3_connect_as` 的长窗口——旁观端不喂狗，500ms 窗口会在 1s 后把连接

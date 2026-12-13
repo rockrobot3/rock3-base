@@ -2,9 +2,9 @@
 //! 注册面：发号/重复/保留名/坏 manifest/退订/应答点对点。
 
 use super::register_sima;
-use super::support::*;
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::Rr3StatusCode;
+use rrd_testkit::*;
 use serde_json::json;
 use std::time::Duration;
 

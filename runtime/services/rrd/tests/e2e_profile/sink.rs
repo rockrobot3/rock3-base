@@ -9,7 +9,7 @@ use rr_ipc::{rr3_body_split, Rr3PayloadType};
 use serde_json::json;
 
 use super::{rr3_status, Root, GOOD};
-use crate::support::*;
+use rrd_testkit::*;
 
 /// P5 — rrd 自身日志落盘（批N5 件二笔2，§17 运维留痕同轨判据）：第一世的每一行
 /// `rr3_log` 同步 append 进 `<socket>.log/rrd.log`；杀掉 rrd 后**同 socket** 重启

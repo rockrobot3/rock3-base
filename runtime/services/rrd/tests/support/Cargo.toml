@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# rrd 集成测试支撑 crate（批1005 自 `mod support` 升格）：lib crate 的 pub 面即
+# 公共 API，cargo 不做按测试二进制的未用判定，机制上根除两族豁免（理由与
+# 约定见 lib.rs 文件头）。仅供 rrd 的 dev-dependencies 消费，不进任何发布面。
+[package]
+name = "rrd-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "rrd 集成测试支撑件（真子进程 + 裸 UDS 客户端夹具）"
+
+[lib]
+name = "rrd_testkit"
+path = "lib.rs"
+
+[dependencies]
+rr-ipc = { path = "../../../../protocols/rr-ipc" }
+rr-bus = { path = "../../../../kernel/rr-bus" }
+serde_json = { workspace = true }

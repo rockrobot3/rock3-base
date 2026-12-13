@@ -12,14 +12,12 @@
 //! 与 e2e_power.rs 的分工：那边钉"真模块发的 low"，这边钉"rrd 对 low/ok 的**反应**"——
 //! 发布者是谁不重要（生产里就是 rr3-power 本尊），重要的是 rrd 收到沿事件后的记账与点名。
 
-mod support;
-
 use rr_bus::{RR3_BROADCAST_DST_TASK, RR3_TASK_RRD};
 use rr_ipc::{rr3_body_split, Rr3PayloadType};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-use support::*;
+use rrd_testkit::*;
 
 /// rr3-power 化身连接的 manifest：publishes 申报 low|ok 两主题（归属检查不看申报面，
 /// 申报是登记纪律——与真 module.toml 同源的字段面）

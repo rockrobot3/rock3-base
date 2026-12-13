@@ -6,8 +6,6 @@
 //! 叠加层不是生产放行口、Event 体缺 topic 不牵连控制面、转发帧按内容而非到达序读、
 //! 判死/换代后的旧连接不得继续发布。
 
-mod support;
-
 #[path = "register_publish/handshake.rs"]
 mod handshake;
 #[path = "register_publish/publish.rs"]
@@ -15,7 +13,7 @@ mod publish;
 #[path = "register_publish/register.rs"]
 mod register;
 
-use support::*;
+use rrd_testkit::*;
 
 /// 夹具注册（两处同款）：sima 以旁观窗口上册并消费注册回执。
 /// 窗口走 `rr3_register_passive` 的长值——测试端不喂狗，服务端静默上界 = 2×watchdog，

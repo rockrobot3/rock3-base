@@ -24,12 +24,10 @@
 //! 连击上限（批523）：脚本拉起即退出的形状也住本文件——它给"停止重启"行做真实证据
 //! （次数/上限/恢复路径），且每世都走 EarlyExit 记账、不经过注册往返，不受并行负载影响。
 
-mod support;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use support::*;
+use rrd_testkit::*;
 
 /// 夹具脚本：`tag` 区分同文件内的不同用例（并行跑，路径不得共用）。
 fn boot_script(tag: &str, body: &str) -> PathBuf {

@@ -8,7 +8,7 @@ use rr_ipc::{rr3_body_split, Rr3PayloadType};
 use serde_json::{json, Value};
 
 use super::{rr3_status, Root, GOOD};
-use crate::support::*;
+use rrd_testkit::*;
 
 /// 三条 spawn 行：模块名来自 enabled_slots，entry 回显夹具里的 sim_peer 绝对路径。
 fn spawn_modules(rrd: &mut RrdTest) {

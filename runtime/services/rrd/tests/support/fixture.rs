@@ -5,9 +5,9 @@ use super::*;
 
 // ---------- 真模块夹具（e2e_audio_chain 起，多个真模块 e2e 共用）----------
 
-/// 仓根（CARGO_MANIFEST_DIR = rock3-base/runtime/services/rrd，上溯四级）
+/// 仓根（CARGO_MANIFEST_DIR = tests/support，批1005 lib crate 化后锚点上溯六级）
 pub fn rr3_repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../..")
 }
 
 /// e2e 装机档共用的接线档底稿（单一真值 `src/testdata/wiring_bottom.toml`）：
@@ -251,17 +251,17 @@ impl Drop for SimManifest {
 /// "entry 来自构建产物"两件事各归其位，占位符不上线。
 pub fn rr3_fixture_manifest(tag: &str, dir: &str) -> SimManifest {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures")
+        .join("../../../../tests/fixtures")
         .join(dir)
         .join("module.toml");
     let text = std::fs::read_to_string(&src)
         .unwrap_or_else(|e| panic!("读夹具 manifest {} 失败: {e}", src.display()));
-    let entry = env!("CARGO_BIN_EXE_sim_peer");
+    let entry = rr3_bin_exe("sim_peer");
     assert!(
-        Path::new(entry).is_absolute(),
+        Path::new(&entry).is_absolute(),
         "CARGO_BIN_EXE 必须是绝对路径，否则 entry 门禁会拒: {entry}"
     );
-    let rendered = text.replace(RR3_ENTRY_PLACEHOLDER, entry);
+    let rendered = text.replace(RR3_ENTRY_PLACEHOLDER, &entry);
     assert!(
         !rendered.contains(RR3_ENTRY_PLACEHOLDER),
         "entry 占位符没被替换: {dir}"
@@ -337,7 +337,7 @@ impl SimPeer {
     /// `RR3_SIM_PEER_ROLE` 做**什么**（行为脚本）。role 不参与身份判定，见本轮约定 1。
     /// stderr 继承：夹具自己出错就直接进 cargo 输出，不必再开一条管道（与 `RrdTest` 同一理由）。
     pub fn rr3_start(socket: &Path, manifest: &SimManifest, role: &str) -> SimPeer {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sim_peer"));
+        let mut cmd = Command::new(rr3_bin_exe("sim_peer"));
         cmd.env("RR3_BUS_PATH", socket)
             .env("RR3_MANIFEST", &manifest.path)
             .env("RR3_SIM_PEER_ROLE", role)

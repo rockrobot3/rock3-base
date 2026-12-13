@@ -11,14 +11,12 @@
 //! 复用 register_publish.rs 的裸帧口径（support 夹具），不引 rr-bus client——客户端侧
 //! 的行为已由 rr-bus 自己的假 rrd 用例覆盖，这里只证 rrd 这一半。
 
-mod support;
-
 use rr_ipc::{
     opcode, rr3_body_encode, rr3_body_split, Rr3Frame, Rr3Header, Rr3PayloadType, Rr3StatusCode,
 };
 use serde_json::{json, Value};
 
-use support::{
+use rrd_testkit::{
     rr3_json_of, rr3_read_where, rr3_register_frame, rr3_rpc_frame, rr3_send, RrdClient, RrdTest,
 };
 

@@ -12,11 +12,9 @@
 //!
 //! ctl 连接不注册（与 `e2e_ctl.rs` 同口径），一问一答助手在 `support/ctl.rs`。
 
-mod support;
-
 use std::path::{Path, PathBuf};
 
-use support::{
+use rrd_testkit::{
     register_sima_task, rr3_ask_ctl, rr3_assert_ctl_closed, rr3_read_rpc, rr3_rpc_frame, rr3_send,
     RrdClient, RrdTest,
 };

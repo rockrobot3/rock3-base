@@ -27,8 +27,6 @@
 //! 3. role 走默认 `resident`（不传 `--boot-role`）：夹具注册后按 heartbeat 喂狗常驻，
 //!    rrd 被 drop 杀掉后夹具按 EOF 自退（S5 的同一条理据，不留孤儿）。
 
-mod support;
-
 #[path = "e2e_profile/full.rs"]
 mod full;
 #[path = "e2e_profile/sink.rs"]
@@ -41,7 +39,7 @@ use std::time::Duration;
 use rr_ipc::{rr3_body_split, Rr3PayloadType};
 use serde_json::json;
 
-use support::*;
+use rrd_testkit::*;
 
 /// 满配装配单（P1/P2/P3 的底稿）：三个格位各绑一件、bindings 与 enabled_slots 互认领。
 /// 格位名取自真 `rock3-contracts/capability/slots.toml`（act.servo / power.charger / cognition.llm）——

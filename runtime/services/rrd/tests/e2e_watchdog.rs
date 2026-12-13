@@ -14,12 +14,10 @@
 //! 让两批用例同时超时红）。只断言套接字存在不新增判据（已被"等到监听那一行"蕴含）。
 #![cfg(unix)]
 
-mod support;
-
 use rr_ipc::{rr3_body_split, Rr3PayloadType};
+use rrd_testkit::*;
 use serde_json::{json, Value};
 use std::time::Duration;
-use support::*;
 
 /// 静默 peer + 小 tick 的 rrd。返回顺序固定：先起 rrd，再起被观察的东西。
 fn rr3_watched(tag: &str) -> (RrdTest, SimManifest) {

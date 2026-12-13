@@ -8,13 +8,11 @@
 //! stdout（仍进 null），证不了 stderr 那条腿。`restart_policy = "never"`：脚本退场
 //! 不重启，用例收尾零泄漏。
 
-mod support;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use support::*;
+use rrd_testkit::*;
 
 fn e2e_unit_log_dir(socket: &Path) -> PathBuf {
     let mut p = socket.to_path_buf().into_os_string();

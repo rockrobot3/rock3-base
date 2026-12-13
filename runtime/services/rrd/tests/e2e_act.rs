@@ -23,12 +23,10 @@
 //! 阶段体在 [`phases`]（自本文件按阶段抽出，判据不变）：主用例只保留顺序编排，
 //! 失败点按阶段点名。
 
-mod support;
-
 #[path = "e2e_act/phases.rs"]
 mod phases;
 
-use support::*;
+use rrd_testkit::*;
 
 /// 满配装配单：act 三格位各绑 rr3-act、enabled_slots 与 bindings 互认领。
 /// 格位名取自真 `rock3-contracts/capability/slots.toml`（Q1 裁定立格 act.relay 后三格齐备）。
@@ -101,7 +99,7 @@ loop_hz = 1000
 saturate_notice_ms = 500
 "#;
 
-// 装机布局夹具用 support 的共享 [`support::E2eRoot`]（e2e_power/e2e_connect 同款）；
+// 装机布局夹具用 support 的共享 [`rrd_testkit::E2eRoot`]（e2e_power/e2e_connect 同款）；
 // 轴档案的 stage 在 `phases::stage_profile` 内紧跟 `rr3_write_profile` 落盘。
 
 #[test]

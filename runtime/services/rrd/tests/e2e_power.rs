@@ -14,8 +14,6 @@
 //! **段内不再有 low**（模块侧边沿机"同段恰一次"的集成面）。"杀模块 → 重启被拒"
 //! 靠日志断言；兜底帧永不重发靠用例末尾的破坏性收尾计数。
 
-mod support;
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -23,7 +21,7 @@ use std::time::Duration;
 use rr_ipc::{rr3_body_split, Rr3Frame, Rr3PayloadType};
 use serde_json::Value;
 
-use support::*;
+use rrd_testkit::*;
 
 /// 装配单：power.charger 绑 rr3-power。power.battery 是基础层恒在位格，绑它致命
 /// （profile.rs 的 `base 层 binding 必须致命` 钉过），可绑格只有 charger。
@@ -72,7 +70,7 @@ severe_mv = 4400
 max_age_ms = 0
 "#;
 
-// 装机布局夹具用 support 的共享 [`support::E2eRoot`]（e2e_act/e2e_connect 同款：
+// 装机布局夹具用 support 的共享 [`rrd_testkit::E2eRoot`]（e2e_act/e2e_connect 同款：
 // rock3-profiles/default.toml + rock3-hardware/machines/default.toml，Drop 清整树）。
 
 /// 帧的 (载荷类型, topic) 摘要：谓词与计数共用的纯函数底座。非 JSON / 坏前缀 /

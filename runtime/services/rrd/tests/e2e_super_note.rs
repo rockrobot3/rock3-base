@@ -8,9 +8,7 @@
 //! 而那与"稳态无输出"在日志上无法区分。空装配单起法：零 boot 模块，几个计数全为 0，
 //! 形状断言不受夹具干扰。
 
-mod support;
-
-use support::*;
+use rrd_testkit::*;
 
 #[test]
 fn super_note_line() {

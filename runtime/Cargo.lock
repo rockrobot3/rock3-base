@@ -369,8 +369,18 @@ dependencies = [
  "rr-hal-api",
  "rr-ipc",
  "rr-registry",
+ "rrd-testkit",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "rrd-testkit"
+version = "0.0.1"
+dependencies = [
+ "rr-bus",
+ "rr-ipc",
+ "serde_json",
 ]
 
 [[package]]

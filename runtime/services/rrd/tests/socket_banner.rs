@@ -7,10 +7,8 @@
 //! 横幅与 bind 各说一套，比报错更难查（rrd 明明活着）。
 //! 这条用例把两者钉回同一个值。
 
-mod support;
-
+use rrd_testkit::*;
 use std::path::Path;
-use support::*;
 
 /// 横幅与监听行都必须回显解析后的绝对路径，且那个路径真的能连上并注册
 #[test]

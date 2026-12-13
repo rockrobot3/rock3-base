@@ -19,14 +19,13 @@
 //! `rr3_dep_manifest` 现场生成（带 `[provides]` / `[depends]` 的形状只有线级用例
 //! 需要，不值得为它开 fixtures/ 目录），entry 用 `CARGO_BIN_EXE_sim_peer` 的绝对路径
 //! 直填——占位符替换那套是给"夹具文件在仓内"的场景用的。
-mod support;
 
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use support::*;
+use rrd_testkit::*;
 
 /// 生成一份带 `[provides]` / `[depends]` 的夹具 manifest（pid+tag 唯一 /tmp 路径，
 /// `SimManifest` 守卫 Drop 时删除——断言 panic 也不会留残留，Task 7 评审 N-1 的教训）。

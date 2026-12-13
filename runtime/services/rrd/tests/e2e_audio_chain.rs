@@ -21,14 +21,12 @@
 //!
 //! 阶段体在 [`phases`]（自本文件按阶段抽出，判据不变）：主用例只保留顺序编排。
 
-mod support;
-
 #[path = "e2e_audio_chain/phases.rs"]
 mod phases;
 
 use std::path::{Path, PathBuf};
 
-use support::{rr3_build_module_bin, rr3_module_manifest_text, SimManifest};
+use rrd_testkit::{rr3_build_module_bin, rr3_module_manifest_text, SimManifest};
 
 /// --manifest 直驱的落盘薄封装：渲染文本来自 support 的 [`rr3_module_manifest_text`]，
 /// 这里只负责 pid+tag 唯一的 /tmp 路径（Global Constraints 8）。

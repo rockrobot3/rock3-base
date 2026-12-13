@@ -5,8 +5,10 @@
 //! （读 `rock3-base/runtime/tests/fixtures/<dir>/module.toml`，把 entry 占位符换成构建产物的绝对
 //! 路径后落到 pid 唯一的 /tmp，返回 `SimManifest` 守卫）。逐行收集与等待抽成
 //! `rr3_spawn_line_reader` / `rr3_wait_line`，rrd 与 sim-peer 共用一份口径。
-//! 只在 Unix 编译（每个测试文件顶层 `#![cfg(unix)]`），Windows 侧整体不参与编译，故
-//! `cargo check --all-targets` 在 Windows 上是绿的——那不是证据，是盲区。
+//! 只在 Unix 编译（crate 根 `#![cfg(unix)]`，批1005 起）；原 `mod support` 形态靠
+//! 每个测试文件顶层 `#![cfg(unix)]` 间接实现——独立 crate 后门移到本行，Windows
+//! 侧整体不参与编译，故 `cargo check --all-targets` 在 Windows 上是绿的——那不是
+//! 证据，是盲区。
 //! 顺序约定（F1 之后是真的与顺序无关）：应答由 conn 线程写、广播由该连接的 writer 线程写，
 //! 同一 socket 上只保证整帧原子，不保证相对顺序（入队次序 ≠ 上线次序，见 `rrd/src/conn.rs`）。
 //! 故夹具按连接维护一条 `VecDeque<Rr3Frame>` 待处理队列：`rr3_read_where` 把谓词不成立的帧
@@ -17,8 +19,15 @@
 //! 注册窗口约定：测试端不喂狗，服务端注册后的读静默上界 = 2 × watchdog
 //! （`conn/read.rs`）。需要跨秒等待的被动注册一律走 `rr3_register_passive`
 //! （长窗口），只有"窗口本身是被测对象"的用例才写显式短窗口。
+//!
+//! 独立成 lib crate 的理由（批1005）：此前作为 `mod support` 内嵌在 rrd 里，每个
+//! 集成测试二进制是独立 crate，"某个二进制只消费一两组"会被判未用导入/死码，
+//! 只能靠文件级 `#![allow(dead_code)]` ＋ 六处 `#[allow(unused_imports)]` 豁免。
+//! lib crate 的 `pub` 面即公共 API，cargo 不做按二进制的未用判定——两族豁免
+//! 从机制上根除（豁免账 16→9 处 / 5→3 项），而非换一种写法继续豁免。真死码
+//! （非 pub 且无人用）依旧会红，红即修。
 
-#![allow(dead_code)] // 各测试文件按需取用，没用到不算死码
+#![cfg(unix)]
 
 // 四个子模块共用的依赖单点在这里（子模块经 `use super::*` 取用）：拆件前它们同处
 // 一个文件，按文件拆分后导入表必须上提到父模块，否则每个子件各抄一份。
@@ -62,18 +71,20 @@ pub fn rr3_test_log_dir(socket: &Path) -> PathBuf {
     PathBuf::from(dir)
 }
 
-// 各组各自是独立子模块，重导出即 support 的对外面：某个测试二进制只消费其中
-// 一两组时，其余组的 glob 重导出会被判"未用导入"——那是按测试二进制分别算的
-// 口径产物，不是漏用，统一在本行放行（组内符号仍受拆件前同款 dead_code 纪律）。
-#[allow(unused_imports)]
+/// `CARGO_BIN_EXE_<name>` 运行期取值。lib crate 化（批1005）后编译期 `env!` 不再可用：
+/// cargo 只在**运行**宿主包测试目标时注入该变量，夹具起进程时取值即可；缺值说明
+/// 调用方不在 rrd 的测试目标里，点名机制根因而非静默回退。
+pub fn rr3_bin_exe(name: &str) -> String {
+    std::env::var(format!("CARGO_BIN_EXE_{name}")).unwrap_or_else(|_| {
+        panic!("CARGO_BIN_EXE_{name} 未注入：{name} 必须与本测试目标同包（cargo 运行期注入）")
+    })
+}
+
+// 各组重导出即本 crate 的公共 API 面：lib crate 对 pub 面不做按二进制的未用判定
+// （批1005 机制化理由见文件头），无需任何 allow。
 pub use client::*;
-#[allow(unused_imports)]
 pub use ctl::*;
-#[allow(unused_imports)]
 pub use fixture::*;
-#[allow(unused_imports)]
 pub use frames::*;
-#[allow(unused_imports)]
 pub use inst::*;
-#[allow(unused_imports)]
 pub use kill::*;

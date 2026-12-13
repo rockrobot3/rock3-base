@@ -7,7 +7,7 @@ use super::*;
 
 pub const RR3_OVERLAY_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../tests/fixtures/sim-topics.toml"
+    "/../../../../tests/fixtures/sim-topics.toml"
 );
 
 thread_local! {
@@ -205,7 +205,7 @@ impl RrdTest {
         extra_env: &[(&str, &str)],
     ) -> RrdTest {
         let _ = std::fs::remove_file(socket);
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rrd"));
+        let mut cmd = Command::new(rr3_bin_exe("rrd"));
         for (k, v) in extra_env {
             cmd.env(k, v);
         }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 握手面：首帧形状/dst 门禁与静默连接的收尾。
 
-use super::support::*;
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::{rr3_body_split, Rr3PayloadType, Rr3StatusCode};
+use rrd_testkit::*;
 use serde_json::json;
 use std::time::Duration;
 

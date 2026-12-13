@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::support::*;
+use rrd_testkit::*;
 
 /// 脚本型夹具（批527）：entry 是测试生成的 shell 脚本（不走 sim_peer 的固定角色），
 /// 让"每一世行为不同"成为可控形状。`body` 里 `@PEER@` / `@MARKER@` 由本函数替换。

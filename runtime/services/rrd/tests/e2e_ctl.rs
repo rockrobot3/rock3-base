@@ -13,9 +13,7 @@
 //!
 //! 计数聚合/持久化/关停冲刷闭环独立在 `e2e_counters.rs`（同一 ctl 读口，场景不同）。
 
-mod support;
-
-use support::{
+use rrd_testkit::{
     register_sima_task, rr3_ask_ctl, rr3_assert_ctl_closed, rr3_json_of, rr3_manifest,
     rr3_read_rpc, rr3_read_where, rr3_register_frame, rr3_register_passive, rr3_rpc_frame,
     rr3_send, RrdClient, RrdTest,

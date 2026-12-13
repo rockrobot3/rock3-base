@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::{rr3_broadcast_count, rr3_kill_hung_fixture, rr3_observer};
-use crate::support::*;
+use rrd_testkit::*;
 
 /// S1 第一世：boot 的那一次没有"第几次重启"可说；registered → running 第一次上线。
 /// 返回 (pid, task) 供第二世比对。

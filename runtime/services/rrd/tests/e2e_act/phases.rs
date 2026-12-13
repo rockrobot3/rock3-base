@@ -11,7 +11,7 @@ use rr_bus::RR3_TASK_RRD;
 use rr_ipc::Rr3PayloadType;
 use serde_json::json;
 
-use crate::support::*;
+use rrd_testkit::*;
 
 use super::{AXIS_PAN, CONFIG, PROFILE};
 

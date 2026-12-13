@@ -39,3 +39,7 @@ rr-hal-api = { path = "../../sdk/rr-hal-api" }
 libc = "0.2"
 toml = { workspace = true }
 serde_json = { workspace = true }
+
+# 集成测试支撑件（批1005 lib crate 化）：tests/*.rs 经它取夹具，`mod support` 声明退役
+[dev-dependencies]
+rrd-testkit = { path = "tests/support" }

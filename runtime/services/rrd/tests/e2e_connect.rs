@@ -14,12 +14,10 @@
 //! sim 后端状态 env 定死、运行期不可翻转（跨进程），翻转分支只有 wifi.rs 的
 //! 纯函数单测能钉——e2e 见首拍基线与周期流，与 e2e_power 的时序前提同款分工。
 
-mod support;
-
 use rr_ipc::Rr3PayloadType;
 use serde_json::{json, Value};
 
-use support::*;
+use rrd_testkit::*;
 
 /// 装配单：connect 两格位各绑 rr3-connect、enabled_slots 与 bindings 互认领。
 /// 格位名取自真 `rock3-contracts/capability/slots.toml`（net.online 是基础层 base 格，绑它致命，
@@ -57,7 +55,7 @@ timeout_ms = 20000
 up = false
 "#;
 
-// 装机布局夹具用 support 的共享 [`support::E2eRoot`]（e2e_power/e2e_act 同款）。
+// 装机布局夹具用 support 的共享 [`rrd_testkit::E2eRoot`]（e2e_power/e2e_act 同款）。
 // tag 区分两场景：同一测试二进制并行跑，目录不得相撞。
 
 /// 帧的 (载荷类型, topic) 摘要：谓词共用的纯函数底座。非 JSON / 坏前缀 /
