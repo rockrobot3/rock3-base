@@ -5,6 +5,33 @@
 //!
 //! 拆分动因：`uart.rs` 528 行，平台常量/结构属纯定义面，与连接策略分属两簇。
 
+// ---------------------------------------------------------------------------
+// 平台同值面（单点声明）：F_GETFL/F_SETFL（SDK sys/fcntl.h 与 Linux uapi fcntl.h
+// 实测同值）、`struct pollfd`（int + short + short = 8B 无填充，两平台 ABI 一致）
+// 与 poll 事件位——两平台副本此前各写一份，批1026 起单点化防漂移；
+// 平台差异面只留真差异（termios/波特率/O_* 值域/NfdsT）。
+// ---------------------------------------------------------------------------
+
+/// 两平台同值：`#define F_GETFL 3`、`#define F_SETFL 4`。
+pub const F_GETFL: i32 = 3;
+pub const F_SETFL: i32 = 4;
+
+/// `struct pollfd`（int + short + short = 8B，无填充；两平台 ABI 一致）
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PollFd {
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
+}
+const _: () = assert!(std::mem::size_of::<PollFd>() == 8, "struct pollfd ABI 漂移");
+/// `POLLIN 0x0001`；`POLLERR 0x0008` / `POLLHUP 0x0010` / `POLLNVAL 0x0020`
+/// （挂断判定用，批620：与超时"此刻无数据"分开）
+pub const POLLIN: i16 = 0x0001;
+pub const POLLERR: i16 = 0x0008;
+pub const POLLHUP: i16 = 0x0010;
+pub const POLLNVAL: i16 = 0x0020;
+
 #[cfg(target_os = "macos")]
 mod imp {
     /// macOS：`speed_t`/`tcflag_t` = `unsigned long`（u64）
@@ -37,28 +64,6 @@ mod imp {
     pub const CLOCAL: u64 = 0x0000_8000;
     /// SDK sys/termios.h：`#define CREAD 0x00000800`（接收使能）
     pub const CREAD: u64 = 0x0000_0800;
-    /// SDK sys/fcntl.h：`#define F_GETFL 3`、`#define F_SETFL 4`（两平台同值）
-    pub const F_GETFL: i32 = 3;
-    pub const F_SETFL: i32 = 4;
-    /// SDK sys/signal.h：`struct pollfd`（int + short + short = 8B，无填充）
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct PollFd {
-        pub fd: i32,
-        pub events: i16,
-        pub revents: i16,
-    }
-    const _: () = assert!(
-        std::mem::size_of::<PollFd>() == 8,
-        "macOS struct pollfd ABI 漂移"
-    );
-    /// SDK sys/signal.h：`#define POLLIN 0x0001`
-    pub const POLLIN: i16 = 0x0001;
-    /// SDK sys/poll.h：`POLLERR 0x0008` / `POLLHUP 0x0010` / `POLLNVAL 0x0020`
-    /// （挂断判定用，批620：与超时"此刻无数据"分开）
-    pub const POLLERR: i16 = 0x0008;
-    pub const POLLHUP: i16 = 0x0010;
-    pub const POLLNVAL: i16 = 0x0020;
     /// macOS：`typedef unsigned int nfds_t;`（与 Linux u64 不同，经 c_poll 对表）
     pub type NfdsT = u32;
 
@@ -129,28 +134,6 @@ mod imp {
     /// CLOCAL 则 open(2) 阻塞等载波永挂）
     pub const CLOCAL: u32 = 0o4000;
     pub const CREAD: u32 = 0o200;
-    /// Linux uapi fcntl.h：`#define F_GETFL 3`、`#define F_SETFL 4`（两平台同值）
-    pub const F_GETFL: i32 = 3;
-    pub const F_SETFL: i32 = 4;
-    /// glibc sys/poll.h：`struct pollfd`（int + short + short = 8B，无填充）
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct PollFd {
-        pub fd: i32,
-        pub events: i16,
-        pub revents: i16,
-    }
-    const _: () = assert!(
-        std::mem::size_of::<PollFd>() == 8,
-        "Linux struct pollfd ABI 漂移"
-    );
-    /// Linux uapi asm-generic/fcntl.h：`#define POLLIN 0x001`
-    pub const POLLIN: i16 = 0x001;
-    /// Linux uapi asm-generic/poll.h：`POLLERR 0x008` / `POLLHUP 0x010` /
-    /// `POLLNVAL 0x020`（挂断判定用，批620：与超时"此刻无数据"分开）
-    pub const POLLERR: i16 = 0x008;
-    pub const POLLHUP: i16 = 0x010;
-    pub const POLLNVAL: i16 = 0x020;
     /// Linux：`typedef unsigned long int nfds_t;`（与 macOS u32 不同，经 c_poll 对表）
     pub type NfdsT = u64;
 
@@ -191,7 +174,6 @@ mod imp {
 }
 
 pub(crate) use imp::{
-    NfdsT, PollFd, SpeedT, Termios, B115200, B1500000, B2000000, B921600, B9600, CLOCAL, CREAD,
-    F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR, POLLERR, POLLHUP, POLLIN, POLLNVAL,
-    TCIFLUSH, VMIN, VTIME,
+    NfdsT, SpeedT, Termios, B115200, B1500000, B2000000, B921600, B9600, CLOCAL, CREAD, O_CLOEXEC,
+    O_NOCTTY, O_NONBLOCK, O_RDWR, TCIFLUSH, VMIN, VTIME,
 };
