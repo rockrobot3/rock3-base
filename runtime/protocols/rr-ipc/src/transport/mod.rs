@@ -19,10 +19,6 @@ pub mod bytestream;
 pub mod frame;
 #[cfg(unix)]
 pub mod uds;
-// uds 客户端连接面（批989 自 uds.rs 按职责拆出）：有界 connect 机制，
-// impl 挂回 Rr3UdsListener（同 crate 内 impl 块不受模块边界约束）。
-#[cfg(unix)]
-mod uds_connect;
 // UART 第三实现位（0.0.7 批C，ADR-0008）：宿主侧 raw termios；点对点无监听语义，
 // 只落 conn 面（Read+Write 经 std 单向 adapter 进窄缝、再由 blanket impl 覆盖），
 // endpoint/listener 两 trait 不适用

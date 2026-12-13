@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rr_core::runtime::Rr3ModuleRuntime;
 use rr_core::{rr3_frame_compose, RR3_TASK_RRD, RR3_TRACE_ID_DIRECT};
 use rr_ipc::{
-    opcode, rr3_body_encode, Rr3Frame, Rr3PayloadType, Rr3UdsListener, RR3_BUS_PATH_ENV,
+    opcode, rr3_body_encode, Rr3Frame, Rr3PayloadType, RR3_BUS_PATH_ENV,
     RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_UDS_PATH_DEFAULT,
 };
 use serde_json::{json, Value};
@@ -33,8 +33,7 @@ mod reg;
 use hb::rr3_spawn_hb;
 use reg::{rr3_register, Rr3ReaderGuard};
 
-/// 注册应答等待上界（批989 起 connect 系统调用共用同一量级上界）：
-/// 注册是连接的第一件事，卡死在这里没有观察价值
+/// 注册应答等待上界：注册是连接的第一件事，卡死在这里没有观察价值
 const RR3_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 心跳**连续失败拍数**上界（超限才退出交给 supervisor 裁定）。
@@ -290,20 +289,16 @@ impl Rr3BusClient {
         Self::rr3_connect_timeout(path, identity, wire_manifest, RR3_CONNECT_TIMEOUT)
     }
 
-    /// 连接本体：connect 与注册等待共用同一上界（显式注入；生产走
-    /// [`RR3_CONNECT_TIMEOUT`]，单测用短档钉"静默对端必须快速失败且 reader
-    /// 线程被收掉"）。B9：连接 = 建面 → reader 上路 → 注册 → 心跳上路四段，
-    /// 段体各自成函数。批989 起 connect 本体亦有界（uds backlog 满时裸
-    /// 阻塞 connect 可无限挂起，超时点名对端 accept 面）。
+    /// 连接本体：注册等待上界显式注入（生产走 [`RR3_CONNECT_TIMEOUT`]，单测
+    /// 用短档钉"静默对端必须快速失败且 reader 线程被收掉"）。B9：连接 = 建面 →
+    /// reader 上路 → 注册 → 心跳上路四段，段体各自成函数。
     pub(super) fn rr3_connect_timeout(
         path: &str,
         identity: Rr3BusIdentity,
         wire_manifest: &str,
         connect_timeout: Duration,
     ) -> Result<Self, String> {
-        let stream =
-            Rr3UdsListener::rr3_connect_deadline(std::path::Path::new(path), connect_timeout)
-                .map_err(|e| format!("连总线 {path} 失败: {e}"))?;
+        let stream = UnixStream::connect(path).map_err(|e| format!("连总线 {path} 失败: {e}"))?;
         let writer = stream
             .try_clone()
             .map_err(|e| format!("try_clone 失败: {e}"))?;
