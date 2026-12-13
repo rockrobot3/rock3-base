@@ -5,6 +5,7 @@
 //! `type Conn = UnixStream`——连接侧由 `transport/mod.rs` 对一切 `Read + Write + Send`
 //! 的 blanket [`Rr3TransportConn`] 实现覆盖，不另写包装类型。rrd 服务侧因此可以拿到
 //! `UnixStream` 具体类型继续走 socket 专有门（读超时 / shutdown），conn.rs 一行不动。
+//! 客户端连接面（有界 connect）在 `uds_connect.rs`（批989 按职责拆出）。
 //!
 //! cfg(unix)：uds 依赖 `std::os::unix::net`。Windows 侧本模块不参与编译——
 //! 与 rrd 的 `conn` / `daemon` 同一条 cfg 边界（见 `rock3-docs/status.md` 能力表口径）。
@@ -113,11 +114,6 @@ impl Rr3UdsListener {
             )),
             _ => Ok(()),
         }
-    }
-
-    /// 客户端连接入口（M3 起的模块、`rock3-tools/sim/rr3-sim` 的假设备都走这里）。
-    pub fn rr3_connect(path: &Path) -> io::Result<UnixStream> {
-        UnixStream::connect(path)
     }
 }
 
