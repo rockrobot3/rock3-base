@@ -142,6 +142,29 @@ rr3_sv_snapshot() {
 	fi
 }
 
+# 心跳轮询相位（批1031 拆自主循环）：kill -0 探活 + 心跳判龄交替；连续两拍
+# 超龄判 rrd 假死（进程活着但心跳停更），KILL 后由主循环 wait 收尸按崩溃路径重启。
+rr3_sv_poll() {
+	c=$1
+	stale=0
+	while :; do
+		kill -0 "$c" 2>/dev/null || break
+		age=$(rr3_sv_hb_age)
+		if [ "$age" -ge 0 ] && [ "$age" -gt "$hb_age" ]; then
+			stale=$((stale + 1))
+			rr3_sv_log "心跳超龄 ${age}s > ${hb_age}s（第 ${stale}/2 次，${heartbeat}）"
+			if [ "$stale" -ge 2 ]; then
+				rr3_sv_log "rrd 假死判定成立（进程活着但心跳停更），KILL 后按崩溃路径重启"
+				kill -KILL "$c" 2>/dev/null
+				break
+			fi
+		else
+			stale=0
+		fi
+		sleep "$poll"
+	done
+}
+
 # 主循环：bin + 参数由调用方给（S99rrd 传 /usr/bin/rrd 与三参数）。
 rr3_sv_main() {
 	bin=$1
@@ -170,23 +193,7 @@ rr3_sv_main() {
 		# 短轮询（kill -0 探活 + 心跳判龄交替）。子进程退出即出环，wait 收尸
 		# 取 rc（被 KILL 的 rc=137，走与崩溃相同的非 0 重启路径）。轮询期间
 		# TERM/INT 仍走 trap 转交（stop 置位 + kill 子进程 → 下轮探活失败出环）。
-		stale=0
-		while :; do
-			kill -0 "$child" 2>/dev/null || break
-			age=$(rr3_sv_hb_age)
-			if [ "$age" -ge 0 ] && [ "$age" -gt "$hb_age" ]; then
-				stale=$((stale + 1))
-				rr3_sv_log "心跳超龄 ${age}s > ${hb_age}s（第 ${stale}/2 次，${heartbeat}）"
-				if [ "$stale" -ge 2 ]; then
-					rr3_sv_log "rrd 假死判定成立（进程活着但心跳停更），KILL 后按崩溃路径重启"
-					kill -KILL "$child" 2>/dev/null
-					break
-				fi
-			else
-				stale=0
-			fi
-			sleep "$poll"
-		done
+		rr3_sv_poll "$child"
 		wait "$child"
 		rc=$?
 		rm -f "$child_pid_file"
