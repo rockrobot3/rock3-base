@@ -3,8 +3,9 @@
 # 函数，单函数 <50 行。依赖主册全局量（log/console/persist_dir/snap_dir 等）——
 # 主册在机制函数定义后 source 本册（bash 动态作用域，同 buildroot-image-check-init
 # 拆法）；`sh "$0"` 调用走主册入口，判据与生产同源。
-# 自检夹具：四个假目标——失败一次再成功 / 常驻并报就绪 / 正常退出 / 带 stderr 噪声。
-rr3_sv_st_fixtures() {
+# 自检夹具七个一函数（批1068 拆档，编排收口）：失败一次再成功 / 常驻并报就绪 /
+# 正常退出 / 带 stderr 噪声 / 心跳停摆 / 心跳存续 / 快照用假目标。
+rr3_sv_fx_fake() {
 	cat >"$dir/fake" <<'EOS'
 #!/bin/sh
 d=$(dirname "$0")
@@ -14,20 +15,32 @@ echo "$n" >"$d/n"
 [ "$n" -ge 2 ] && exit 0
 exit 7
 EOS
+}
+
+rr3_sv_fx_idle() {
 	cat >"$dir/idle" <<'EOS'
 #!/bin/sh
 : >"$(dirname "$0")/ready"
 exec sleep 30
 EOS
+}
+
+rr3_sv_fx_ok() {
 	cat >"$dir/ok" <<'EOS'
 #!/bin/sh
 exit 0
 EOS
+}
+
+rr3_sv_fx_noisy() {
 	cat >"$dir/noisy" <<'EOS'
 #!/bin/sh
 echo "console-boom" >&2
 exit 0
 EOS
+}
+
+rr3_sv_fx_dead() {
 	cat >"$dir/dead" <<'EOS'
 #!/bin/sh
 d=$(dirname "$0")
@@ -38,6 +51,9 @@ echo "$n" >"$d/n5"
 date +%s >"$d/hb5"
 exec sleep 60
 EOS
+}
+
+rr3_sv_fx_alive() {
 	cat >"$dir/alive" <<'EOS'
 #!/bin/sh
 d=$(dirname "$0")
@@ -52,6 +68,9 @@ while [ "$i" -lt 25 ]; do
 done
 exit 0
 EOS
+}
+
+rr3_sv_fx_snap() {
 	cat >"$dir/snap" <<'EOS'
 #!/bin/sh
 d=$(dirname "$0")
@@ -61,6 +80,16 @@ echo "$n" >"$d/n9"
 [ "$n" -ge 2 ] && exit 0
 exit 7
 EOS
+}
+
+rr3_sv_st_fixtures() {
+	rr3_sv_fx_fake
+	rr3_sv_fx_idle
+	rr3_sv_fx_ok
+	rr3_sv_fx_noisy
+	rr3_sv_fx_dead
+	rr3_sv_fx_alive
+	rr3_sv_fx_snap
 	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive" "$dir/snap"
 }
 
