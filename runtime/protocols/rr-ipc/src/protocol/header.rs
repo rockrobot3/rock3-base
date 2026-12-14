@@ -316,20 +316,10 @@ const fn rr3_golden_hdr_hex() -> [u8; 256] {
     out
 }
 
-/// 与 `ipct003_dump` 的 `header` 行同一条头（payload_len=96）。
+/// 与 `ipct003_dump` 的 `header` 行同一条头（payload_len=96）：字段真值单点在
+/// [`crate::protocol::golden::RR3_GOLDEN_HDR`]，此处只做 hex 编码挂进契约对拍链。
 const fn golden_header_bytes() -> [u8; 256] {
-    let hdr = Rr3Header {
-        opcode: opcode::SEND,
-        flags: 0,
-        trace_id: 0x1234_5678,
-        timestamp_ns: 100,
-        src_task: 7,
-        dst_task: 0,
-        payload_len: 96,
-        // golden 头是**无载荷**的纯头（CRC 覆盖载荷，此处填 0 与 golden 文件一致）
-        payload_crc32: 0,
-    };
-    let bytes = hdr.to_bytes();
+    let bytes = crate::protocol::golden::RR3_GOLDEN_HDR.to_bytes();
     let mut out = [0u8; 256];
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut i = 0;

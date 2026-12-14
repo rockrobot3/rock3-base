@@ -3,5 +3,6 @@
 
 pub mod b64;
 pub mod body;
+pub mod golden;
 pub mod header;
 pub mod wire;

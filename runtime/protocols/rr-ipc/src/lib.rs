@@ -81,6 +81,7 @@ pub use framing::{Assembled, FrameAssembler, RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_M
 pub use persist::{rr3_atomic_store, rr3_stage_excl, rr3_store_perm};
 pub use protocol::b64::{rr3_base64_decode, rr3_base64_encode, Rr3Base64Error};
 pub use protocol::body::{rr3_body_encode, rr3_body_split, Rr3BodyError, RR3_BODY_TYPE_PREFIX_LEN};
+pub use protocol::golden::{rr3_golden_frame, RR3_GOLDEN_BODIES, RR3_GOLDEN_HDR};
 pub use protocol::header::{
     flags, opcode, rr3_crc32, rr3_crc32_final, rr3_crc32_init, rr3_crc32_update, rr3_header_encode,
     Rr3HdrError, Rr3Header, Rr3PayloadType, Rr3StatusCode, MAGIC, MAX_PAYLOAD_LEN,
