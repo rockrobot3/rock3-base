@@ -296,4 +296,49 @@ mod tests {
         // 顶层未知键点名同步照出（改名后的 controller_wordform_x 是顶层未知键）
         assert!(errs.iter().any(|e| e.contains("顶层未知键")), "{errs:?}");
     }
+
+    /// 头部与控制器词表的 fail-closed 红例补盲（批1079）：四条判据此前只有实现、
+    /// 没有红例——回归只会让"一名一条 / 名必填 / 版本域 / 词表非空"静默失效而门全绿。
+    /// - 重复 `[[controller]]` 名（一名一条：重复会让通道数被后者静默覆盖）；
+    /// - `platform` 空串（平台名是表的身份，空串 = 无法与 chip 对账）；
+    /// - `schema_version = 2`（版本域外的表按旧解析读 = 破坏性变更被当合法）；
+    /// - `controller = []`（在册词表为空 ⇒ ⑧-b 无键空间可判，词表事故）。
+    #[test]
+    fn plat_head_ctl_rej() {
+        // 重复控制器名：文件尾追加同名块（TOML 允许数组末尾续元素，解析按序收集）
+        let dup =
+            format!("{ESP32}\n[[controller]]\nname = \"gpio0\"\nkind = \"gpio\"\nchannels = 0\n");
+        let errs = rr3_plat_parse(&dup).expect_err("重复控制器名须红");
+        assert!(
+            errs.iter().any(|e| e.contains("重复（词表一名一条）")),
+            "{errs:?}"
+        );
+
+        let empty_plat = ESP32.replace("platform = \"esp32\"", "platform = \"\"");
+        let errs = rr3_plat_parse(&empty_plat).expect_err("platform 空串须红");
+        assert!(
+            errs.iter().any(|e| e.contains("platform 不得为空串")),
+            "{errs:?}"
+        );
+
+        let bad_ver = ESP32.replace("schema_version = 1", "schema_version = 2");
+        let errs = rr3_plat_parse(&bad_ver).expect_err("schema_version 非 1 须红");
+        assert!(
+            errs.iter().any(|e| e.contains("schema_version 必须为 1")),
+            "{errs:?}"
+        );
+
+        // 空控制器词表：最小合法文本只改 controller 一处（其余段给显式空集）
+        let empty_ctl = concat!(
+            "schema_version = 1\nplatform = \"t\"\ncontroller = []\n",
+            "[capabilities]\nadc_pins = []\ninput_only_pins = []\nno_open_drain = []\n",
+            "output_capable_pins = \"complement(input_only_pins)\"\n",
+            "conflict = []\n[construction]\n[controller_wordform]\n",
+        );
+        let errs = rr3_plat_parse(empty_ctl).expect_err("空控制器词表须红");
+        assert!(
+            errs.iter().any(|e| e.contains("[[controller]] 为空")),
+            "{errs:?}"
+        );
+    }
 }
