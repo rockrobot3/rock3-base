@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// sign 的单元测试：签名/验签往返、公钥派生、镜像篡改拒绝（判据与实现同口径）。
 use std::cmp::Ordering;
 
 use sha2::{Digest, Sha256};
