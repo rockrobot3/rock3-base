@@ -172,6 +172,27 @@ fn analog_adc_set_rej() {
     assert!(e.contains("ADC 能力集") && e.contains("校验⑤-b"), "{e}");
 }
 
+/// 校验⑤-b 反例（树莓派档）：平台事实表 `adc_pins = []`（BCM2711 无片上 ADC，
+/// 实测 0008.md 的 ADS1115 缺件）——板端点档把模拟测点绑到任意 GPIO 必须拒 boot。
+/// 空集 ≠ 无约束：若空集被读成"不判"，Pi 档会把 GPIO 读数当测点静默放行（档位
+/// 恒真/恒假，F-9 同病）。判据走真仓 `rock3-hardware/soc/raspberry-pi-4.toml`
+/// （`boot_inputs` 的平台目录即该真值册），夹具只做三处定点替换：chip 换
+/// raspberry-pi-4、两枚控制器换成该册在册名（Pi 无 ledc/adc 控制器）。
+#[test]
+fn pi_adc_set_rej() {
+    let pi = ESP32_GOOD
+        .replace("chip = \"esp32\"", "chip = \"raspberry-pi-4\"")
+        .replace("controller = \"ledc0\"", "controller = \"pwm0\"")
+        .replace("controller = \"adc1\"", "controller = \"gpiochip0\"");
+    let root = Root::new("pi-adc-off");
+    let p = root.write_profile("pi-adc-off.toml", &pi);
+    let e = boot_inputs(&p).expect_err("Pi 档模拟测点落任意 GPIO 必须拒 boot");
+    assert!(
+        e.contains("ADC 能力集") && e.contains("校验⑤-b") && e.contains("raspberry-pi-4"),
+        "{e}"
+    );
+}
+
 /// 校验⑤-a 反例：direction = out（角色 input_only_ok = false）落 input-only
 /// 脚集——GPIO35 无输出驱动能力，写 out 即假账。换到 35 避开电表 34 的 ③-a
 /// 双占级联，红因单一。
