@@ -1,11 +1,50 @@
 # SPDX-License-Identifier: Apache-2.0
-# base 运行时分层与依赖方向（ADR-0034 裁定 2）。
-# 允许方向：protocols → kernel → mechanisms → services；
-# platform 只实现 sdk 的能力面，sdk 只依赖 protocols 与能力面值类型。
+# base 运行时分层（ADR-0034 裁定 2，2026-12-15 修订）。
+#
+# [layers] 是**目录分组**（物理布局的管理视图）；
+# [deps] 是**依赖秩**（机器执法的真值，base 叶门禁逐边校验）。
+# 两者职责不同：分组回答"crate 住哪个目录"，秩表回答"谁能依赖谁"。
+#
+# 秩规则：每个 crate 一个依赖秩；只准依赖**秩号严格更小**的 crate（更底层）。
+# 同秩互依、向上依赖即门禁红。旧注释"protocols → kernel → mechanisms →
+# services"的链式方向与真实 DAG 不符（rr-core→rr-ipc 与 rr-bus-api→rr-core
+# 要求 rr-ipc 与 rr-core 相对高度相反，线性链无法表达），按秩表取代。
+# rr-periph-proto 自 ADR-0024 立起即自我定性"协议共享层"，2026-12-15 由
+# mechanisms 归位 protocols（分类纠错，物理 git mv 保历史）。
 [layers]
-protocols = ["rr-ipc", "rr-bus-api", "rr-ota"]
+protocols = ["rr-ipc", "rr-bus-api", "rr-ota", "rr-periph-proto"]
 kernel = ["rr-core", "rr-mech", "rr-bus"]
-mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-periph-proto"]
+mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy"]
 platform = ["rr-hal"]
 sdk = ["rr3mod", "rr-hal-api"]
 services = ["rrd", "rr-registry"]
+
+# 依赖秩（低 → 高）。秩表与 [layers] 分组解耦：目录分组不约束依赖，
+# 本表才是门禁执法面。秩号相同不得互依（rr-cloud-proto→rr-audio-mech
+# 曾是同秩边，秩表按 DAG 实测分配后无此边）。
+[deps]
+# 秩 0：零依赖底层——字节契约、能力面契约、纯机制、纯数据服务。
+rr-ipc = 0
+rr-hal-api = 0
+rr-mech = 0
+rr-registry = 0
+rr-autonomy = 0
+rr-intent-mech = 0
+# 秩 1：只依赖秩 0。
+rr-core = 1
+rr-ota = 1
+rr-audio-mech = 1
+rr-periph-proto = 1
+# 秩 2：只依赖秩 0-1。
+rr-bus = 2
+rr-bus-api = 2
+rr-cloud-proto = 2
+# 秩 3：骨架与承载。
+rr3mod = 3
+rr-hal = 3
+# 秩 4：服务总成（rr-registry 本体零依赖，秩 0——目录分组住 services
+# 是管理视图，依赖秩由本表单独定，两表解耦）。
+rrd = 4
+
+# 名册外 crate（rrd-testkit 等测试支持件）不在执法面，由所属 crate 的
+# 测试面纪律自管；门禁遇到名册外依赖跳过并注记，不静默放行向上一侧。

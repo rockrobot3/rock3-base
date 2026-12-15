@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["protocols/rr-ipc", "protocols/rr-bus-api", "protocols/rr-ota", "kernel/rr-core", "kernel/rr-mech", "kernel/rr-bus", "mechanisms/rr-intent-mech", "mechanisms/rr-audio-mech", "mechanisms/rr-cloud-proto", "mechanisms/rr-autonomy", "mechanisms/rr-periph-proto", "platform/rr-hal", "sdk/rr3mod", "sdk/rr-hal-api", "services/rrd", "services/rrd/tests/support", "services/rr-registry"]
+members = ["protocols/rr-ipc", "protocols/rr-bus-api", "protocols/rr-ota", "protocols/rr-periph-proto", "kernel/rr-core", "kernel/rr-mech", "kernel/rr-bus", "mechanisms/rr-intent-mech", "mechanisms/rr-audio-mech", "mechanisms/rr-cloud-proto", "mechanisms/rr-autonomy", "platform/rr-hal", "sdk/rr3mod", "sdk/rr-hal-api", "services/rrd", "services/rrd/tests/support", "services/rr-registry"]
 
 [workspace.package]
 version = "0.0.1"
