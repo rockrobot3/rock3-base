@@ -269,10 +269,19 @@ fn rr3_ctl_reboot() -> Result<Value, (Rr3StatusCode, String)> {
                 .map(|()| json!({"reboot": true}))
                 .map_err(|e| (Rr3StatusCode::Permission, format!("重启命令执行失败: {e}")))
         }
-        None => Err((
-            Rr3StatusCode::Permission,
-            "reboot 执行面未解锁（需 cfg(linux) 且 env RR3_REBOOT_OK=1，缺省恒拒）".to_string(),
-        )),
+        None => {
+            // 拒绝留痕（批1201）：本条臂的契约是"Permission 拒 + 日志点名"（见分派表
+            // 注释），而实现只回了应答——"有人试图重启但被拒"在日志里完全不可见。
+            // 重启是最高危动作，尝试本身就该留痕：真板出问题时，这一行是"谁在什么时候
+            // 敲过 reboot"的唯一现场。文案带解锁开关名，读日志的人不用再翻代码。
+            rr3_log(
+                "ctl.reboot 被拒：执行面未解锁（需 cfg(linux) 且 env RR3_REBOOT_OK=1），未发起任何重启",
+            );
+            Err((
+                Rr3StatusCode::Permission,
+                "reboot 执行面未解锁（需 cfg(linux) 且 env RR3_REBOOT_OK=1，缺省恒拒）".to_string(),
+            ))
+        }
     }
 }
 
