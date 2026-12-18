@@ -101,7 +101,7 @@ pub struct Rr3LinuxIna219 {
     dev_root: PathBuf,
     /// I2C 总线号（`/dev/i2c{N}`；树莓派硬件 I2C = GPIO2/3 = i2c1）
     bus: u32,
-    /// INA219 从地址（7-bit，缺省 0x40）
+    /// INA219 从地址（7-bit，装配注入；无代码缺省）
     addr: u8,
     /// 分流校准参数；None = 装配侧未给，电流面不可信（charging 恒 false）
     cal: Option<Rr3InaCal>,

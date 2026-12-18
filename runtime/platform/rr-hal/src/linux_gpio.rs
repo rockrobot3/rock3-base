@@ -7,7 +7,7 @@
 //!
 //! 接口：GPIO chardev UAPI v1（`/dev/gpiochipN`，sysfs 已弃用）：`GPIO_GET_LINEHANDLE_IOCTL`
 //! 取 OUTPUT 句柄，`GPIOHANDLE_SET/GET_LINE_VALUES_IOCTL` 写/读电平。芯片/线偏移由描述符
-//! 或 `RR3_HAL_GPIO_*` 给（缺省 chip0 / line 4 / 17），真件改脚位走 env，代码缺省不动。
+//! 或 `RR3_HAL_GPIO_*` 给（无代码缺省：缺即选择面点名报错），真件改脚位走 env/描述符。
 //!
 //! boot：显式 `RR3_HAL_BACKEND=linux` 后首次 ensure——chip 不在位、line 被占（EBUSY）即
 //! 显式报错，模块 exit(1)；请求 OUTPUT 句柄落初值 0，Drop close 即释放 line。
