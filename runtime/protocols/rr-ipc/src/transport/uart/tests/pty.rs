@@ -62,7 +62,7 @@ pub(super) fn pty_pair_with_path() -> (std::fs::File, std::fs::File, std::path::
         .iter()
         .position(|&c| c == 0)
         .expect("openpty name 未 NUL 结尾");
-    let path: std::vec::Vec<u8> = name[..len].iter().map(|&c| c as u8).collect();
+    let path: std::vec::Vec<u8> = name[..len].iter().map(|&c| c.to_ne_bytes()[0]).collect();
     let path = String::from_utf8(path).expect("pty 路径非 UTF-8");
     // SAFETY：master/slave 都是 openpty 刚出的合法 fd，各自 File 接管并负责 close。
     unsafe {
