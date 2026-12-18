@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! rr-hal-api —— 能力面契约（no_std，ADR-0018 修订 1 ③）。
 //!
-//! 件 ↔ 硬件的唯一契约面：10 trait **同步签名**、去 `Send + Sync`、值类型去
+//! 件 ↔ 硬件的唯一契约面：trait **同步签名**（名单见 crate README，数量不手抄）、去 `Send + Sync`、值类型去
 //! `String`/`Vec`（core-only）。async 留模块侧；契约名与路径由 `rr-hal` re-export。
 //!
 //! - **同步签名**：方法即调用即返回，写 `&mut self`（单所有者）、读 `&self`；

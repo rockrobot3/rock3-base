@@ -2,7 +2,7 @@
 //! rr-hal —— 硬件抽象层实现层（architecture.md §5）。
 //!
 //! 契约层在 [`rr-hal-api`](../rr-hal-api)（no_std，ADR-0018 修订 1 ③，批I F1）：
-//! 8 trait 同步签名 + 值类型 + 错型。本 crate 是它的 **Linux/sim 实现层**，并经
+//! trait 同步签名 + 值类型 + 错型。本 crate 是它的 **Linux/sim 实现层**，并经
 //! `pub use` 把契约名与路径原样保住（`rr_hal::Rr3GpioOut` 等，六模块调用点不改路径）。
 //! 慢速事件级接口优先：1kHz 以上闭环属模块进程内的反射环，永不进 HAL trait
 //! （ADR-0007 裁定 1）。
