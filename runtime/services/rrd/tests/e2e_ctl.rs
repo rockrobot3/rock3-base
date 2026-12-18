@@ -118,6 +118,11 @@ fn assert_status_cols(v: &serde_json::Value) {
             "log_sink_path",
             "log_sink_slow",
             "modules",
+            // 欠账三格（批1212）：计划 / 活 / 待启随 status 上线——"现在欠着什么"
+            // 不再只住在 10min 一行的摘要日志里。
+            "sup_alive",
+            "sup_due",
+            "sup_jobs",
         ],
         "ctl.status 字段集合必须与 reference 对表: {v}"
     );

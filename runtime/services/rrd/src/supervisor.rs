@@ -25,6 +25,7 @@ use reap::{rr3_fire_due, rr3_reap};
 use schedule::rr3_schedule_due;
 use spawn::{rr3_boot_spawn, Rr3SpawnCtx};
 
+pub(crate) mod counts;
 mod job;
 mod note;
 mod reap;
@@ -71,13 +72,11 @@ pub fn rr3_spawn_supervisor(
         loop {
             let at = Instant::now();
             let keep = rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due);
-            note.rr3_note_feed(
-                at,
-                at.elapsed(),
-                (jobs.len(), children.len(), due.len()),
-                &shared,
-                t0,
-            );
+            // 现行欠账三格（批1212）：摘要行与 ctl.status 同一份事实——摘要给人翻日志，
+            // status 给手上有总线的人，两边不许各数各的。
+            let sizes = (jobs.len(), children.len(), due.len());
+            counts::rr3_sup_counts_set(sizes);
+            note.rr3_note_feed(at, at.elapsed(), sizes, &shared, t0);
             if !keep {
                 break;
             }

@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 
+// 执行面按职责拆出（批1212，守 ⑯ 的 400 行管理档）：接线住本册、执行住子模块。
+mod reboot;
+
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
@@ -47,7 +50,7 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         // 其余一律 Permission 拒 + 日志点名。为什么加 env 门：cfg(linux) 单独
         // 解锁会让 CI 的 ubuntu runner 在 e2e 里真重启——e2e 可测性要求缺省路径
         // 恒拒，解锁面留装机环境（distro 的 rrd.service 与 buildroot 的 S99rrd 同设）。
-        (Rr3RpcMethod::CtlReboot, |_, _| rr3_ctl_reboot()),
+        (Rr3RpcMethod::CtlReboot, |_, _| reboot::rr3_ctl_reboot()),
         // 装配快照读口（批N4 件九笔4）：boot 装载链验收后的四路底账 + [pins]×
         // wiring 全交叉逐条判果，一应答给出（判据真值单点 = assembly.rs）。快照
         // 未在册（--manifest 调试路径）时如实回不可得，不造假数据。
@@ -147,12 +150,19 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
     // 计数落盘故障面（批610）：三态 `ctr_store` 只说线程在不在位，写盘长期失败
     // 时它照报 on；连续失败次数与最近错误在这里给"在位但写不进去"的判据。
     let (ctr_fails, ctr_err) = crate::counters::rr3_ctr_fault();
+    // 欠账三格（批1212）：计划 / 活 / 待启取自 supervisor 每拍写入的只读快照——
+    // 与周期摘要行同一份事实。此前这三格只在日志里，手上有总线的人反而看不到
+    // "现在欠着什么计划"。
+    let (sup_jobs, sup_alive, sup_due) = crate::supervisor::counts::rr3_sup_counts();
     Ok(json!({
         "modules": modules,
         "denied_publish": denied,
         "fan_dropped": fan_dropped,
         "fan_write_timeout": super::rr3_wr_timeouts(),
         "beat_rejected": super::beat::rr3_beat_rejects(),
+        "sup_jobs": sup_jobs,
+        "sup_alive": sup_alive,
+        "sup_due": sup_due,
         "log_sink": sink.state,
         "log_sink_path": sink.path.map(|p| p.display().to_string()),
         "log_sink_max_us": sink.max_us,
@@ -257,72 +267,6 @@ fn rr3_log_args(params: &Value) -> Result<(String, usize), (Rr3StatusCode, Strin
         }
     };
     Ok((prefix, tail))
-}
-
-/// ctl.reboot 执行面：双重门（cfg(linux) 且 env `RR3_REBOOT_OK=1`）解锁才真跑
-/// 重启命令，其余一律 Permission 拒；e2e 缺省路径恒拒。
-fn rr3_ctl_reboot() -> Result<Value, (Rr3StatusCode, String)> {
-    match rr3_reboot_unlocked() {
-        Some(how) => {
-            rr3_log(&format!("ctl.reboot 执行面已解锁（{how}），发起系统重启"));
-            rr3_reboot_run()
-                .map(|()| json!({"reboot": true}))
-                .map_err(|e| (Rr3StatusCode::Permission, format!("重启命令执行失败: {e}")))
-        }
-        None => {
-            // 拒绝留痕（批1201）：本条臂的契约是"Permission 拒 + 日志点名"（见分派表
-            // 注释），而实现只回了应答——"有人试图重启但被拒"在日志里完全不可见。
-            // 重启是最高危动作，尝试本身就该留痕：真板出问题时，这一行是"谁在什么时候
-            // 敲过 reboot"的唯一现场。文案带解锁开关名，读日志的人不用再翻代码。
-            rr3_log(
-                "ctl.reboot 被拒：执行面未解锁（需 cfg(linux) 且 env RR3_REBOOT_OK=1），未发起任何重启",
-            );
-            Err((
-                Rr3StatusCode::Permission,
-                "reboot 执行面未解锁（需 cfg(linux) 且 env RR3_REBOOT_OK=1，缺省恒拒）".to_string(),
-            ))
-        }
-    }
-}
-
-/// reboot 执行面的解锁判定（0.0.4 批C）：`Some(解锁口径)` = cfg(linux) 且 env
-/// `RR3_REBOOT_OK=1`；`None` = 缺省恒拒。口径文案只进日志——运维在 rrd 日志环
-/// 里能看到"是谁解锁的"。为什么是双重门而不是单 cfg：ubuntu CI 的 e2e 也编译
-/// linux 面，单 cfg 门会让测试进程拿到真重启能力；解锁旋钮留给装机环境
-/// （rrd.service 注入 RR3_REBOOT_OK=1）。
-fn rr3_reboot_unlocked() -> Option<&'static str> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    (std::env::var("RR3_REBOOT_OK").as_deref() == Ok("1")).then_some("cfg(linux) + RR3_REBOOT_OK=1")
-}
-
-/// 发起重启：systemd 轨走 `systemctl reboot`，Buildroot/BusyBox 轨回退
-/// `/sbin/reboot`、`/bin/reboot`——同一内核动作，两条装机轨都可达。
-/// 三条依次尝试，成功即返回；全失败点名每一条（不猜"哪条才该在"）。
-fn rr3_reboot_run() -> Result<(), String> {
-    const TRIES: [(&str, &[&str]); 3] = [
-        ("systemctl", &["reboot"]),
-        ("/sbin/reboot", &[]),
-        ("/bin/reboot", &[]),
-    ];
-    let mut errs = Vec::new();
-    for (cmd, args) in TRIES {
-        match rr3_cmd_err(cmd, std::process::Command::new(cmd).args(args).status()) {
-            Some(e) => errs.push(e),
-            None => return Ok(()),
-        }
-    }
-    Err(errs.join("; "))
-}
-
-/// 单条重启命令的结果 → 失败描述（成功返回 None）。
-fn rr3_cmd_err(cmd: &str, st: std::io::Result<std::process::ExitStatus>) -> Option<String> {
-    match st {
-        Ok(st) if st.success() => None,
-        Ok(st) => Some(format!("{cmd}: {st}")),
-        Err(e) => Some(format!("{cmd}: {e}")),
-    }
 }
 
 #[cfg(test)]
