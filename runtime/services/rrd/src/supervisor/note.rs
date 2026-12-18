@@ -20,18 +20,42 @@ use crate::{rr3_lock, rr3_log};
 
 /// 注册表三态计数：`up` = registered + running（尚未收到心跳的 registered 仍算在场，
 /// 判活归心跳超时那条路），`degraded` / `failed` 各自点名。纯函数，供摘要与测试共用。
+///
+/// 写法（批1208）：三态互斥且总和 = 在册数，所以只数两条、第三条用减——比
+/// "循环里 match 累加三个计数器"少一层分支（圈复杂度 5→1）。这里的"事件"本来就是
+/// 三个可数谓词，声明式表达比命令式更贴事实，也把判定点从本函数拿掉。
 pub fn rr3_phase_tally(snap: &[(String, u64, Rr3Phase)]) -> (usize, usize, usize) {
-    let mut up = 0;
-    let mut degraded = 0;
-    let mut failed = 0;
-    for (_, _, phase) in snap {
-        match phase {
-            Rr3Phase::Registered | Rr3Phase::Running => up += 1,
-            Rr3Phase::Degraded => degraded += 1,
-            Rr3Phase::Failed => failed += 1,
-        }
-    }
+    let up = snap
+        .iter()
+        .filter(|(_, _, p)| matches!(p, Rr3Phase::Registered | Rr3Phase::Running))
+        .count();
+    let failed = snap
+        .iter()
+        .filter(|(_, _, p)| matches!(p, Rr3Phase::Failed))
+        .count();
+    let degraded = snap.len() - up - failed;
     (up, degraded, failed)
+}
+
+/// 非 up 模块点名（批1208）：`degraded` / `failed` 时把**名字**带进摘要行。
+///
+/// 摘要此前只给计数——"降级了几个"看得见，"是哪几个"还得连总线问 `rr3-ctl health`；
+/// 而 rrd 卡住时总线常常正是不可用那条路，日志于是成了唯一通道。稳态写"无"而不是
+/// 省略（与本行 `低电=无` 同一口径：读者要能区分"没有"与"没印"）。
+pub fn rr3_phase_offs(snap: &[(String, u64, Rr3Phase)]) -> String {
+    let mut names: Vec<String> = snap
+        .iter()
+        .filter_map(|(name, _, phase)| match phase {
+            Rr3Phase::Degraded => Some(format!("{name}(degraded)")),
+            Rr3Phase::Failed => Some(format!("{name}(failed)")),
+            Rr3Phase::Registered | Rr3Phase::Running => None,
+        })
+        .collect();
+    names.sort();
+    if names.is_empty() {
+        return " 非up=无".to_string();
+    }
+    format!(" 非up={}", names.join(","))
 }
 
 /// 摘要行（纯格式化）：一行里给出"跑了多久、欠什么、有几个、低电段多久、刚才最慢多久"。
@@ -52,10 +76,11 @@ pub fn rr3_super_note(
     let (up, degraded, failed) = phases;
     // 低电段：未置位写"无"（不是省略——读者要能区分"没卡"与"没印"）；置位时给
     // 已置位秒数，这是"spawn 全被拒且迟迟不恢复"时唯一能自证的时长事实。
-    let lp = match lp_age_ms {
-        Some(ms) => format!("低电=置位{}s", ms / 1000),
-        None => "低电=无".to_string(),
-    };
+    // `map_or` 与 match 同义（批1208 顺手收掉两个判定点，给同批的点名面腾预算）。
+    let lp = lp_age_ms.map_or_else(
+        || "低电=无".to_string(),
+        |ms| format!("低电=置位{}s", ms / 1000),
+    );
     format!(
         "supervisor 稳态 窗口={}s 节拍={}ms 运行={}s 计划={jobs} 活={alive} 待启={due} 模块 up={up} degraded={degraded} failed={failed} {lp} 最慢一拍={}us",
         window.as_secs(),
@@ -104,14 +129,18 @@ impl Rr3NoteWin {
             let lp = g.rr3_reg_lp_age_ms(crate::daemon::rr3_now_ms(t0));
             (g.rr3_reg_snapshot(), lp)
         };
-        rr3_log(&rr3_super_note(
-            self.win.rr3_win_span(),
-            self.beat,
-            now.saturating_duration_since(t0),
-            sizes,
-            rr3_phase_tally(&snap),
-            self.worst,
-            lp,
+        rr3_log(&format!(
+            "{}{}",
+            rr3_super_note(
+                self.win.rr3_win_span(),
+                self.beat,
+                now.saturating_duration_since(t0),
+                sizes,
+                rr3_phase_tally(&snap),
+                self.worst,
+                lp,
+            ),
+            rr3_phase_offs(&snap)
         ));
         self.worst = Duration::ZERO;
         true
@@ -165,6 +194,40 @@ mod tests {
             held.contains("低电=置位642s"),
             "置位时长必须按秒落行（卡住时唯一能自证的时长事实）: {held}"
         );
+    }
+
+    /// 非 up 点名（批1208）：只列 degraded/failed、按名字排序、带前导空格；稳态写
+    /// "无"而不是省略——与本行 `低电=无` 同口径，读者要能区分"没有"与"没印"。
+    #[test]
+    fn phase_offs_names() {
+        let snap = vec![
+            ("rr3-b".to_string(), 2, Rr3Phase::Degraded),
+            ("rr3-a".to_string(), 1, Rr3Phase::Running),
+            ("rr3-c".to_string(), 3, Rr3Phase::Failed),
+        ];
+        assert_eq!(
+            rr3_phase_offs(&snap),
+            " 非up=rr3-b(degraded),rr3-c(failed)",
+            "点名须按名字排序且带状态"
+        );
+        assert_eq!(rr3_phase_offs(&[]), " 非up=无", "空注册表写无，不省略字段");
+        let up_only = vec![("rr3-a".to_string(), 1, Rr3Phase::Registered)];
+        assert_eq!(rr3_phase_offs(&up_only), " 非up=无", "稳态写无");
+    }
+
+    /// 三态计数与点名的分工（批1208）：计数答"几个"、点名答"哪几个"，两者由同一份
+    /// 快照得出，必须互相自洽（点名的条数 = degraded + failed）。
+    #[test]
+    fn offs_matches_tally() {
+        let snap = vec![
+            ("rr3-b".to_string(), 2, Rr3Phase::Degraded),
+            ("rr3-a".to_string(), 1, Rr3Phase::Running),
+            ("rr3-c".to_string(), 3, Rr3Phase::Failed),
+            ("rr3-d".to_string(), 4, Rr3Phase::Failed),
+        ];
+        let (_, degraded, failed) = rr3_phase_tally(&snap);
+        let named = rr3_phase_offs(&snap).matches('(').count();
+        assert_eq!(named, degraded + failed, "点名的条数与三态计数不一致");
     }
 
     /// registered 尚未起跳也必须在场（判活归心跳超时，不归摘要）；三态互斥且
