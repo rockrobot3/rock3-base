@@ -3,7 +3,8 @@
 //!
 //! VAD：每帧（20ms）调用 [`Rr3VadState::rr3_vad_feed`]，状态机只在**边沿**返回 `Some`：
 //! `rms ≥ rms_start` 连续 ≥ min_speech_ms → Onset；`rms < rms_tail` 连续 ≥
-//! silence_tail_ms → Offset。滞回（`rms_tail < rms_start`）是内建语义，自适应见 [`noise`]。
+//! silence_tail_ms → Offset。滞回（`rms_tail ≤ rms_start`；两者相等即无滞回）是内建语义，
+//! 自适应见 [`noise`]。
 //!
 //! DoA：判向窗上做 plain 时域互相关，lag>0 = 右麦先到 = 声源在右；Q7 亚样本抛物线 +
 //! 256 格 asin 出整度。整数纪律：RMS 走 `isqrt(sum_sq / n)`，DoA 全程整数——golden
