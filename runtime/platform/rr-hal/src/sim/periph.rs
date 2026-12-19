@@ -201,6 +201,19 @@ impl crate::Rr3Link for Rr3SimLink {
             rssi_dbm: rssi,
         })
     }
+
+    /// sim 扫描：确定性三行假 AP（真值单点 [`rr3_sim_scan_list`]）。
+    fn scan(&self) -> Result<crate::Rr3WifiScan, Rr3HalError> {
+        let mut scan = crate::Rr3WifiScan::rr3_wifi_scan_new();
+        for (ssid, rssi, auth) in rr3_sim_scan_list() {
+            scan.rr3_wifi_scan_push(crate::Rr3WifiAp {
+                ssid: Rr3SsidText::rr3_ssid_text_new(ssid),
+                rssi_dbm: Some(rssi),
+                auth,
+            });
+        }
+        Ok(scan)
+    }
 }
 
 /// sim 扫描列表（0.0.5 批I N-9 自 rr3-connect wifi 件迁入）：确定性三行假 AP，

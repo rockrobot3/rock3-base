@@ -18,7 +18,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::nmcli_support::{rr3_nm_field, rr3_nm_run, rr3_nm_unescape};
-use crate::{Rr3HalError, Rr3Link, Rr3LinkState, Rr3SsidText};
+use crate::{
+    Rr3HalError, Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp, Rr3WifiScan, RR3_WIFI_SCAN_MAX,
+};
 
 /// GENERAL.STATE 值 → 在链：取首个空格前的数字段 == 100（NM terse 形如
 /// `100 (connected)` / `30 (disconnected)`）。解析失败一律 false——不认的
@@ -63,6 +65,61 @@ fn rr3_nm_signal_to_dbm(q: u8) -> Option<i8> {
     }
     let dbm = (q as i32 / 2) - 100;
     Some(dbm.clamp(-100, -1) as i8)
+}
+
+/// `dev wifi list` 扫描行 → (AP 摘要, 质量百分比)：四段
+/// `IN-USE:SSID:SIGNAL:SECURITY`。SSID 可含转义冒号（两端夹逼中间不拆），
+/// SECURITY 可能带空格（如 `WPA1 WPA2`），故从右往左切两刀。空 SSID（隐藏网）
+/// 与信号段非数字的行跳过（不编造）。
+fn rr3_nm_scan_row(line: &str) -> Option<(Rr3WifiAp, u8)> {
+    let (_in_use, rest) = line.split_once(':')?;
+    let (head, sec_raw) = rest.rsplit_once(':')?;
+    let (ssid_raw, sig_raw) = head.rsplit_once(':')?;
+    let ssid = rr3_nm_unescape(ssid_raw);
+    if ssid.trim().is_empty() {
+        return None;
+    }
+    let q = sig_raw.trim().parse::<u8>().ok()?;
+    let sec = sec_raw.trim();
+    Some((
+        Rr3WifiAp {
+            ssid: Rr3SsidText::rr3_ssid_text_new(&ssid),
+            rssi_dbm: rr3_nm_signal_to_dbm(q),
+            auth: !sec.is_empty() && sec != "--",
+        },
+        q,
+    ))
+}
+
+/// 扫描输出 → 去重摘要表：同 SSID 保留信号最强一条（q 高者胜；q 同保留先到者），
+/// 顺序沿用 nmcli 输出序（按信号降序），表满后丢弃靠后条目。
+fn rr3_nm_scan_parse(out: &str) -> Rr3WifiScan {
+    let mut items = [(Rr3WifiAp::rr3_wifi_ap_empty(), 0u8); RR3_WIFI_SCAN_MAX];
+    let mut n = 0usize;
+    for line in out.lines() {
+        let Some((ap, q)) = rr3_nm_scan_row(line) else {
+            continue;
+        };
+        let text = ap.ssid.rr3_ssid_text_as_str();
+        if let Some(i) = items[..n]
+            .iter()
+            .position(|(x, _)| x.ssid.rr3_ssid_text_as_str() == text)
+        {
+            if q > items[i].1 {
+                items[i] = (ap, q);
+            }
+            continue;
+        }
+        if n < RR3_WIFI_SCAN_MAX {
+            items[n] = (ap, q);
+            n += 1;
+        }
+    }
+    let mut scan = Rr3WifiScan::rr3_wifi_scan_new();
+    for (ap, _) in &items[..n] {
+        scan.rr3_wifi_scan_push(*ap);
+    }
+    scan
 }
 
 /// linux NetworkManager 链路读数（[`crate::Rr3Link`] 的 linux 后端）。
@@ -126,6 +183,33 @@ impl Rr3Link for Rr3LinuxNmLink {
         };
         self.rr3_wifi_fill(&show, &mut st);
         Ok(st)
+    }
+
+    /// 真扫描：`nmcli dev wifi list --rescan yes`（让 NM 现扫）；NM 拒绝立即
+    /// 重扫（刚扫过/无权限）时回落 `--rescan no` 取 NM 现有缓存表，仍失败即
+    /// 回错——绝不返回空表冒充"周围没有网"。
+    fn scan(&self) -> Result<Rr3WifiScan, Rr3HalError> {
+        let base = [
+            "-t",
+            "-f",
+            "IN-USE,SSID,SIGNAL,SECURITY",
+            "dev",
+            "wifi",
+            "list",
+            "ifname",
+            &self.ifname,
+        ];
+        let mut yes: Vec<&str> = base.to_vec();
+        yes.extend(["--rescan", "yes"]);
+        let out = match self.nm(&yes) {
+            Ok(out) => out,
+            Err(_) => {
+                let mut no: Vec<&str> = base.to_vec();
+                no.extend(["--rescan", "no"]);
+                self.nm(&no)?
+            }
+        };
+        Ok(rr3_nm_scan_parse(&out))
     }
 }
 
@@ -275,6 +359,100 @@ mod tests {
         assert_eq!(rr3_nm_signal_to_dbm(87), Some(-57), "87/2-100=-57（截断）");
         assert_eq!(rr3_nm_signal_to_dbm(1), Some(-100));
         assert_eq!(rr3_nm_signal_to_dbm(255), Some(-1), "u8 上界 clamp 锚");
+    }
+
+    /// 扫描行解析：四段切分、SSID 转义冒号、隐藏网跳过、SECURITY 判加密
+    #[test]
+    fn nm_scan_row_parse() {
+        let (ap, q) = rr3_nm_scan_row("*:Home\\:5G:87:WPA2").expect("合法行");
+        assert_eq!(ap.ssid.rr3_ssid_text_as_str(), "Home:5G");
+        assert_eq!(q, 87);
+        assert_eq!(ap.rssi_dbm, Some(-57));
+        assert!(ap.auth, "WPA2 为加密");
+
+        let (ap, _) = rr3_nm_scan_row(" :OpenNet:60:").expect("空安全段=开放");
+        assert!(!ap.auth);
+        let (ap, _) = rr3_nm_scan_row(" :Guest:40:--").expect("-- 为开放");
+        assert!(!ap.auth);
+        assert!(rr3_nm_scan_row(" ::50:WPA2").is_none(), "空 SSID 跳过");
+        assert!(
+            rr3_nm_scan_row(" :NoSig:x:WPA2").is_none(),
+            "信号非数字跳过"
+        );
+        assert!(rr3_nm_scan_row(" :Broken:50").is_none(), "缺安全段跳过");
+    }
+
+    /// 扫描去重与容量：同 SSID 保留最强信号，条数封顶 16 不越界
+    #[test]
+    fn nm_scan_dedupe_cap() {
+        let out = " :A:30:WPA2\n :B:80:WPA2\n :A:90:WPA2\n :A:50:WPA2\n";
+        let scan = rr3_nm_scan_parse(out);
+        let aps = scan.rr3_wifi_scan_aps();
+        assert_eq!(aps.len(), 2, "同 SSID 去重");
+        assert_eq!(aps[0].ssid.rr3_ssid_text_as_str(), "A");
+        assert_eq!(aps[0].rssi_dbm, Some(-55), "保留最强 90→-55");
+        assert_eq!(aps[1].ssid.rr3_ssid_text_as_str(), "B");
+
+        let mut many = String::new();
+        for i in 0..20 {
+            many.push_str(&format!(" :Net{i:02}:{:02}:WPA2\n", 80 - i));
+        }
+        let scan = rr3_nm_scan_parse(&many);
+        assert_eq!(scan.rr3_wifi_scan_len(), RR3_WIFI_SCAN_MAX);
+        assert_eq!(scan.rr3_wifi_scan_aps().len(), RR3_WIFI_SCAN_MAX);
+    }
+
+    /// 假 nmcli 真扫描编排：scan() 走 `--rescan yes` 解析出多 AP；`yes` 被拒
+    /// 时回落 `--rescan no` 仍拿到表；两者都失败显式回错。
+    #[test]
+    fn scan_fake_nmcli_fallback() {
+        let dir = rr3_test_link_dir("scan");
+        std::fs::create_dir_all(&dir).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("fake-nmcli-scan");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\n\
+             case \"$*\" in\n\
+             *--rescan\\ yes*) printf ' :A:30:WPA2\\n :B:80:WPA2\\n'; exit 0;;\n\
+             *) exit 5;;\n\
+             esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dev = Rr3LinuxNmLink::rr3_linux_link_new("wlan0", &script, RR3_TEST_NM_TIMEOUT);
+        let scan = rr3_test_txtbsy_retry(|| dev.scan()).unwrap();
+        assert_eq!(scan.rr3_wifi_scan_len(), 2);
+        assert_eq!(scan.rr3_wifi_scan_aps()[1].ssid.rr3_ssid_text_as_str(), "B");
+        assert_eq!(scan.rr3_wifi_scan_aps()[1].rssi_dbm, Some(-60));
+
+        // yes 被拒 → 回落 no 仍成功
+        let script2 = dir.join("fake-nmcli-scan2");
+        std::fs::write(
+            &script2,
+            "#!/bin/sh\n\
+             case \"$*\" in\n\
+             *--rescan\\ yes*) exit 3;;\n\
+             *) printf ' :Cached:60:--\\n'; exit 0;;\n\
+             esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script2, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dev2 = Rr3LinuxNmLink::rr3_linux_link_new("wlan0", &script2, RR3_TEST_NM_TIMEOUT);
+        let scan2 = rr3_test_txtbsy_retry(|| dev2.scan()).unwrap();
+        assert_eq!(scan2.rr3_wifi_scan_len(), 1);
+        assert_eq!(
+            scan2.rr3_wifi_scan_aps()[0].ssid.rr3_ssid_text_as_str(),
+            "Cached"
+        );
+
+        // 两条路都失败 → 显式回错
+        let script3 = dir.join("fake-nmcli-scan3");
+        std::fs::write(&script3, "#!/bin/sh\nexit 6\n").unwrap();
+        std::fs::set_permissions(&script3, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dev3 = Rr3LinuxNmLink::rr3_linux_link_new("wlan0", &script3, RR3_TEST_NM_TIMEOUT);
+        assert!(rr3_test_txtbsy_retry(|| dev3.scan()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 假 nmcli 编排（temp 脚本注入，零 PATH 污染）：dev show + wifi list

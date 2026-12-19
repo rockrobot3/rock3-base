@@ -37,7 +37,7 @@ pub use act::{
 pub use audio::{Rr3AudioSink, Rr3AudioSource};
 pub use cfg::{Rr3AudioCfg, RR3_AUDIO_CFG_16K_MONO16};
 pub use err::{Rr3ErrText, Rr3HalError};
-pub use link::{Rr3Link, Rr3LinkState, Rr3SsidText};
+pub use link::{Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp, Rr3WifiScan, RR3_WIFI_SCAN_MAX};
 pub use power::{
     rr3_rail_tier_fold, Rr3BatteryState, Rr3Power, Rr3Rail, Rr3RailState, Rr3RailTier,
 };

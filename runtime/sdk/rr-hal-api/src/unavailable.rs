@@ -74,6 +74,9 @@ impl Rr3Link for Rr3UnavailableSource {
     fn state(&self) -> Result<Rr3LinkState, Rr3HalError> {
         Err(Rr3HalError::Unsupported("placeholder/link"))
     }
+    fn scan(&self) -> Result<crate::link::Rr3WifiScan, Rr3HalError> {
+        Err(Rr3HalError::Unsupported("placeholder/link"))
+    }
 }
 
 impl Rr3Display for Rr3UnavailableSource {
