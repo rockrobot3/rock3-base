@@ -42,8 +42,15 @@ BR2_LINUX_KERNEL_INTREE_DTS_NAME="rockchip/rk3566-radxa-zero-3w rockchip/rk3566-
 
 rrd / 模块二进制**不在 Buildroot 里编译**：用本仓 workspace 做
 `aarch64-unknown-linux-musl` 静态交叉编译后，把产物放到 `$BINARIES_DIR/`
-（`rrd`、`rr3-ctl`、`rr3-ota-ctl`）与 `$BINARIES_DIR/rr3-modules/<name>/{bin,manifest.toml}`，
-由 `post-build.sh` 装入目标根（模块 manifest 归位 `module.toml`，entry 改写为
-装机绝对路径）。缺席时 post-build 只警告不阻断；产物注入的真值单点是
+（`rrd`、`rr3-ctl`、`rr3-ota-ctl` 与宿主原生 `rr3-pack`）及
+`$BINARIES_DIR/rr3-modules/<name>/{bin,manifest.toml}`（musl 交叉腿不含 brain，
+brain 另步随镜像同源 glibc 工具链构建）。`post-build.sh` 只调
+`$BINARIES_DIR/rr3-pack --payload "$BINARIES_DIR" --repo "$REPO_ROOT" --install-root "$TARGET" --profile <装配单>`：
+三件二进制落 `/usr/bin/`、模块落 `/usr/lib/rockrobot3/modules/<name>/`（manifest 归位
+`module.toml`、entry 改写为装机绝对路径、config/atoms/composite 从仓源随装）、装载真值集
+（`rock3-profiles` / `contracts` / `hardware`）按 rrd 真值清单落位；S99rrd 以
+`--contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/variants/distro.toml`
+走装载正门。**缺 `rr3-pack`、仓根/装配单不可达或 rr3-pack 装配失败一律 `ERROR` 非 0 退出
+（阻断镜像构建）**，不静默出半成品。产物注入的真值单点是
 [`ci/platform/cross-artifacts.sh`](../../../../ci/platform/cross-artifacts.sh) 与
 `buildroot.yml` 的注入步，两处不得各写一份清单。

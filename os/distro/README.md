@@ -38,35 +38,60 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
 ## HAL env 键位总表（0.0.5 增补轮四 批W7，A3）
 
 全部 `RR3_HAL_*` 环境变量与缺省值——**每个键与代码 env 名逐字一致**
-（常量定义 `rock3-base/runtime/platform/rr-hal/src/backend.rs`，符号名锚定；真件档装配单
-env 覆写、service 注入、e2e 注入均照此表，不读代码不另猜）。取值不认一律
-回落缺省（不报错）；显式 `RR3_HAL_BACKEND=linux` 在 sim-only 构建上会被
-误落 placeholder——R11 boot 语义，见 backend.rs `rr3_backend_resolve` 注。
+（常量定义 `rock3-base/runtime/platform/rr-hal/src/backend.rs` 与 `descriptor.rs`，符号名锚定；
+真件档装配单 env 覆写、service 注入、e2e 注入均照此表，不读代码不另猜）。物理绑定真值来自
+装配单 `[hardware]` → rrd 注入描述符 `RR3_HAL_BINDINGS`；下列 linux/esp32 键是**同键应急覆盖**
+（同键 env 赢），描述符与 env 都没给的键 fail-closed：缺必需键的能力面落 `placeholder`
+（使用时以 `Unsupported` 回错，不回落任何具体板的引脚；INA219 分流/LSB 两键缺一仅电流面
+不可信、charging 恒 false）。后端名取值不认（含全空白）时解析返回 `Err` 点名、调用方落
+`placeholder`（不静默回落平台缺省）；平台门不匹配（非 linux 显式 `linux`、非 macOS 显式
+`mac`）或能力面未编进对应后端（如无 `alsa` feature 的音频面）同样落 `placeholder`，见
+`rr3_backend_resolve` / `rr3_backend_parse` 注。
 
 ### 后端选择
 
 | 键 | 取值 | 缺省 | 说明 |
 |---|---|---|---|
-| `RR3_HAL_BACKEND` | `sim` / `linux` / `placeholder` | 平台默认（linux 构建且 `alsa` feature 编入 = `linux`，否则 `sim`） | 后端选择总开关（`RR3_HAL_BACKEND_ENV`）；真件档装配单显式 `=linux`（R11①） |
+| `RR3_HAL_BACKEND` | `sim` / `linux` / `esp32` / `mac` / `placeholder` | 平台默认（linux 构建且 `alsa` feature 编入 = `linux`，否则 `sim`；macOS 缺省同为 `sim`） | 后端选择总开关（`RR3_HAL_BACKEND_ENV`）；`linux` 仅 linux 平台、`mac` 仅 macOS 平台原生，其余平台显式给则落 `placeholder`；真件档装配单显式 `=linux`（R11①） |
+| `RR3_HAL_AUDIO_BACKEND` | 同上 | 未设/空白 → 回落 `RR3_HAL_BACKEND` | 音频**采集面**覆盖键（`RR3_HAL_AUDIO_BACKEND_ENV`）；组合档只让音频面走 `esp32`（回放面仍走全局） |
+| `RR3_HAL_SERVO_BACKEND` | 同上 | 未设/空白 → 回落 `RR3_HAL_BACKEND` | 舵机面覆盖键（`RR3_HAL_SERVO_BACKEND_ENV`）；组合档只让舵机面走 `esp32` |
+| `RR3_HAL_DISPLAY_BACKEND` | 同上 | 未设/空白 → 回落 `RR3_HAL_BACKEND` | 显示面覆盖键（`RR3_HAL_DISPLAY_BACKEND_ENV`）；组合档只让显示面走 `esp32` |
+| `RR3_HAL_BINDINGS` | 描述符文本（TOML 平表，值全字符串） | 未设/空 = 空绑定 | 物理绑定描述符（`RR3_HAL_BINDINGS_ENV`）；rrd 由装配单 `[hardware]` 序列化注入；在册键 25 项（`alsa_device`/`link_ifname`/`spi_device`/`periph_uart`/`pwm_chip`/`pwm_channel`/`gpio_chip`/`gpio_led_line`/`gpio_relay_line`/`i2c_bus`/`i2c_sda`/`i2c_scl`/`adc_rail_pin`/`uart2_tx`/`uart2_rx`/`ledc_pan`/`ledc_tilt`/`i2s_bclk`/`i2s_sd`/`i2s_ws`/`cred_store`/`ina219_addr`/`oled_addr`/`ina219_shunt_mohm`/`ina219_ilsb_ua`），未知键/坏值整册拒 |
 
 ### linux 档（真件面，`linux*.rs` 后端）
 
-| 键 | 取值 | 缺省 | 说明 |
+「缺省」列给出描述符同名键与参考机值（来自 `rock3-profiles/` 装配单 `[hardware]` / `[[pin]]`
+派生）；描述符与 env 都没给 → 对应能力面落 `placeholder` 回错。
+
+| 键 | 取值 | 缺省（描述符键 / 参考机值） | 说明 |
 |---|---|---|---|
-| `RR3_HAL_ALSA_DEVICE` | ALSA 设备名（`hw:0,0` / `plughw:1,0`…） | `default` | 采集/回放设备（`RR3_HAL_ALSA_DEVICE_ENV`） |
-| `RR3_HAL_PWM_CHIP` | 十进制非负整数 | `0` | sysfs PWM 芯片号（`RR3_HAL_PWM_CHIP_ENV`）；pwmchip0 的 pwm0=GPIO12、pwm1=GPIO13（R22 定案，`dtoverlay=pwm-2chan`） |
-| `RR3_HAL_PWM_CHANNEL` | 十进制非负整数 | `0`（=GPIO12） | sysfs PWM 通道号（`RR3_HAL_PWM_CHANNEL_ENV`）；50Hz / 0.5–2.5ms↔0–180°，boot 落中位 90° |
-| `RR3_HAL_GPIO_CHIP` | 十进制非负整数 | `0` | chardev GPIO 芯片号（`RR3_HAL_GPIO_CHIP_ENV`），`/dev/gpiochipN` |
-| `RR3_HAL_GPIO_LED_LINE` | 十进制非负整数（BCM 编号） | `4` | LED 线偏移（role=`led`，`rr3_gpio_line_default`） |
-| `RR3_HAL_GPIO_RELAY_LINE` | 十进制非负整数（BCM 编号） | `17` | 继电器线偏移（role=`relay`，`rr3_gpio_line_default`） |
-| `RR3_HAL_I2C_BUS` | 十进制非负整数 | `1` | INA219 总线号（`RR3_HAL_I2C_BUS_ENV`）；i2c1=GPIO2/3（树莓派硬件 I2C） |
-| `RR3_HAL_INA219_ADDR` | `0x` 前缀十六进制（7-bit 域 0x08–0x77） | `0x40` | INA219 从地址（`RR3_HAL_INA219_ADDR_ENV`；裸写无 `0x` 不认——十进制歧义拒收） |
-| `RR3_HAL_LINK_IFNAME` | 任意非空串 | `wlan0` | NetworkManager 链路读数接口名（`RR3_HAL_LINK_IFNAME_ENV`） |
+| `RR3_HAL_ALSA_DEVICE` | ALSA 设备名（`hw:0,0` / `plughw:1,0`…） | `alsa_device`（`default`；发行版档 `plughw:CARD=sndrpigooglevoi`） | 采集/回放设备（`RR3_HAL_ALSA_DEVICE_ENV`） |
+| `RR3_HAL_PWM_CHIP` | 十进制非负整数 | `pwm_chip`（`0`） | sysfs PWM 芯片号（`RR3_HAL_PWM_CHIP_ENV`）；pwmchip0 的 pwm0=GPIO12、pwm1=GPIO13（R22 定案，`dtoverlay=pwm-2chan`） |
+| `RR3_HAL_PWM_CHANNEL` | 十进制非负整数 | `pwm_channel`（`0` = GPIO12） | sysfs PWM 通道号（`RR3_HAL_PWM_CHANNEL_ENV`）；50Hz / 0.5–2.5ms↔0–180°，boot 落中位 90° |
+| `RR3_HAL_GPIO_CHIP` | 十进制非负整数 | `gpio_chip`（`0`） | chardev GPIO 芯片号（`RR3_HAL_GPIO_CHIP_ENV`），`/dev/gpiochipN` |
+| `RR3_HAL_GPIO_LED_LINE` | 十进制非负整数（BCM 编号） | `gpio_led_line`（`4`） | LED 线偏移（role=`led`，`rr3_gpio_line` 白名单） |
+| `RR3_HAL_GPIO_RELAY_LINE` | 十进制非负整数（BCM 编号） | `gpio_relay_line`（`17`） | 继电器线偏移（role=`relay`） |
+| `RR3_HAL_I2C_BUS` | 十进制非负整数 | `i2c_bus`（`1`） | INA219 总线号（`RR3_HAL_I2C_BUS_ENV`）；i2c1=GPIO2/3（树莓派硬件 I2C） |
+| `RR3_HAL_INA219_ADDR` | `0x` 前缀十六进制（7-bit 域 0x08–0x77） | `ina219_addr`（`0x40`） | INA219 从地址（`RR3_HAL_INA219_ADDR_ENV`；裸写无 `0x` 不认——十进制歧义拒收） |
+| `RR3_HAL_INA219_SHUNT_MOHM` | 十进制正整数（毫欧） | `ina219_shunt_mohm` | INA219 分流电阻（`RR3_HAL_INA219_SHUNT_MOHM`）；与 LSB 两件齐备才写校准（0x05），缺一电流面不可信（charging 恒 false） |
+| `RR3_HAL_INA219_ILSB_UA` | 十进制正整数（微安/位） | `ina219_ilsb_ua` | INA219 电流 LSB（`RR3_HAL_INA219_ILSB_UA`） |
+| `RR3_HAL_LINK_IFNAME` | 任意非空串 | `link_ifname`（`wlan0`） | NetworkManager 链路读数接口名（`RR3_HAL_LINK_IFNAME_ENV`） |
+| `RR3_HAL_SPI_DEVICE` | 非空设备路径（如 `/dev/spidev0.0`） | `spi_device`（参考机 `/dev/spidev0.0`） | MAX7219 spidev 显示设备（`RR3_HAL_SPI_DEVICE_ENV`）；OLED 两键未齐时走本档 |
+| `RR3_HAL_OLED_ADDR` | `0x` 前缀十六进制（7-bit 域 0x08–0x77） | `oled_addr`（参考机 `0x3c`） | SSD1306 I2C 从地址（`RR3_HAL_OLED_ADDR_ENV`）；与 `i2c_bus` 齐备走 OLED 档，缺一回落 `spi_device` |
 
 GPIO 线偏移按 **role 泛化**：`rr3_hal_gpio_out` 的 role 参数拼键
 `RR3_HAL_GPIO_<ROLE>_LINE`（`rr3_gpio_line_key`，role 只认非空 ASCII
-字母数字）；代码缺省只备 `led`→4 / `relay`→17 两档（R8 引脚预算表软件路），
-白名单外 role 无缺省——env 也没给时 ensure 显式回错，不静默选脚。
+字母数字）；线偏移白名单只认 `led` / `relay` 两档（对应描述符
+`gpio_led_line` / `gpio_relay_line`），白名单外 role 无键无绑定——描述符与 env
+都没给时选择面即落占位显式回错，不静默选脚（代码不内置任何板的引脚缺省）。
+
+### esp32 档（组合档桥面，`esp32_uart.rs`）
+
+| 键 | 取值 | 缺省 | 说明 |
+|---|---|---|---|
+| `RR3_HAL_PERIPH_UART` | 非空设备路径（如 `/dev/ttyAMA0`） | 描述符 `periph_uart`（组合档参考机 `/dev/ttyAMA0`）；缺 → 占位 | ESP32 外设桥 UART 路径（`RR3_HAL_PERIPH_UART`）；舵机/显示/音频采集 esp32 档共用，缺则对应面落占位 |
+| `RR3_HAL_PERIPH_BAUD` | rr-ipc 波特率白名单整数 | `1500000`（`RR3_BRIDGE_BAUD`，板固件同档） | 桥面波特率覆盖（`RR3_HAL_PERIPH_BAUD`）；取值不认回落缺省 |
+| `RR3_HAL_PERIPH_AXIS` | `pan` / `tilt` | `pan`（`RR3_PERIPH_AXIS_DEFAULT`） | 单轴舵机 trait ↔ 板上双轴的映射面（`RR3_HAL_PERIPH_AXIS`） |
 
 ### sim 档（e2e 注入正门，`sim.rs` 后端）
 
@@ -80,7 +105,9 @@ GPIO 线偏移按 **role 泛化**：`rr3_hal_gpio_out` 的 role 参数拼键
 | `RR3_HAL_SIM_LINK_SSID` | 任意字符串 | `rock-sim` | sim 链路 SSID（`RR3_HAL_SIM_LINK_SSID_ENV`） |
 | `RR3_HAL_SIM_LINK_RSSI` | -100 – -1 十进制整数（dBm） | `-50` | sim 链路信号强度（`RR3_HAL_SIM_LINK_RSSI_ENV`） |
 
-注：I2C 设备节点根为构造常量 `RR3_I2C_DEV_ROOT_DEFAULT = "/dev"`
-（`linux_power.rs`，非 env）；显示件 trait 的 linux 后端为占位（MAX7219
-SPI 后端归真件档），无 env 键；本表不含非 `RR3_HAL_` 前缀键
-（如面板口 `RR3_PANEL_ADDR`、演练口 `RR3_SIM_PANEL_ADDR`——归各自 README）。
+注：设备节点根为构造常量（非 env）——I2C `RR3_I2C_DEV_ROOT_DEFAULT = "/dev"`
+（`linux_power.rs`）、OLED `RR3_OLED_I2C_ROOT_DEFAULT = "/dev"`（`linux_oled.rs`）、
+GPIO `RR3_GPIO_DEV_ROOT_DEFAULT = "/dev"`（`linux_gpio.rs`）；显示件 trait 的 linux
+后端已实装（OLED/MAX7219 两档，见上表 `RR3_HAL_OLED_ADDR` / `RR3_HAL_SPI_DEVICE`）；
+本表不含非 `RR3_HAL_` 前缀键（如面板口 `RR3_PANEL_ADDR`、演练口 `RR3_SIM_PANEL_ADDR`
+——归各自 README）。
