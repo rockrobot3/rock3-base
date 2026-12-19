@@ -10,11 +10,13 @@
 //! 成功 / 业务拒或 IO 失败 / 用法错。
 //!
 //! `sign` / `verify` / `manifest` / `keypub` 机制在 `rr-ota::sign`（ADR-0026），本文件
-//! 只保留分派与 usage；参数面在 `args`，子命令面在 `bootconf_cmd` / `sign_cmd`。
+//! 只保留分派与 usage；参数面在 `args`，子命令面在 `bootconf_cmd` / `sign_cmd`；
+//! `upgrade` 的 M6 升级编排在 `upgrade_cmd`。
 
 mod args;
 mod bootconf_cmd;
 mod sign_cmd;
+mod upgrade_cmd;
 
 use std::process::ExitCode;
 
@@ -63,11 +65,12 @@ fn rr3_dispatch(argv: &[String]) -> Result<String, (String, ExitCode)> {
         Some(cmd @ ("keypub" | "manifest" | "sign" | "verify" | "install")) => {
             sign_cmd::rr3_dispatch(cmd, &argv[1..])
         }
+        Some("upgrade") => upgrade_cmd::rr3_cmd_upgrade(&argv[1..]),
         Some(other) => Err(args::rr3_use(format!(
-            "未知子命令 {other:?}（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install）"
+            "未知子命令 {other:?}（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade）"
         ))),
         None => Err(args::rr3_use(
-            "缺子命令（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install）"
+            "缺子命令（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade）"
                 .into(),
         )),
     }

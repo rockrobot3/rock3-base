@@ -42,20 +42,20 @@ fn rr3_image_path(a: &Rr3VerifyArgs, m: &sign::Rr3OtaManifest<'_>) -> PathBuf {
 }
 
 /// 验签后的制品视图（所有权字段；manifest 原文留作 install 的复核输入）。
-pub(super) struct Rr3Checked {
-    pub(super) image: PathBuf,
-    pub(super) bytes: u64,
-    pub(super) kind: String,
-    pub(super) platform: String,
-    pub(super) board: String,
-    pub(super) version: String,
-    pub(super) key_id: [u8; 8],
-    pub(super) manifest: Vec<u8>,
+pub(crate) struct Rr3Checked {
+    pub(crate) image: PathBuf,
+    pub(crate) bytes: u64,
+    pub(crate) kind: String,
+    pub(crate) platform: String,
+    pub(crate) board: String,
+    pub(crate) version: String,
+    pub(crate) key_id: [u8; 8],
+    pub(crate) manifest: Vec<u8>,
 }
 
 /// verify / install 共用的唯一验签链：解析 → 取公钥 → 严格验签 → 目标/降级 →
 /// 镜像摘要。两处子命令都必须走这里，禁止各自再写一份顺序（ADR-0026 裁定 3）。
-pub(super) fn rr3_check_pkg(a: &Rr3VerifyArgs) -> Result<Rr3Checked, (String, ExitCode)> {
+pub(crate) fn rr3_check_pkg(a: &Rr3VerifyArgs) -> Result<Rr3Checked, (String, ExitCode)> {
     let bytes = rr3_read_bytes(&a.manifest, "manifest")?;
     let sig = rr3_read_trimmed(&a.sig, "签名")?;
     let pre = sign::rr3_manifest_parse(&bytes)

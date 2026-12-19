@@ -13,7 +13,7 @@ use crate::args::{rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
 
 mod verify;
 
-use verify::rr3_check_pkg;
+pub(crate) use verify::rr3_check_pkg;
 
 /// 签名面子命令分派：keypub / manifest / sign / verify / install。
 pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String, ExitCode)> {
@@ -175,7 +175,7 @@ pub(crate) fn rr3_cmd_sign(args: &[String]) -> Result<String, (String, ExitCode)
 }
 
 /// verify 的参数面（解析与校验分离，主流程只做验签与摘要核对）。
-struct Rr3VerifyArgs {
+pub(crate) struct Rr3VerifyArgs {
     manifest: PathBuf,
     sig: PathBuf,
     pubkey: Option<PathBuf>,
@@ -232,7 +232,7 @@ fn rr3_verify_opt(args: &[String]) -> Result<Rr3VerifyOpt, (String, ExitCode)> {
     ))
 }
 
-fn rr3_verify_args(args: &[String]) -> Result<Rr3VerifyArgs, (String, ExitCode)> {
+pub(crate) fn rr3_verify_args(args: &[String]) -> Result<Rr3VerifyArgs, (String, ExitCode)> {
     let manifest = PathBuf::from(
         rr3_val_arg(args, "--manifest", "verify 必须显式传 --manifest").map_err(rr3_use)?,
     );
@@ -270,7 +270,7 @@ pub(crate) fn rr3_cmd_verify(args: &[String]) -> Result<String, (String, ExitCod
     ))
 }
 
-/// install：验签通过后把镜像装到**普通文件** staging 目标；块设备写入归 M6。
+/// install：验签通过后把镜像装到**普通文件** staging 目标；块设备槽位走 upgrade。
 pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCode)> {
     let a = rr3_verify_args(args)?;
     let target = PathBuf::from(
@@ -286,7 +286,7 @@ pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCo
         .map_err(|e| (format!("manifest 非法：{e}"), ExitCode::from(1)))?;
     rr3_install_file(&c.image, &target, &m)?;
     Ok(format!(
-        "安装完成：{} → {}（version={} bytes={} key_id={}；目标为 staging 文件，块设备写入归 M6）",
+        "安装完成：{} → {}（version={} bytes={} key_id={}；目标为 staging 文件，槽位写入走 upgrade）",
         c.image.display(),
         target.display(),
         c.version,
@@ -306,7 +306,7 @@ fn rr3_install_precheck(src: &Path, target: &Path) -> Result<(), (String, ExitCo
         if !md.file_type().is_file() {
             return Err((
                 format!(
-                    "拒绝安装：目标 {} 不是普通文件（块设备/槽位写入归 M6）",
+                    "拒绝安装：目标 {} 不是普通文件（块设备/槽位写入走 upgrade）",
                     target.display()
                 ),
                 ExitCode::from(1),
