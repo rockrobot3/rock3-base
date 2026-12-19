@@ -49,7 +49,8 @@ impl Rr3FetchTrust {
                     .into_iter()
                     .map(|h| h.to_ascii_lowercase())
                     .collect(),
-                allow_http: false,
+                // 回环 HTTP 显式装配开关（仅本地冒烟/离线演练显式设 1；缺省 false）。
+                allow_http: std::env::var("RR3_OTA_TRUST_ALLOW_HTTP").is_ok_and(|v| v == "1"),
                 key_dirs: split("RR3_OTA_TRUST_KEYS", ':')
                     .into_iter()
                     .map(PathBuf::from)
@@ -59,30 +60,29 @@ impl Rr3FetchTrust {
         }
     }
 
-    /// URL：scheme 白名单（生产面只收 https）+ host 允许表。
+    /// URL：scheme 白名单（生产面只收 https；显式装配开关下仅放行回环 http）+ host 允许表。
     pub(super) fn rr3_url_chk(&self, raw: &str) -> Rr3Res<String> {
-        let rest = if let Some(r) = raw.strip_prefix("https://") {
-            r
-        } else if self.allow_http {
-            raw.strip_prefix("http://").ok_or_else(|| {
-                rr3_use(format!(
-                    "--url 只收 https:// 地址（拒绝其它 scheme，收到 \"{raw}\"）"
-                ))
-            })?
-        } else {
-            return Err(rr3_use(format!(
-                "--url 只收 https:// 地址（拒 http:// 等其它 scheme，收到 \"{raw}\"）"
+        let (rest, is_http) = rr3_url_split(raw, self.allow_http)?;
+        let host =
+            rr3_url_host(rest).ok_or_else(|| rr3_fail(format!("--url 缺合法 host：{raw}")))?;
+        if is_http && !rr3_is_loopback(&host) {
+            return Err(rr3_fail(format!(
+                "--url http 仅放行回环地址（收到 host {host}）"
             )));
-        };
-        let host = rr3_url_host(rest)
-            .ok_or_else(|| rr3_fail(format!("--url 缺合法 host：{raw}")))?;
+        }
+        self.rr3_host_allow(&host)?;
+        Ok(raw.trim_end_matches('/').to_string())
+    }
+
+    /// host 允许表判据：空表 fail-closed 拒；不在表内点名拒。
+    fn rr3_host_allow(&self, host: &str) -> Rr3Res<()> {
         if self.hosts.is_empty() {
             return Err(rr3_fail(
                 "--url host 允许表为空（装配数据未注入，fail-closed 拒）".into(),
             ));
         }
-        if self.hosts.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
-            return Ok(raw.trim_end_matches('/').to_string());
+        if self.hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+            return Ok(());
         }
         Err(rr3_fail(format!(
             "--url host {host} 不在装配数据 host 允许表内"
@@ -131,11 +131,15 @@ impl Rr3FetchTrust {
             return Ok(());
         }
         let md = std::fs::metadata(dir).map_err(|e| {
-            rr3_fail(format!("--{key} 受控密钥目录 {} 不可读：{e}", dir.display()))
+            rr3_fail(format!(
+                "--{key} 受控密钥目录 {} 不可读：{e}",
+                dir.display()
+            ))
         })?;
-        if md.uid() != 0 {
+        let euid = rr3_euid();
+        if md.uid() != 0 && md.uid() != euid {
             return Err(rr3_fail(format!(
-                "--{key} 受控密钥目录 {} 非 root 属主（uid={}），拒自签公钥",
+                "--{key} 受控密钥目录 {} 属主 uid={} 既非 root 也非进程自身（euid={euid}），拒自签公钥",
                 dir.display(),
                 md.uid()
             )));
@@ -190,4 +194,41 @@ fn rr3_url_host(rest: &str) -> Option<String> {
         hp.split(':').next()?.to_string()
     };
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// URL scheme 拆分与门：只收 https（或 allow_http 下的 http），其它一律用法错拒。
+fn rr3_url_split(raw: &str, allow_http: bool) -> Rr3Res<(&str, bool)> {
+    if let Some(r) = raw.strip_prefix("https://") {
+        return Ok((r, false));
+    }
+    if let Some(r) = raw.strip_prefix("http://") {
+        if allow_http {
+            return Ok((r, true));
+        }
+    }
+    Err(rr3_use(format!(
+        "--url 只收 https:// 地址（拒绝 http:// 等其它 scheme，收到 \"{raw}\"）"
+    )))
+}
+
+/// 回环主机判定（仅本地冒烟/离线演练的 http 放行面）。
+fn rr3_is_loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "[::1]" | "localhost")
+}
+
+/// 进程有效 uid（纯 std 读 /proc/self/status；读不到返回 u32::MAX，即只认 root 属主）。
+fn rr3_euid() -> u32 {
+    let Ok(s) = std::fs::read_to_string("/proc/self/status") else {
+        return u32::MAX;
+    };
+    for line in s.lines() {
+        if let Some(rest) = line.strip_prefix("Uid:") {
+            if let Some(v) = rest.split_whitespace().nth(1) {
+                if let Ok(u) = v.parse() {
+                    return u;
+                }
+            }
+        }
+    }
+    u32::MAX
 }

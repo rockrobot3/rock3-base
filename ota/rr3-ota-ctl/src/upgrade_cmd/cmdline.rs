@@ -20,7 +20,9 @@ pub(super) fn rr3_up_cmdline_src(path: &Path, test_allow: bool) -> Result<(), (S
     if resolved == Path::new("/proc/cmdline") {
         return Ok(());
     }
-    if test_allow && cfg!(test) {
+    // test_allow 已由 rr3_up_test_flag 双重显式门控（显式命令行旗标 + 单元测试构建或
+    // 部署侧注入 RR3_OTA_TEST_ALLOW_REGULAR=1；生产缺省为 false，客户端无法设置环境）。
+    if test_allow {
         return Ok(());
     }
     if resolved.starts_with("/proc") || resolved.starts_with("/sys") {

@@ -216,8 +216,10 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 /// - RR3_*_CONFIG：六模块 config 路径覆盖（部署/演练可把 config 放在 manifest 目录外）；
 /// - RR3_PANEL_ADDR：interact 面板监听地址覆盖（演练并发隔离/现场改口）；
 /// - RR3_BRAIN_CLOUD/RR3_BRAIN_MOCK_ASR_TEXT/RR3_TTS_BACKEND：云档/mock/宿主 TTS 档位；
-/// - RR3_SECRETS_FILE：secrets 文件路径覆盖（`HOME` 之外的单点注入）。
-const RR3_SPAWN_ENV_ALLOW: [&str; 26] = [
+/// - RR3_SECRETS_FILE：secrets 文件路径覆盖（`HOME` 之外的单点注入）；
+/// - RR3_OTA_TRUST_*：ctl.ota 子进程 rr3-ota-ctl 的信任表装配数据（S01：受控目录
+///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）。
+const RR3_SPAWN_ENV_ALLOW: [&str; 32] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -244,6 +246,12 @@ const RR3_SPAWN_ENV_ALLOW: [&str; 26] = [
     "RR3_BRAIN_MOCK_ASR_TEXT",
     "RR3_TTS_BACKEND",
     "RR3_SECRETS_FILE",
+    "RR3_OTA_TRUST_BOOTCONF",
+    "RR3_OTA_TRUST_ENV",
+    "RR3_OTA_TRUST_CMDLINE",
+    "RR3_OTA_TRUST_KEYS",
+    "RR3_OTA_TRUST_SLOT_DEV",
+    "RR3_OTA_TRUST_HOSTS",
 ];
 
 /// 白名单转发：只把显式点名的变量从 rrd 环境原样带进子进程；其余一律缺席。

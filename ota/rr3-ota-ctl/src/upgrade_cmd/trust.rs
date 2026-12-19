@@ -16,9 +16,12 @@ use super::rr3_up_deny;
 /// 显式测试旗标（仅单元测试构建生效；生产面忽略）。
 pub(super) const RR3_TEST_SLOT: &str = "--test-allow-regular-slot";
 
-/// 显式测试旗标：仅单元测试构建且显式给出时生效（生产面忽略）。
+/// 显式测试旗标：仅单元测试构建或主机面冒烟（显式环境 `RR3_OTA_TEST_ALLOW_REGULAR=1`
+/// 由部署侧/CI 注入，客户端经 ctl.ota 无法设置环境）且显式给出旗标时生效；
+/// 生产缺省忽略（生产面拒任意普通文件槽位，双条件防止单面绕过）。
 pub(super) fn rr3_up_test_flag(args: &[String], flag: &str) -> bool {
-    cfg!(test) && rr3_flag(args, flag)
+    rr3_flag(args, flag)
+        && (cfg!(test) || std::env::var("RR3_OTA_TEST_ALLOW_REGULAR").is_ok_and(|v| v == "1"))
 }
 
 /// 受控槽位设备目录表（装配数据注入；测试构建取临时目录）。
@@ -44,9 +47,8 @@ fn rr3_up_dev_trust() -> Vec<PathBuf> {
 /// 槽位路径词法门：绝对路径、无 NUL、无 `..` 穿越分量。
 fn rr3_up_lex(key: &str, raw: &str) -> Result<PathBuf, (String, ExitCode)> {
     let p = PathBuf::from(raw);
-    let bad = raw.contains('\0')
-        || !p.is_absolute()
-        || p.components().any(|c| c == Component::ParentDir);
+    let bad =
+        raw.contains('\0') || !p.is_absolute() || p.components().any(|c| c == Component::ParentDir);
     if bad {
         return Err(rr3_use(format!(
             "{key} 路径 {raw} 非法（须绝对路径且不得含 .. 穿越分量）"
@@ -117,8 +119,7 @@ pub(super) fn rr3_up_dev(
             slot::rr3_slot_dev_at_test(slot, Path::new(p), allow_regular).map_err(rr3_up_deny)
         }),
         (None, Some(d)) => rr3_up_dev_chk("dev_dir", d, &dirs).and_then(|()| {
-            slot::rr3_slot_res_test(slot, Path::new(d), allow_regular)
-                .map_err(rr3_up_deny)
+            slot::rr3_slot_res_test(slot, Path::new(d), allow_regular).map_err(rr3_up_deny)
         }),
         _ => Err(rr3_use(
             "upgrade 的 --slot-dev 与 --dev-dir 必须二选一（显式设备路径，或按标签查目录）".into(),

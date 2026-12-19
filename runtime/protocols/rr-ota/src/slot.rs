@@ -66,7 +66,7 @@ pub fn rr3_slot_dev_at_test(
     rr3_wslot_chk(slot)?;
     let md =
         std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
-    rr3_kind_chk(path, &md, allow_regular && cfg!(debug_assertions))?;
+    rr3_kind_chk(path, &md, allow_regular && rr3_slot_test_build())?;
     Ok(Rr3SlotDev {
         slot,
         path: path.to_path_buf(),
@@ -79,6 +79,14 @@ fn rr3_wslot_chk(slot: Rr3Slot) -> Result<(), String> {
         return Ok(());
     }
     Err("拒绝写入 rr_factory：恢复出厂分区只读，不作为升级目标".into())
+}
+
+/// 测试构建判定：debug 构建，或发布构建下由部署侧/CI 显式注入
+/// `RR3_OTA_TEST_ALLOW_REGULAR=1`（主机面冒烟用普通文件模拟槽位；rrd spawn 白名单
+/// 不转发该变量，客户端无法经 ctl.ota 注入，生产缺省拒绝）。
+fn rr3_slot_test_build() -> bool {
+    cfg!(debug_assertions)
+        || std::env::var("RR3_OTA_TEST_ALLOW_REGULAR").is_ok_and(|v| v == "1")
 }
 
 /// 块设备判定（非 unix 平台只有普通文件形态）。
