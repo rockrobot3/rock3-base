@@ -352,7 +352,7 @@ fn online_upgrade_requires_confirm() {
         "--altcmd",
         "run altbootcmd",
     ]);
-    let (msg, code) = rr3_cmd_online_upgrade(&args).expect_err("缺 confirm 必须拒");
+    let (msg, code) = rr3_cmd_online(&args).expect_err("缺 confirm 必须拒");
     assert_eq!(code, ExitCode::from(2));
     assert!(msg.contains("--confirm"), "拒因: {msg}");
 }
@@ -361,7 +361,7 @@ fn online_upgrade_requires_confirm() {
 #[test]
 fn online_upgrade_rejects_out_dir() {
     let args = v(&["--out-dir", "/tmp/x"]);
-    let (msg, code) = rr3_cmd_online_upgrade(&args).expect_err("--out-dir 必须拒");
+    let (msg, code) = rr3_cmd_online(&args).expect_err("--out-dir 必须拒");
     assert_eq!(code, ExitCode::from(2));
     assert!(msg.contains("--out-dir"), "拒因: {msg}");
 }

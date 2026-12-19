@@ -10,7 +10,7 @@
 //! 静默吞掉）。
 
 use super::super::*;
-use std::process::Command;
+use std::process::{Command, Output};
 
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。
 const RR3_OTA_KEYS: [&str; 17] = [
@@ -33,6 +33,28 @@ const RR3_OTA_KEYS: [&str; 17] = [
     "confirm",
 ];
 
+/// 必填项 → CLI flag 表（顺序即送出顺序）。
+const RR3_OTA_REQ: [(&str, &str); 8] = [
+    ("url", "--url"),
+    ("platform", "--platform"),
+    ("board", "--board"),
+    ("version", "--version"),
+    ("bootconf", "--bootconf"),
+    ("env", "--env"),
+    ("cmdline", "--cmdline"),
+    ("altcmd", "--altcmd"),
+];
+
+/// 可写槽位白名单（rr_factory 只读，不可作升级目标）。
+const RR3_OTA_SLOTS: [&str; 2] = ["rr_a", "rr_b"];
+
+type Rr3OtaRes<T> = Result<T, (Rr3StatusCode, String)>;
+
+/// 参数面非法（Invalid）错误构造。
+fn rr3_ota_err(msg: impl Into<String>) -> (Rr3StatusCode, String) {
+    (Rr3StatusCode::Invalid, msg.into())
+}
+
 /// 工具路径：默认装机路径，env `RR3_OTA_CTL` 可覆盖（测试/排障）。
 fn rr3_ota_bin() -> String {
     std::env::var("RR3_OTA_CTL")
@@ -42,69 +64,139 @@ fn rr3_ota_bin() -> String {
 }
 
 /// 参数对象必须只含白名单键。
-fn rr3_ota_keys(params: &Value) -> Result<(), (Rr3StatusCode, String)> {
+fn rr3_ota_keys(params: &Value) -> Rr3OtaRes<()> {
     let Some(obj) = params.as_object() else {
-        return Err((
-            Rr3StatusCode::Invalid,
-            "ota 参数必须是 JSON 对象".to_string(),
-        ));
+        return Err(rr3_ota_err("ota 参数必须是 JSON 对象"));
     };
-    for k in obj.keys() {
-        if !RR3_OTA_KEYS.contains(&k.as_str()) {
-            return Err((
-                Rr3StatusCode::Invalid,
-                format!("ota 未知参数键 {k}（在册：{}）", RR3_OTA_KEYS.join("/")),
-            ));
-        }
-    }
-    Ok(())
+    obj.keys()
+        .find(|k| !RR3_OTA_KEYS.contains(&k.as_str()))
+        .map_or(Ok(()), |k| {
+            Err(rr3_ota_err(format!(
+                "ota 未知参数键 {k}（在册：{}）",
+                RR3_OTA_KEYS.join("/")
+            )))
+        })
 }
 
 /// 必填非空字符串。
-fn rr3_ota_str(params: &Value, key: &str) -> Result<String, (Rr3StatusCode, String)> {
+fn rr3_ota_str(params: &Value, key: &str) -> Rr3OtaRes<String> {
     params
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| {
-            (
-                Rr3StatusCode::Invalid,
-                format!("ota 缺必填参数 {key}（非空字符串）"),
-            )
-        })
+        .ok_or_else(|| rr3_ota_err(format!("ota 缺必填参数 {key}（非空字符串）")))
 }
 
 /// 可选非空字符串（缺席/null 为 None；类型错即拒）。
-fn rr3_ota_opt_str(params: &Value, key: &str) -> Result<Option<String>, (Rr3StatusCode, String)> {
-    match params.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
-        Some(_) => Err((
-            Rr3StatusCode::Invalid,
-            format!("ota 参数 {key} 必须是非空字符串"),
-        )),
+fn rr3_ota_opt_str(params: &Value, key: &str) -> Rr3OtaRes<Option<String>> {
+    let raw = params.get(key);
+    if raw.is_none() | matches!(raw, Some(Value::Null)) {
+        return Ok(None);
     }
+    raw.and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| Some(s.to_string()))
+        .ok_or_else(|| rr3_ota_err(format!("ota 参数 {key} 必须是非空字符串")))
+}
+
+/// 追加一对 `--flag value`。
+fn rr3_ota_push(args: &mut Vec<String>, flag: &str, val: String) {
+    args.push(flag.to_string());
+    args.push(val);
+}
+
+/// 按表取必填项并展开成 `--flag value` 列表。
+fn rr3_ota_pairs(params: &Value, table: &[(&str, &str)]) -> Rr3OtaRes<Vec<String>> {
+    let mut out = Vec::new();
+    for (key, flag) in table {
+        rr3_ota_push(&mut out, flag, rr3_ota_str(params, key)?);
+    }
+    Ok(out)
 }
 
 /// 二选一参数：返回 (flag, value)；缺一多一都拒。
-fn rr3_ota_one_of(
-    params: &Value,
-    a: &str,
-    b: &str,
-) -> Result<(String, String), (Rr3StatusCode, String)> {
-    match (rr3_ota_opt_str(params, a)?, rr3_ota_opt_str(params, b)?) {
-        (Some(v), None) => Ok((format!("--{}", a.replace('_', "-")), v)),
-        (None, Some(v)) => Ok((format!("--{}", b.replace('_', "-")), v)),
-        _ => Err((
-            Rr3StatusCode::Invalid,
-            format!("ota 参数 --{a} 与 --{b} 必须二选一"),
-        )),
+fn rr3_ota_one_of(params: &Value, a: &str, b: &str) -> Rr3OtaRes<(String, String)> {
+    let av = rr3_ota_opt_str(params, a)?;
+    let bv = rr3_ota_opt_str(params, b)?;
+    if av.is_some() == bv.is_some() {
+        return Err(rr3_ota_err(format!("ota 参数 --{a} 与 --{b} 必须二选一")));
     }
+    let (key, val) = av
+        .map(|v| (a, v))
+        .unwrap_or_else(|| (b, bv.unwrap_or_default()));
+    Ok((format!("--{}", key.replace('_', "-")), val))
+}
+
+/// 校验二选一参数并追加到参数表。
+fn rr3_ota_pair(args: &mut Vec<String>, params: &Value, a: &str, b: &str) -> Rr3OtaRes<()> {
+    rr3_ota_one_of(params, a, b).map(|(flag, val)| rr3_ota_push(args, &flag, val))
+}
+
+/// 降级开关：缺席/null 为 false，非布尔即拒。
+fn rr3_ota_allow(params: &Value) -> Rr3OtaRes<bool> {
+    let raw = params.get("allow_downgrade");
+    if raw.is_none() | matches!(raw, Some(Value::Null)) {
+        return Ok(false);
+    }
+    raw.and_then(Value::as_bool)
+        .ok_or_else(|| rr3_ota_err("ota 参数 allow_downgrade 必须是布尔值"))
+}
+
+/// 降级相关参数：current_version/allow_downgrade 成对校验并追加。
+fn rr3_ota_down(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
+    let current = rr3_ota_opt_str(params, "current_version")?;
+    let allow = rr3_ota_allow(params)?;
+    if allow & current.is_none() {
+        return Err(rr3_ota_err(
+            "ota 参数 allow_downgrade=true 必须同时给 current_version",
+        ));
+    }
+    if let Some(v) = current {
+        rr3_ota_push(args, "--current-version", v);
+    }
+    if allow {
+        args.push("--allow-downgrade".to_string());
+    }
+    Ok(())
+}
+
+/// 目标槽位：只收 rr_a/rr_b（rr_factory 只读不可写）。
+fn rr3_ota_slot(params: &Value) -> Rr3OtaRes<String> {
+    let slot = rr3_ota_str(params, "slot")?;
+    if RR3_OTA_SLOTS.contains(&slot.as_str()) {
+        return Ok(slot);
+    }
+    Err(rr3_ota_err(format!(
+        "ota 参数 slot 只收 rr_a|rr_b（收到 {slot}；rr_factory 只读不可写）"
+    )))
+}
+
+/// 回滚上限：必须是 >=1 的 u32 无符号整数。
+fn rr3_ota_limit(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
+    let raw = params.get("limit").and_then(Value::as_u64).unwrap_or(0);
+    if !(1..=u32::MAX as u64).contains(&raw) {
+        return Err(rr3_ota_err("ota 参数 limit 必须是 >=1 的无符号整数"));
+    }
+    rr3_ota_push(args, "--limit", raw.to_string());
+    Ok(())
+}
+
+/// 拼装 `rr3-ota-ctl online-upgrade` 参数（全部来自已校验参数面）。
+fn rr3_ota_args(params: &Value) -> Rr3OtaRes<Vec<String>> {
+    let mut args = vec!["online-upgrade".to_string()];
+    args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ)?);
+    rr3_ota_down(&mut args, params)?;
+    rr3_ota_pair(&mut args, params, "pub", "pub_dir")?;
+    rr3_ota_push(&mut args, "--slot", rr3_ota_slot(params)?);
+    rr3_ota_pair(&mut args, params, "slot_dev", "dev_dir")?;
+    rr3_ota_limit(&mut args, params)?;
+    args.push("--confirm".to_string());
+    Ok(args)
 }
 
 /// 确认门：必须显式 `confirm: true`，否则 Permission 拒并留痕。
-fn rr3_ota_confirm(params: &Value) -> Result<(), (Rr3StatusCode, String)> {
+fn rr3_ota_confirm(params: &Value) -> Rr3OtaRes<()> {
     if params.get("confirm") == Some(&Value::Bool(true)) {
         return Ok(());
     }
@@ -115,114 +207,38 @@ fn rr3_ota_confirm(params: &Value) -> Result<(), (Rr3StatusCode, String)> {
     ))
 }
 
-/// 拼装 `rr3-ota-ctl online-upgrade` 参数（全部来自已校验参数面）。
-fn rr3_ota_args(params: &Value) -> Result<Vec<String>, (Rr3StatusCode, String)> {
-    let mut args = vec!["online-upgrade".to_string()];
-    rr3_ota_push(&mut args, "--url", rr3_ota_str(params, "url")?);
-    rr3_ota_push(&mut args, "--platform", rr3_ota_str(params, "platform")?);
-    rr3_ota_push(&mut args, "--board", rr3_ota_str(params, "board")?);
-    rr3_ota_push(&mut args, "--version", rr3_ota_str(params, "version")?);
-    let current = rr3_ota_opt_str(params, "current_version")?;
-    if let Some(v) = &current {
-        rr3_ota_push(&mut args, "--current-version", v.clone());
-    }
-    let allow = match params.get("allow_downgrade") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => {
-            return Err((
-                Rr3StatusCode::Invalid,
-                "ota 参数 allow_downgrade 必须是布尔值".to_string(),
-            ));
-        }
-    };
-    if allow && current.is_none() {
-        return Err((
-            Rr3StatusCode::Invalid,
-            "ota 参数 allow_downgrade=true 必须同时给 current_version".to_string(),
-        ));
-    }
-    if allow {
-        args.push("--allow-downgrade".to_string());
-    }
-    let (pf, pv) = rr3_ota_one_of(params, "pub", "pub_dir")?;
-    rr3_ota_push(&mut args, &pf, pv);
-    let slot = rr3_ota_str(params, "slot")?;
-    if slot != "rr_a" && slot != "rr_b" {
-        return Err((
-            Rr3StatusCode::Invalid,
-            format!("ota 参数 slot 只收 rr_a|rr_b（收到 {slot}；rr_factory 只读不可写）"),
-        ));
-    }
-    rr3_ota_push(&mut args, "--slot", slot);
-    let (df, dv) = rr3_ota_one_of(params, "slot_dev", "dev_dir")?;
-    rr3_ota_push(&mut args, &df, dv);
-    rr3_ota_push(&mut args, "--bootconf", rr3_ota_str(params, "bootconf")?);
-    rr3_ota_push(&mut args, "--env", rr3_ota_str(params, "env")?);
-    rr3_ota_push(&mut args, "--cmdline", rr3_ota_str(params, "cmdline")?);
-    rr3_ota_push(&mut args, "--altcmd", rr3_ota_str(params, "altcmd")?);
-    let limit = params
-        .get("limit")
-        .and_then(Value::as_u64)
-        .filter(|n| *n >= 1 && *n <= u32::MAX as u64)
-        .ok_or_else(|| {
-            (
-                Rr3StatusCode::Invalid,
-                "ota 参数 limit 必须是 >=1 的无符号整数".to_string(),
-            )
-        })?;
-    rr3_ota_push(&mut args, "--limit", limit.to_string());
-    args.push("--confirm".to_string());
-    Ok(args)
-}
-
-/// 追加一对 `--flag value`。
-fn rr3_ota_push(args: &mut Vec<String>, flag: &str, val: String) {
-    args.push(flag.to_string());
-    args.push(val);
-}
-
 /// URL 只取 scheme+host 进日志（userinfo/查询串可能带凭据，一律剥离）。
 fn rr3_ota_url_host(url: &str) -> String {
-    match url.split_once("://") {
-        Some((s, rest)) => {
-            let auth = rest.split('/').next().unwrap_or("");
-            let host = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
-            format!("{s}://{host}")
-        }
-        None => "<非法 URL>".to_string(),
+    let Some((s, rest)) = url.split_once("://") else {
+        return "<非法 URL>".to_string();
+    };
+    let auth = rest.split('/').next().unwrap_or("");
+    let host = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
+    format!("{s}://{host}")
+}
+
+/// 启动子进程（无 shell；失败映射 Permission）。
+fn rr3_ota_spawn(bin: &str, args: &[String]) -> Rr3OtaRes<Output> {
+    Command::new(bin).args(args).output().map_err(|e| {
+        rr3_log(&format!("ctl.ota 执行失败：无法启动 {bin}（{e}）"));
+        (
+            Rr3StatusCode::Permission,
+            format!("ota 无法执行 {bin}：{e}"),
+        )
+    })
+}
+
+/// 子进程退出码 → 业务码（2=用法错→Invalid；其余拒→Permission）。
+fn rr3_ota_code(out: &Output) -> Rr3StatusCode {
+    if out.status.code() == Some(2) {
+        Rr3StatusCode::Invalid
+    } else {
+        Rr3StatusCode::Permission
     }
 }
 
-/// `ctl.ota`：校验 → 委托 `rr3-ota-ctl online-upgrade` → 映射退出码。
-pub(super) fn rr3_ctl_ota(
-    _ctx: &Rr3ConnCtx,
-    params: &Value,
-) -> Result<Value, (Rr3StatusCode, String)> {
-    rr3_ota_keys(params)?;
-    rr3_ota_confirm(params)?;
-    let args = rr3_ota_args(params)?;
-    let bin = rr3_ota_bin();
-    let host = rr3_ota_url_host(params.get("url").and_then(Value::as_str).unwrap_or(""));
-    rr3_log(&format!(
-        "ctl.ota 发起在线升级（host={host} platform={} version={} slot={}）",
-        params
-            .get("platform")
-            .and_then(Value::as_str)
-            .unwrap_or("?"),
-        params.get("version").and_then(Value::as_str).unwrap_or("?"),
-        params.get("slot").and_then(Value::as_str).unwrap_or("?"),
-    ));
-    let out = match Command::new(&bin).args(&args).output() {
-        Ok(o) => o,
-        Err(e) => {
-            rr3_log(&format!("ctl.ota 执行失败：无法启动 {bin}（{e}）"));
-            return Err((
-                Rr3StatusCode::Permission,
-                format!("ota 无法执行 {bin}：{e}"),
-            ));
-        }
-    };
+/// 子进程输出 → 成功回执或拒因。
+fn rr3_ota_reply(out: Output) -> Rr3OtaRes<Value> {
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     if out.status.success() {
@@ -232,14 +248,41 @@ pub(super) fn rr3_ctl_ota(
         ));
         return Ok(json!({"ok": true, "message": stdout}));
     }
-    let msg = if stderr.is_empty() { stdout } else { stderr };
-    let code = if out.status.code() == Some(2) {
-        Rr3StatusCode::Invalid
-    } else {
-        Rr3StatusCode::Permission
-    };
+    let msg = [stderr, stdout]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
+    let code = rr3_ota_code(&out);
     rr3_log(&format!("ctl.ota 在线升级被拒（code={code:?}）：{msg}"));
     Err((code, format!("OTA 在线升级被拒：{msg}")))
+}
+
+/// 发起日志（只记 host 与关键字段，不记 URL 查询串/凭据）。
+fn rr3_ota_log_start(params: &Value) {
+    let host = rr3_ota_url_host(params.get("url").and_then(Value::as_str).unwrap_or(""));
+    let field = |k: &str| {
+        params
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_string()
+    };
+    rr3_log(&format!(
+        "ctl.ota 发起在线升级（host={host} platform={} version={} slot={}）",
+        field("platform"),
+        field("version"),
+        field("slot")
+    ));
+}
+
+/// `ctl.ota`：校验 → 委托 `rr3-ota-ctl online-upgrade` → 映射退出码。
+pub(super) fn rr3_ctl_ota(_ctx: &Rr3ConnCtx, params: &Value) -> Rr3OtaRes<Value> {
+    rr3_ota_keys(params)?;
+    rr3_ota_confirm(params)?;
+    let args = rr3_ota_args(params)?;
+    rr3_ota_log_start(params);
+    let out = rr3_ota_spawn(&rr3_ota_bin(), &args)?;
+    rr3_ota_reply(out)
 }
 
 #[cfg(test)]

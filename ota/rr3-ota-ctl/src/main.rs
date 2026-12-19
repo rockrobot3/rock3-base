@@ -53,30 +53,42 @@ fn main() -> ExitCode {
     }
 }
 
+/// 槽位/引导子命令表（进 bootconf_cmd）。
+const BOOT_CMDS: [&str; 3] = ["switch", "factory", "rollback"];
+/// 制品签名子命令表（进 sign_cmd）。
+const SIGN_CMDS: [&str; 5] = ["keypub", "manifest", "sign", "verify", "install"];
+/// 独立子命令表（命令名 → 处理函数）。
+type Rr3CmdFn = fn(&[String]) -> Result<String, (String, ExitCode)>;
+const RR3_CMDS: [(&str, Rr3CmdFn); 3] = [
+    ("upgrade", upgrade_cmd::rr3_cmd_upgrade),
+    ("fetch", fetch_cmd::rr3_cmd_fetch),
+    ("online-upgrade", fetch_cmd::rr3_cmd_online),
+];
+const RR3_SUBCMDS: &str =
+    "slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade";
+
 /// 两级分派：槽位/引导面进 bootconf_cmd，制品签名面进 sign_cmd；未知子命令一次点名。
 fn rr3_dispatch(argv: &[String]) -> Result<String, (String, ExitCode)> {
-    match argv.first().map(String::as_str) {
-        Some("slots") => {
-            rr3_print_slots();
-            Ok(String::new())
-        }
-        Some(cmd @ ("switch" | "factory" | "rollback")) => {
-            bootconf_cmd::rr3_dispatch(cmd, &argv[1..])
-        }
-        Some(cmd @ ("keypub" | "manifest" | "sign" | "verify" | "install")) => {
-            sign_cmd::rr3_dispatch(cmd, &argv[1..])
-        }
-        Some("upgrade") => upgrade_cmd::rr3_cmd_upgrade(&argv[1..]),
-        Some("fetch") => fetch_cmd::rr3_cmd_fetch(&argv[1..]),
-        Some("online-upgrade") => fetch_cmd::rr3_cmd_online_upgrade(&argv[1..]),
-        Some(other) => Err(args::rr3_use(format!(
-            "未知子命令 {other:?}（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade）"
-        ))),
-        None => Err(args::rr3_use(
-            "缺子命令（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade）"
-                .into(),
-        )),
+    let Some(cmd) = argv.first().map(String::as_str) else {
+        return Err(args::rr3_use(format!("缺子命令（在册：{RR3_SUBCMDS}）")));
+    };
+    let rest = &argv[1..];
+    if cmd == "slots" {
+        rr3_print_slots();
+        return Ok(String::new());
     }
+    if let Some(f) = RR3_CMDS.iter().find(|(n, _)| *n == cmd).map(|(_, f)| *f) {
+        return f(rest);
+    }
+    if BOOT_CMDS.contains(&cmd) {
+        return bootconf_cmd::rr3_dispatch(cmd, rest);
+    }
+    if SIGN_CMDS.contains(&cmd) {
+        return sign_cmd::rr3_dispatch(cmd, rest);
+    }
+    Err(args::rr3_use(format!(
+        "未知子命令 {cmd:?}（在册：{RR3_SUBCMDS}）"
+    )))
 }
 
 #[cfg(test)]
