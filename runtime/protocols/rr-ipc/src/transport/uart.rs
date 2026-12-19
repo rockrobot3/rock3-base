@@ -20,11 +20,9 @@ use std::path::Path;
 /// 默认波特率（0.0.7 方案 §9.2：115200 起步）
 pub const RR3_UART_BAUD_DEFAULT: u32 = 115200;
 
-/// C `char`：Linux aarch64 上是无符号（char 无符号平台），x86_64-linux/macOS 有符号。
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-type CChar = u8;
-#[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
-type CChar = i8;
+/// C `char`：取平台真值（std::ffi::c_char 随目标 ABI 定符号——Linux aarch64/
+/// riscv64 等无符号平台为 u8，x86_64-linux/macOS 为 i8；手写 cfg 曾漏 riscv64）。
+type CChar = std::ffi::c_char;
 
 mod sys;
 use sys::*;
