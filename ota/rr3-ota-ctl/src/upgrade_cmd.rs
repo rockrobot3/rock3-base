@@ -15,12 +15,17 @@ use rr_ota::sign;
 use rr_ota::slot;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
+use crate::args::{rr3_flag, rr3_use, rr3_val_arg};
 use crate::bootconf_cmd::RR3_CFG_FILE_MAX;
 use crate::sign_cmd::{rr3_check_pkg, rr3_verify_args, Rr3Checked};
 
-/// cmdline 读取上界（内核启动行很短，16 KiB 已远大于实际）。
-const RR3_CMDLINE_MAX: u64 = 16 * 1024;
+mod cmdline;
+mod trust;
+pub(crate) use cmdline::rr3_up_active;
+use trust::{rr3_up_dev, rr3_up_test_flag, RR3_TEST_SLOT};
+
+/// 显式测试旗标（仅单元测试构建生效；生产面忽略）。
+const RR3_TEST_CMDLINE: &str = "--test-allow-cmdline";
 
 /// upgrade 参数面（验签参数走 [`rr3_verify_args`] 复用，不另抄一份）。
 pub(crate) struct Rr3UpArgs {
@@ -31,6 +36,7 @@ pub(crate) struct Rr3UpArgs {
     cmdline: String,
     limit: u32,
     altcmd: String,
+    pub(crate) test_allow_cmdline: bool,
 }
 
 /// 抓取 `--slot`：在册标签映射槽位；不在册属用法错（exit 2）。
@@ -40,24 +46,8 @@ fn rr3_up_slot(args: &[String]) -> Result<Rr3Slot, (String, ExitCode)> {
     crate::bootconf_cmd::rr3_slot_arg(&raw).map_err(rr3_use)
 }
 
-/// 槽位设备来源：`--slot-dev <路径>` 与 `--dev-dir <目录>` 二选一（不缺省）。
-fn rr3_up_dev(args: &[String], slot: Rr3Slot) -> Result<slot::Rr3SlotDev, (String, ExitCode)> {
-    let dev_path = rr3_opt_arg(args, "--slot-dev").map_err(rr3_use)?;
-    let dev_dir = rr3_opt_arg(args, "--dev-dir").map_err(rr3_use)?;
-    let res = if let (Some(p), None) = (&dev_path, &dev_dir) {
-        slot::rr3_slot_dev_at(slot, Path::new(p))
-    } else if let (None, Some(d)) = (&dev_path, &dev_dir) {
-        slot::rr3_slot_dev_resolve(slot, Path::new(d))
-    } else {
-        return Err(rr3_use(
-            "upgrade 的 --slot-dev 与 --dev-dir 必须二选一（显式设备路径，或按标签查目录）".into(),
-        ));
-    };
-    res.map_err(rr3_up_deny)
-}
-
 /// 业务拒绝文案统一前缀（exit 1，区别于用法错 exit 2）。
-fn rr3_up_deny(msg: String) -> (String, ExitCode) {
+pub(super) fn rr3_up_deny(msg: String) -> (String, ExitCode) {
     (format!("拒绝升级：{msg}"), ExitCode::from(1))
 }
 
@@ -94,10 +84,11 @@ fn rr3_up_fields(args: &[String]) -> Result<[String; 4], (String, ExitCode)> {
         .map_err(|_| rr3_use("upgrade 参数面内部计数不符".into()))
 }
 
-/// 参数面解析（全部纯解析，不碰任何路径）。
+/// 参数面解析（路径值域校验按受控表；解析与执行共用同一入参）。
 pub(crate) fn rr3_up_args(args: &[String]) -> Result<Rr3UpArgs, (String, ExitCode)> {
     let slot = rr3_up_slot(args)?;
-    let dev = rr3_up_dev(args, slot)?;
+    let allow_regular = rr3_up_test_flag(args, RR3_TEST_SLOT);
+    let dev = rr3_up_dev(args, slot, allow_regular)?;
     let [bootconf, env_cfg, cmdline, altcmd] = rr3_up_fields(args)?;
     let limit = rr3_up_limit(args)?;
     Ok(Rr3UpArgs {
@@ -108,6 +99,7 @@ pub(crate) fn rr3_up_args(args: &[String]) -> Result<Rr3UpArgs, (String, ExitCod
         cmdline,
         limit,
         altcmd,
+        test_allow_cmdline: rr3_up_test_flag(args, RR3_TEST_CMDLINE),
     })
 }
 
@@ -122,19 +114,17 @@ pub(crate) fn rr3_up_confirm(args: &[String]) -> Result<(), (String, ExitCode)> 
 }
 
 /// 读有界文本（cmdline/引导配置共用；失败点名对象与路径）。
-fn rr3_up_read_text(path: &Path, max: u64, what: &str) -> Result<String, (String, ExitCode)> {
+pub(super) fn rr3_up_read_text(
+    path: &Path,
+    max: u64,
+    what: &str,
+) -> Result<String, (String, ExitCode)> {
     rr_ipc::read::rr3_text_read(path, max).map_err(|e| {
         (
             format!("读 {what} {} 失败：{e}", path.display()),
             ExitCode::from(1),
         )
     })
-}
-
-/// 读 cmdline 定运行槽（权威来源；rr_factory 运行态由写槽门拒绝）。
-pub(crate) fn rr3_up_active(path: &Path) -> Result<Rr3Slot, (String, ExitCode)> {
-    let text = rr3_up_read_text(path, RR3_CMDLINE_MAX, "cmdline")?;
-    bootconf::rr3_cmdline_slot(&text).map_err(rr3_up_deny)
 }
 
 /// 读引导配置并核对当前槽与运行槽一致（防配置漂移/上次切换未重启）。
@@ -282,7 +272,7 @@ pub(crate) fn rr3_cmd_upgrade(args: &[String]) -> Result<String, (String, ExitCo
     rr3_up_confirm(args)?;
     let a = rr3_up_args(args)?;
     let c = rr3_check_pkg(&va)?;
-    let active = rr3_up_active(Path::new(&a.cmdline))?;
+    let active = rr3_up_active(Path::new(&a.cmdline), a.test_allow_cmdline)?;
     let conf_text = rr3_up_conf(Path::new(&a.bootconf), active)?;
     rr3_up_exec(&a, &c, active, &conf_text)
 }

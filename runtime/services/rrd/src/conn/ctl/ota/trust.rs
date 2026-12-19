@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `ctl.ota` 受控值域表（路径前缀 / 公钥目录 / URL host 允许表）。
+//!
+//! 策略来自装配数据注入的环境变量（不在判据里硬编码装机路径）：
+//! `RR3_OTA_TRUST_BOOTCONF` / `RR3_OTA_TRUST_ENV` / `RR3_OTA_TRUST_CMDLINE` /
+//! `RR3_OTA_TRUST_KEYS` / `RR3_OTA_TRUST_SLOT_DEV`（冒号分隔目录前缀）与
+//! `RR3_OTA_TRUST_HOSTS`（逗号分隔 host）。缺表即空表，未知目录/主机一律
+//! Invalid 拒（fail-closed）。
+
+use std::path::{Component, Path, PathBuf};
+
+use super::{rr3_ota_err, Rr3OtaRes};
+
+/// 环境变量键（装配数据注入面；与 rr3-ota-ctl 同口径）。
+const RR3_TRUST_BOOTCONF: &str = "RR3_OTA_TRUST_BOOTCONF";
+const RR3_TRUST_ENV: &str = "RR3_OTA_TRUST_ENV";
+const RR3_TRUST_CMDLINE: &str = "RR3_OTA_TRUST_CMDLINE";
+const RR3_TRUST_KEYS: &str = "RR3_OTA_TRUST_KEYS";
+const RR3_TRUST_SLOT_DEV: &str = "RR3_OTA_TRUST_SLOT_DEV";
+const RR3_TRUST_HOSTS: &str = "RR3_OTA_TRUST_HOSTS";
+
+/// 受控值域表（装配数据注入；空表不放行）。
+#[derive(Debug, Clone, Default)]
+pub(super) struct Rr3OtaTrust {
+    pub(super) bootconf: Vec<PathBuf>,
+    pub(super) env: Vec<PathBuf>,
+    pub(super) cmdline: Vec<PathBuf>,
+    pub(super) keys: Vec<PathBuf>,
+    pub(super) slot_dev: Vec<PathBuf>,
+    pub(super) hosts: Vec<String>,
+    pub(super) require_root_keys: bool,
+}
+
+impl Rr3OtaTrust {
+    /// 从装配环境变量装载受控表；生产面恒要求密钥目录 root 属主。
+    pub(super) fn rr3_from_env() -> Self {
+        Self {
+            bootconf: rr3_env_paths(RR3_TRUST_BOOTCONF),
+            env: rr3_env_paths(RR3_TRUST_ENV),
+            cmdline: rr3_env_paths(RR3_TRUST_CMDLINE),
+            keys: rr3_env_paths(RR3_TRUST_KEYS),
+            slot_dev: rr3_env_paths(RR3_TRUST_SLOT_DEV),
+            hosts: rr3_env_hosts(RR3_TRUST_HOSTS),
+            require_root_keys: true,
+        }
+    }
+
+    /// 按参数键校验值域：路径键验受控目录前缀，url 验 https+host 允许表。
+    pub(super) fn rr3_val_chk(&self, key: &str, val: &str) -> Rr3OtaRes<()> {
+        match key {
+            "url" => self.rr3_url_chk(val),
+            "bootconf" => self.rr3_path_chk(key, val, &self.bootconf).map(|_| ()),
+            "env" => self.rr3_path_chk(key, val, &self.env).map(|_| ()),
+            "cmdline" => self.rr3_path_chk(key, val, &self.cmdline).map(|_| ()),
+            "pub" | "pub_dir" => self.rr3_key_chk(key, val),
+            "slot_dev" | "dev_dir" => self.rr3_path_chk(key, val, &self.slot_dev).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+
+    /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀。
+    fn rr3_path_chk(&self, key: &str, raw: &str, dirs: &[PathBuf]) -> Rr3OtaRes<PathBuf> {
+        let p = rr3_lex(raw).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
+        let resolved =
+            rr3_resolve(&p).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
+        rr3_match(&resolved, dirs, key).map_err(rr3_ota_err)
+    }
+
+    /// 公钥路径：受控密钥目录前缀 + 目录 root 属主/不可被组其他写。
+    fn rr3_key_chk(&self, key: &str, raw: &str) -> Rr3OtaRes<()> {
+        let base = self.rr3_path_chk(key, raw, &self.keys)?;
+        rr3_dir_chk(&base, self.require_root_keys).map_err(rr3_ota_err)
+    }
+
+    /// URL：只收 https，host 必须在装配数据允许表内。
+    fn rr3_url_chk(&self, raw: &str) -> Rr3OtaRes<()> {
+        let Some(rest) = raw.strip_prefix("https://") else {
+            return Err(rr3_ota_err(format!(
+                "ota 参数 url 只收 https://（拒 http:// 等其它 scheme，收到 {raw}）"
+            )));
+        };
+        if rest
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        {
+            return Err(rr3_ota_err("ota 参数 url 不得含空白或控制字符"));
+        }
+        let host = rr3_url_host(rest)
+            .ok_or_else(|| rr3_ota_err(format!("ota 参数 url 缺合法 host（收到 {raw}）")))?;
+        if self.hosts.is_empty() {
+            return Err(rr3_ota_err(
+                "ota 参数 url 的 host 允许表为空（装配数据未注入，fail-closed 拒）",
+            ));
+        }
+        if self.hosts.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
+            return Ok(());
+        }
+        Err(rr3_ota_err(format!(
+            "ota 参数 url host {host} 不在装配数据 host 允许表内"
+        )))
+    }
+}
+
+/// 环境变量路径表（冒号分隔；空项丢弃）。
+fn rr3_env_paths(var: &str) -> Vec<PathBuf> {
+    std::env::var(var)
+        .ok()
+        .map(|v| {
+            v.split(':')
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 环境变量 host 允许表（逗号分隔；小写归一）。
+fn rr3_env_hosts(var: &str) -> Vec<String> {
+    std::env::var(var)
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 词法门：必须绝对路径、拒 NUL 与 `..` 穿越分量。
+fn rr3_lex(raw: &str) -> Result<PathBuf, String> {
+    if raw.contains('\0') {
+        return Err("ota 路径含 NUL 字符，拒绝".to_string());
+    }
+    let p = Path::new(raw);
+    if !p.is_absolute() {
+        return Err(format!("ota 路径 {raw} 必须是绝对路径"));
+    }
+    if p.components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("ota 路径 {raw} 含 .. 穿越分量，拒绝"));
+    }
+    Ok(p.to_path_buf())
+}
+
+/// 解析路径：存在则 canonicalize（跟符号链接）；不存在则解析父目录后拼文件名。
+fn rr3_resolve(p: &Path) -> Result<PathBuf, String> {
+    match std::fs::symlink_metadata(p) {
+        Ok(_) => std::fs::canonicalize(p)
+            .map_err(|e| format!("ota 路径 {} 解析符号链接失败：{e}", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => rr3_resolve_missing(p),
+        Err(e) => Err(format!("ota 路径 {} 不可访问：{e}", p.display())),
+    }
+}
+
+/// 目标尚未创建：父目录必须存在且可解析，再拼上原文件名。
+fn rr3_resolve_missing(p: &Path) -> Result<PathBuf, String> {
+    let parent = p
+        .parent()
+        .ok_or_else(|| format!("ota 路径 {} 没有父目录", p.display()))?;
+    let name = p
+        .file_name()
+        .ok_or_else(|| format!("ota 路径 {} 没有文件名", p.display()))?;
+    let base = std::fs::canonicalize(parent)
+        .map_err(|e| format!("ota 路径 {} 的父目录不可解析：{e}", p.display()))?;
+    Ok(base.join(name))
+}
+
+/// 前缀门：解析后的路径必须落在任一受控目录下；空表不放行。
+fn rr3_match(resolved: &Path, dirs: &[PathBuf], key: &str) -> Result<PathBuf, String> {
+    if dirs.is_empty() {
+        return Err(format!(
+            "ota 参数 {key} 的受控目录表为空（装配数据未注入，fail-closed 拒）"
+        ));
+    }
+    for dir in dirs {
+        let Ok(base) = std::fs::canonicalize(dir) else {
+            continue;
+        };
+        if resolved.starts_with(&base) {
+            return Ok(base);
+        }
+    }
+    Err(format!(
+        "ota 参数 {key} 路径 {} 不在受控目录前缀表内（来源校验拒绝）",
+        resolved.display()
+    ))
+}
+
+/// 密钥目录属主/权限判据（纯函数便于正反例对拍）。
+pub(super) fn rr3_dir_meta_chk(uid: u32, mode: u32, require_root: bool) -> Result<(), String> {
+    if require_root && uid != 0 {
+        return Err(format!(
+            "受控密钥目录非 root 属主（uid={uid}），拒客户端自签公钥路径"
+        ));
+    }
+    if mode & 0o022 != 0 {
+        return Err(format!(
+            "受控密钥目录可被组/其他写（mode={:o}），拒用",
+            mode & 0o777
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn rr3_dir_chk(dir: &Path, require_root: bool) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let md = std::fs::metadata(dir)
+        .map_err(|e| format!("受控密钥目录 {} 不可读：{e}", dir.display()))?;
+    rr3_dir_meta_chk(md.uid(), md.mode(), require_root)
+        .map_err(|e| format!("受控密钥目录 {}：{e}", dir.display()))
+}
+
+#[cfg(not(unix))]
+fn rr3_dir_chk(dir: &Path, require_root: bool) -> Result<(), String> {
+    if require_root {
+        return Err(format!(
+            "受控密钥目录 {} 无法校验 root 属主（非 unix 平台）",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
+/// URL authority → 小写 host（剥离 userinfo 与端口；支持 `[IPv6]`）。
+fn rr3_url_host(rest: &str) -> Option<String> {
+    let auth = rest.split('/').next()?;
+    if auth.is_empty() {
+        return None;
+    }
+    let hostport = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
+    let host = if let Some(v6) = hostport.strip_prefix('[') {
+        format!("[{}]", v6.split(']').next()?)
+    } else {
+        hostport.split(':').next()?.to_string()
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}

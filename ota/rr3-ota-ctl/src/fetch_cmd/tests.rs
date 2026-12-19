@@ -354,8 +354,26 @@ fn online_upgrade_requires_confirm() {
         "run altbootcmd",
     ]);
     let (msg, code) = rr3_cmd_online(&args).expect_err("缺 confirm 必须拒");
-    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(code, ExitCode::from(2), "拒因: {msg}");
     assert!(msg.contains("--confirm"), "拒因: {msg}");
+}
+
+/// 生产信任面负例：http 拒、未知 host 拒、客户端可写目录公钥拒；受控 host 正例过。
+#[test]
+fn trust_rejects_prod_scheme_host_and_pub() {
+    let trust = Rr3FetchTrust {
+        hosts: vec!["ghcr.io".into()],
+        allow_http: false,
+        key_dirs: vec![PathBuf::from("/nonexistent-rr3-keys")],
+        require_root_keys: true,
+    };
+    assert!(trust.rr3_url_chk("http://ghcr.io/x").is_err());
+    let e = trust.rr3_url_chk("https://evil.test/x").unwrap_err().0;
+    assert!(e.contains("允许表"), "拒因: {e}");
+    assert!(trust.rr3_url_chk("https://ghcr.io/x").is_ok());
+    let evil = std::env::temp_dir().join("rr3-ota-evil.pub");
+    let e = trust.rr3_key_chk("pub", &evil).unwrap_err().0;
+    assert!(e.contains("受控密钥目录"), "拒因: {e}");
 }
 
 /// online-upgrade 拒 --out-dir（临时目录由工具独占管理）。

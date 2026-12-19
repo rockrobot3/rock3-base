@@ -61,7 +61,8 @@ fn resolve_by_label() {
     std::os::unix::fs::symlink(&slot_b, &link).unwrap();
     #[cfg(not(unix))]
     fs::copy(&slot_b, &link).unwrap();
-    let dev = rr3_slot_dev_resolve(Rr3Slot::SlotB, &dev_dir).expect("按标签解析 rr_b");
+    let dev = rr3_slot_res_test(Rr3Slot::SlotB, &dev_dir, true)
+        .expect("按标签解析 rr_b");
     assert_eq!(dev.rr3_dev_slot(), Rr3Slot::SlotB);
     assert_eq!(dev.rr3_dev_path(), dev_dir.join("rr_b"));
     let err = rr3_slot_dev_resolve(Rr3Slot::SlotA, &dev_dir).unwrap_err();
@@ -76,14 +77,27 @@ fn reject_bad_kind() {
     let dir = tmp.0.join("sub");
     fs::create_dir_all(&dir).unwrap();
     let err = rr3_slot_dev_at(Rr3Slot::SlotB, &dir).unwrap_err();
-    assert!(err.contains("不是块设备或普通文件"), "{err}");
+    assert!(err.contains("不是块设备"), "{err}");
+}
+
+/// 任意普通文件槽位：生产入口拒，显式测试旗标关掉也拒，目标零字节改动。
+#[test]
+fn reject_regular_file_prod() {
+    let tmp = TmpDir::new("regular");
+    let (_, slot_b, _) = fixture(&tmp.0, "b");
+    let before = fs::read(&slot_b).unwrap();
+    let err = rr3_slot_dev_at(Rr3Slot::SlotB, &slot_b).unwrap_err();
+    assert!(err.contains("普通文件") && err.contains("块设备"), "{err}");
+    let err = rr3_slot_dev_at_test(Rr3Slot::SlotB, &slot_b, false).unwrap_err();
+    assert!(err.contains("普通文件"), "{err}");
+    assert_eq!(fs::read(&slot_b).unwrap(), before, "被拒请求不得碰目标");
 }
 
 #[test]
 fn write_peer_ok() {
     let tmp = TmpDir::new("write");
     let (image, slot_b, _) = fixture(&tmp.0, "b");
-    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &slot_b).expect("显式槽位");
+    let dev = rr3_slot_dev_at_test(Rr3Slot::SlotB, &slot_b, true).expect("显式槽位");
     let m = img_manifest(IMG);
     let n = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).expect("写对侧槽");
     assert_eq!(n, IMG.len() as u64);
@@ -99,7 +113,7 @@ fn write_peer_ok() {
 fn reject_same_slot() {
     let tmp = TmpDir::new("active");
     let (image, slot_a, _) = fixture(&tmp.0, "a");
-    let dev = rr3_slot_dev_at(Rr3Slot::SlotA, &slot_a).unwrap();
+    let dev = rr3_slot_dev_at_test(Rr3Slot::SlotA, &slot_a, true).unwrap();
     let m = img_manifest(IMG);
     let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).unwrap_err();
     assert!(err.contains("拒绝写入当前运行槽"), "{err}");
@@ -116,7 +130,7 @@ fn reject_same_slot() {
 fn reject_src_cap() {
     let tmp = TmpDir::new("gate");
     let (image, slot_b, _) = fixture(&tmp.0, "b");
-    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &slot_b).unwrap();
+    let dev = rr3_slot_dev_at_test(Rr3Slot::SlotB, &slot_b, true).unwrap();
     let mut m = img_manifest(IMG);
     m.sha256[0] ^= 0x01;
     let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).unwrap_err();
@@ -125,7 +139,7 @@ fn reject_src_cap() {
 
     let small = tmp.0.join("small.slot");
     fs::write(&small, vec![0xAAu8; 4]).unwrap();
-    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &small).unwrap();
+    let dev = rr3_slot_dev_at_test(Rr3Slot::SlotB, &small, true).unwrap();
     let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &img_manifest(IMG)).unwrap_err();
     assert!(err.contains("容量不足"), "{err}");
     assert_eq!(fs::read(&small).unwrap(), vec![0xAAu8; 4], "容量不足不落槽");

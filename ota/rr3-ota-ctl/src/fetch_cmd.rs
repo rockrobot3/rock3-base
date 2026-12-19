@@ -24,7 +24,9 @@ use crate::upgrade_cmd::{
 };
 
 mod http;
+mod trust;
 use http::*;
+use trust::Rr3FetchTrust;
 
 /// 必填在线参数表（flag + 缺失点名文案）。
 const RR3_ONLINE_REQ: [(&str, &str); 4] = [
@@ -60,14 +62,30 @@ fn rr3_online_req(args: &[String]) -> Rr3Res<[String; 4]> {
     Ok(out)
 }
 
-/// 解析在线参数面（全部纯解析，不碰路径、不发网络）。
+/// 公钥来源：二选一解析后过装配受控密钥目录/root 属主校验。
+fn rr3_online_key_src(
+    args: &[String],
+    trust: &Rr3FetchTrust,
+) -> Rr3Res<(Option<PathBuf>, Option<PathBuf>)> {
+    let (pubkey, pub_dir) = rr3_key_src(args)?;
+    if let Some(p) = &pubkey {
+        trust.rr3_key_chk("pub", p)?;
+    }
+    if let Some(d) = &pub_dir {
+        trust.rr3_key_chk("pub-dir", d)?;
+    }
+    Ok((pubkey, pub_dir))
+}
+
+/// 解析在线参数面（URL 与公钥路径过装配信任表；不发网络）。
 fn rr3_online_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
     let [url, platform, board, version] = rr3_online_req(args)?;
-    let url = rr3_url_check(&url)?;
+    let trust = Rr3FetchTrust::rr3_load();
+    let url = trust.rr3_url_chk(&rr3_url_check(&url)?)?;
     let current = rr3_opt_arg(args, "--current-version").map_err(rr3_use)?;
     let allow_downgrade = rr3_flag(args, "--allow-downgrade");
     rr3_downgrade_ok(allow_downgrade, current.as_ref())?;
-    let (pubkey, pub_dir) = rr3_key_src(args)?;
+    let (pubkey, pub_dir) = rr3_online_key_src(args, &trust)?;
     Ok(Rr3OnlineArgs {
         url,
         platform,
@@ -245,7 +263,7 @@ fn rr3_online_exec(args: &[String], up: &Rr3UpArgs, c: &Rr3Checked) -> Rr3Res<St
         rr3_val_arg(args, "--cmdline", "online-upgrade 必须显式传 --cmdline").map_err(rr3_use)?;
     let bootconf =
         rr3_val_arg(args, "--bootconf", "online-upgrade 必须显式传 --bootconf").map_err(rr3_use)?;
-    let active = rr3_up_active(Path::new(&cmdline))?;
+    let active = rr3_up_active(Path::new(&cmdline), up.test_allow_cmdline)?;
     rr3_up_conf(Path::new(&bootconf), active).and_then(|conf| rr3_up_exec(up, c, active, &conf))
 }
 

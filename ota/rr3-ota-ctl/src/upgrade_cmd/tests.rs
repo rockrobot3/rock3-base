@@ -135,6 +135,8 @@ impl UpFix {
             "3".into(),
             "--altcmd".into(),
             "run altboot".into(),
+            "--test-allow-regular-slot".into(),
+            "--test-allow-cmdline".into(),
             "--confirm".into(),
         ]
     }
@@ -275,6 +277,50 @@ fn upgrade_dev_dir_ok() {
     assert!(msg.contains("升级完成"), "{msg}");
     let got = fs::read(f.dev_dir.join("rr_b")).unwrap();
     assert_eq!(&got[..IMG.len()], IMG);
+}
+
+fn without_flag(args: &[String], flag: &str) -> Vec<String> {
+    let mut out = args.to_vec();
+    if let Some(i) = out.iter().position(|a| a == flag) {
+        out.remove(i);
+    }
+    out
+}
+
+/// 任意普通文件槽位：关掉测试旗标即拒（生产面口径），目标零字节改动。
+#[test]
+fn upgrade_rejects_regular_slot_prod() {
+    let f = UpFix::new("slot-prod");
+    let args = without_flag(&f.args(), "--test-allow-regular-slot");
+    expect_rej(&args, "普通文件", 1);
+    untouched(&f);
+}
+
+/// 槽位路径不在受控 dev_dir 前缀表内即拒（路径穿越/未知目录 fail-closed）。
+#[test]
+fn upgrade_rejects_untrusted_dev_dir() {
+    let f = UpFix::new("dev-trust");
+    let mut args = f.args();
+    let i = args.iter().position(|a| a == "--slot-dev").unwrap();
+    args.drain(i..=i + 1);
+    args.extend(["--dev-dir".into(), "/etc".into()]);
+    expect_rej(&args, "受控目录", 1);
+    untouched(&f);
+}
+
+/// 活动槽真值来源：客户端任意 cmdline 文件拒且点名来源校验；/proc/cmdline 放行。
+#[test]
+fn upgrade_cmdline_source_chk() {
+    let f = UpFix::new("cmd-src");
+    let (msg, code) = rr3_up_active(&f.cmdline, false).unwrap_err();
+    assert_eq!(code, ExitCode::from(1));
+    assert!(msg.contains("来源校验"), "拒因须点名来源校验: {msg}");
+    assert_eq!(rr3_up_active(&f.cmdline, true).unwrap(), Rr3Slot::SlotA);
+    #[cfg(target_os = "linux")]
+    assert!(
+        super::cmdline::rr3_up_cmdline_src(std::path::Path::new("/proc/cmdline"), false).is_ok(),
+        "/proc/cmdline 是唯一允许的 procfs 来源"
+    );
 }
 
 #[test]

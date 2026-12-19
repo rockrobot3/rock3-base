@@ -6,8 +6,10 @@
 //! fsync 落盘与整段回读摘要核对。引导配置改写与 U-Boot env 上膛不在此处，
 //! 由 `rr3-ota-ctl upgrade` 按标准序（写槽 → 上膛 → 切引导）编排。
 //!
-//! 块设备与普通文件同码（主机测试用普通文件顶替块设备；非 unix 平台只接受
-//! 普通文件，块设备判定在 `cfg(unix)` 下生效）。
+//! 生产面只接受块设备（受控 dev_dir 下）；普通文件顶替仅限非生产构建 +
+//! 显式测试旗标（`rr3_slot_dev_at_test(..., true)`），生产入口 `rr3_slot_dev_at`
+//! 与 `rr3_slot_dev_resolve` 一律拒普通文件（非 unix 平台没有块设备形态，
+//! 生产面同样拒写）。
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -37,16 +39,34 @@ impl Rr3SlotDev {
 
 /// 按分区标签在 `dev_dir` 解析槽位设备（板上为 `/dev/disk/by-label`）。
 pub fn rr3_slot_dev_resolve(slot: Rr3Slot, dev_dir: &Path) -> Result<Rr3SlotDev, String> {
-    let path = dev_dir.join(slot.rr3_slot_label());
-    rr3_slot_dev_at(slot, &path)
+    rr3_slot_res_test(slot, dev_dir, false)
 }
 
-/// 显式槽位设备路径校验：只收 rr_a/rr_b，目标须为块设备或普通文件。
+/// 显式槽位设备路径校验（生产面）：只收 rr_a/rr_b，目标须为块设备。
 pub fn rr3_slot_dev_at(slot: Rr3Slot, path: &Path) -> Result<Rr3SlotDev, String> {
+    rr3_slot_dev_at_test(slot, path, false)
+}
+
+/// 测试旗标入口：`allow_regular=true` 仅在非生产构建（debug）允许普通文件顶替块设备。
+pub fn rr3_slot_res_test(
+    slot: Rr3Slot,
+    dev_dir: &Path,
+    allow_regular: bool,
+) -> Result<Rr3SlotDev, String> {
+    let path = dev_dir.join(slot.rr3_slot_label());
+    rr3_slot_dev_at_test(slot, &path, allow_regular)
+}
+
+/// 显式槽位设备路径校验（带测试旗标；生产面传 false 或非 debug 构建恒拒普通文件）。
+pub fn rr3_slot_dev_at_test(
+    slot: Rr3Slot,
+    path: &Path,
+    allow_regular: bool,
+) -> Result<Rr3SlotDev, String> {
     rr3_wslot_chk(slot)?;
     let md =
         std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
-    rr3_kind_chk(path, &md)?;
+    rr3_kind_chk(path, &md, allow_regular && cfg!(debug_assertions))?;
     Ok(Rr3SlotDev {
         slot,
         path: path.to_path_buf(),
@@ -73,13 +93,26 @@ fn rr3_is_blk(_md: &std::fs::Metadata) -> bool {
     false
 }
 
-/// 目标形态门：普通文件或块设备；目录/字符设备/FIFO 等一律拒。
-fn rr3_kind_chk(path: &Path, md: &std::fs::Metadata) -> Result<(), String> {
-    if md.is_file() || rr3_is_blk(md) {
+/// 目标形态门：生产面只收块设备；普通文件仅非生产构建+显式测试旗标放行。
+fn rr3_kind_chk(
+    path: &Path,
+    md: &std::fs::Metadata,
+    allow_regular: bool,
+) -> Result<(), String> {
+    if rr3_is_blk(md) {
         return Ok(());
     }
+    if md.is_file() {
+        if allow_regular {
+            return Ok(());
+        }
+        return Err(format!(
+            "槽位目标 {} 是普通文件：生产面只接受受控 dev_dir 下块设备（普通文件顶替仅限显式测试旗标+非生产构建）",
+            path.display()
+        ));
+    }
     Err(format!(
-        "槽位目标 {} 不是块设备或普通文件（目录/字符设备/FIFO 等拒写）",
+        "槽位目标 {} 不是块设备（目录/字符设备/FIFO 等拒写）",
         path.display()
     ))
 }

@@ -7,10 +7,14 @@
 //! 安全边界：`confirm` 必须显式为 true；`slot` 只收 rr_a/rr_b（rr_factory 只读
 //! 不可作为升级目标）；`--slot-dev`/`--dev-dir` 与 `--pub`/`--pub-dir` 各自二选一；
 //! `allow_downgrade` 必须与 `current_version` 成对；未知参数键一律拒（防手误被
-//! 静默吞掉）。
+//! 静默吞掉）。路径/公钥/URL 值域由 `trust` 子模块按装配数据注入的受控目录
+//! 前缀表与 host 允许表校验（规范化后拒 `..` 与符号链接逃逸，空表 fail-closed）。
 
 use super::super::*;
 use std::process::{Command, Output};
+
+mod trust;
+use trust::Rr3OtaTrust;
 
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。
 const RR3_OTA_KEYS: [&str; 17] = [
@@ -106,11 +110,17 @@ fn rr3_ota_push(args: &mut Vec<String>, flag: &str, val: String) {
     args.push(val);
 }
 
-/// 按表取必填项并展开成 `--flag value` 列表。
-fn rr3_ota_pairs(params: &Value, table: &[(&str, &str)]) -> Rr3OtaRes<Vec<String>> {
+/// 按表取必填项、验值域并展开成 `--flag value` 列表。
+fn rr3_ota_pairs(
+    params: &Value,
+    table: &[(&str, &str)],
+    trust: &Rr3OtaTrust,
+) -> Rr3OtaRes<Vec<String>> {
     let mut out = Vec::new();
     for (key, flag) in table {
-        rr3_ota_push(&mut out, flag, rr3_ota_str(params, key)?);
+        let val = rr3_ota_str(params, key)?;
+        trust.rr3_val_chk(key, &val)?;
+        rr3_ota_push(&mut out, flag, val);
     }
     Ok(out)
 }
@@ -128,9 +138,19 @@ fn rr3_ota_one_of(params: &Value, a: &str, b: &str) -> Rr3OtaRes<(String, String
     Ok((format!("--{}", key.replace('_', "-")), val))
 }
 
-/// 校验二选一参数并追加到参数表。
-fn rr3_ota_pair(args: &mut Vec<String>, params: &Value, a: &str, b: &str) -> Rr3OtaRes<()> {
-    rr3_ota_one_of(params, a, b).map(|(flag, val)| rr3_ota_push(args, &flag, val))
+/// 校验二选一参数、验值域并追加到参数表。
+fn rr3_ota_pair_chk(
+    args: &mut Vec<String>,
+    params: &Value,
+    a: &str,
+    b: &str,
+    trust: &Rr3OtaTrust,
+) -> Rr3OtaRes<()> {
+    let (flag, val) = rr3_ota_one_of(params, a, b)?;
+    let key = flag.trim_start_matches("--").replace('-', "_");
+    trust.rr3_val_chk(&key, &val)?;
+    rr3_ota_push(args, &flag, val);
+    Ok(())
 }
 
 /// 降级开关：缺席/null 为 false，非布尔即拒。
@@ -182,17 +202,22 @@ fn rr3_ota_limit(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
     Ok(())
 }
 
-/// 拼装 `rr3-ota-ctl online-upgrade` 参数（全部来自已校验参数面）。
-fn rr3_ota_args(params: &Value) -> Rr3OtaRes<Vec<String>> {
+/// 拼装 `rr3-ota-ctl online-upgrade` 参数（全部来自已校验参数面与注入信任表）。
+fn rr3_ota_args_with(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
     let mut args = vec!["online-upgrade".to_string()];
-    args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ)?);
+    args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ, trust)?);
     rr3_ota_down(&mut args, params)?;
-    rr3_ota_pair(&mut args, params, "pub", "pub_dir")?;
+    rr3_ota_pair_chk(&mut args, params, "pub", "pub_dir", trust)?;
     rr3_ota_push(&mut args, "--slot", rr3_ota_slot(params)?);
-    rr3_ota_pair(&mut args, params, "slot_dev", "dev_dir")?;
+    rr3_ota_pair_chk(&mut args, params, "slot_dev", "dev_dir", trust)?;
     rr3_ota_limit(&mut args, params)?;
     args.push("--confirm".to_string());
     Ok(args)
+}
+
+/// 生产入口：从装配环境变量装载受控表后拼装参数。
+fn rr3_ota_args(params: &Value) -> Rr3OtaRes<Vec<String>> {
+    rr3_ota_args_with(params, &Rr3OtaTrust::rr3_from_env())
 }
 
 /// 确认门：必须显式 `confirm: true`，否则 Permission 拒并留痕。
@@ -286,111 +311,4 @@ pub(super) fn rr3_ctl_ota(_ctx: &Rr3ConnCtx, params: &Value) -> Rr3OtaRes<Value>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn p(v: Value) -> Value {
-        v
-    }
-
-    fn base() -> Value {
-        json!({
-            "url": "https://example.test/ota",
-            "platform": "rk3566",
-            "board": "radxa-zero3",
-            "version": "0.0.9",
-            "pub": "/keys/a.pub",
-            "slot": "rr_b",
-            "slot_dev": "/tmp/rr_b.dev",
-            "bootconf": "/tmp/extlinux.conf",
-            "env": "/tmp/fw_env.config",
-            "cmdline": "/tmp/cmdline",
-            "altcmd": "run altbootcmd",
-            "limit": 3,
-            "confirm": true
-        })
-    }
-
-    /// 缺 confirm/false 一律 Permission 拒，不拼参数、不碰子进程。
-    #[test]
-    fn ota_confirm_gate() {
-        let mut v = base();
-        v.as_object_mut().unwrap().remove("confirm");
-        let (code, msg) = rr3_ota_confirm(&v).unwrap_err();
-        assert_eq!(code, Rr3StatusCode::Permission);
-        assert!(msg.contains("confirm"), "拒因: {msg}");
-        let v = p(json!({"confirm": false}));
-        assert!(rr3_ota_confirm(&v).is_err());
-        assert!(rr3_ota_confirm(&base()).is_ok());
-    }
-
-    /// 参数面 fail-closed：未知键、slot 越权、二选一破坏、降级开关孤立、limit 非法。
-    #[test]
-    fn ota_param_gate() {
-        assert!(rr3_ota_keys(&base()).is_ok());
-        let mut bad = base();
-        bad["bogus"] = json!(1);
-        let (code, msg) = rr3_ota_keys(&bad).unwrap_err();
-        assert_eq!(code, Rr3StatusCode::Invalid);
-        assert!(msg.contains("bogus"));
-
-        let mut bad = base();
-        bad["slot"] = json!("rr_factory");
-        let (code, msg) = rr3_ota_args(&bad).unwrap_err();
-        assert_eq!(code, Rr3StatusCode::Invalid);
-        assert!(msg.contains("rr_factory"), "拒因: {msg}");
-
-        let mut bad = base();
-        bad["dev_dir"] = json!("/dev/disk/by-label");
-        let (code, _) = rr3_ota_args(&bad).unwrap_err();
-        assert_eq!(
-            code,
-            Rr3StatusCode::Invalid,
-            "slot_dev 与 dev_dir 同给必须拒"
-        );
-
-        let mut bad = base();
-        bad["pub_dir"] = json!("/keys");
-        assert!(rr3_ota_args(&bad).is_err(), "pub 与 pub_dir 同给必须拒");
-
-        let mut bad = base();
-        bad["allow_downgrade"] = json!(true);
-        let (code, msg) = rr3_ota_args(&bad).unwrap_err();
-        assert_eq!(code, Rr3StatusCode::Invalid);
-        assert!(msg.contains("current_version"), "拒因: {msg}");
-
-        let mut bad = base();
-        bad["limit"] = json!(0);
-        assert!(rr3_ota_args(&bad).is_err(), "limit=0 必须拒");
-    }
-
-    /// 参数拼装：必填项按 flag 成对送出，--confirm 恒在末尾。
-    #[test]
-    fn ota_args_assembly() {
-        let args = rr3_ota_args(&base()).unwrap();
-        assert_eq!(args[0], "online-upgrade");
-        for (flag, val) in [
-            ("--url", "https://example.test/ota"),
-            ("--platform", "rk3566"),
-            ("--board", "radxa-zero3"),
-            ("--version", "0.0.9"),
-            ("--pub", "/keys/a.pub"),
-            ("--slot", "rr_b"),
-            ("--slot-dev", "/tmp/rr_b.dev"),
-            ("--bootconf", "/tmp/extlinux.conf"),
-            ("--env", "/tmp/fw_env.config"),
-            ("--cmdline", "/tmp/cmdline"),
-            ("--altcmd", "run altbootcmd"),
-            ("--limit", "3"),
-        ] {
-            let i = args.iter().position(|a| a == flag).unwrap();
-            assert_eq!(args[i + 1], val, "flag {flag}");
-        }
-        assert_eq!(args.last().map(String::as_str), Some("--confirm"));
-        assert_eq!(
-            rr3_ota_url_host("https://user:tok@ghcr.io/a/b?x=1"),
-            "https://ghcr.io",
-            "日志只留 scheme+host，userinfo/查询串剥离"
-        );
-    }
-}
+mod tests;
