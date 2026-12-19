@@ -218,8 +218,10 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 /// - RR3_BRAIN_CLOUD/RR3_BRAIN_MOCK_ASR_TEXT/RR3_TTS_BACKEND：云档/mock/宿主 TTS 档位；
 /// - RR3_SECRETS_FILE：secrets 文件路径覆盖（`HOME` 之外的单点注入）；
 /// - RR3_OTA_TRUST_*：ctl.ota 子进程 rr3-ota-ctl 的信任表装配数据（S01：受控目录
-///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）。
-const RR3_SPAWN_ENV_ALLOW: [&str; 32] = [
+///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）；
+/// - RR3_PANEL_TOKEN：面板鉴权令牌（S04，rr3-interact 消费；缺省全拒 401，不转发等于
+///   生产面板不可用。仅转发给同 UID 受信模块面，属最小可用面）。
+const RR3_SPAWN_ENV_ALLOW: [&str; 33] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -252,6 +254,7 @@ const RR3_SPAWN_ENV_ALLOW: [&str; 32] = [
     "RR3_OTA_TRUST_KEYS",
     "RR3_OTA_TRUST_SLOT_DEV",
     "RR3_OTA_TRUST_HOSTS",
+    "RR3_PANEL_TOKEN",
 ];
 
 /// 白名单转发：只把显式点名的变量从 rrd 环境原样带进子进程；其余一律缺席。

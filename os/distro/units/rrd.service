@@ -14,6 +14,12 @@ After=network.target
 # 运维计数持久化目录（0.0.4 批B 的 RR3_DATA_DIR 优先路径；0.0.6 批E' R3 修复——
 # 真板实测缺注入时回写建 tmp 失败、boots 每次开机重置为 1；目录由 postinst 创建）
 Environment=RR3_DATA_DIR=/var/lib/rockrobot3
+# 装配数据注入面（S01/S02/S04，可选文件；缺省不建 = fail-closed 保持）：
+#   RR3_OTA_TRUST_{BOOTCONF,ENV,CMDLINE,KEYS,SLOT_DEV,HOSTS}  ctl.ota 受控目录/host 表
+#   RR3_PANEL_TOKEN                                          面板鉴权令牌（rr3-interact）
+#   RR3_ALLOWED_UIDS / RR3_CTL_WRITE_UIDS                    握手身份允许集/写操作授权集
+# 值域按装机实况在部署侧落（root 属主 0600），本 unit 不硬编码路径策略。
+EnvironmentFile=-/etc/rockrobot3/rrd-trust.env
 # 真 reboot 解锁面（0.0.6 批F5b R12）：conn.rs 双重门（cfg(linux) + 本变量）缺省恒拒，
 # 发行版装机注入即解锁——sim/容器直跑无此变量仍恒拒，运维面不随包裸奔
 Environment=RR3_REBOOT_OK=1
