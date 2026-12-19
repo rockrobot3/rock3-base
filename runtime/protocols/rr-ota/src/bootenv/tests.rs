@@ -214,6 +214,24 @@ fn env_write_verify_catches_tamper() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// env 写锁：跨句柄非阻塞排他，释放后可重取（单写者保护回归门）。
+#[test]
+fn env_lock_excl() {
+    let cfg = rr3_tmp_bin("lock");
+    let lock = rr3_lock_path(&cfg);
+    let _ = std::fs::remove_file(&lock);
+    let first = rr3_env_lock(&cfg).expect("首取锁");
+    let err = match rr3_env_lock(&cfg) {
+        Ok(_) => panic!("持锁期间第二取锁必须被拒"),
+        Err(e) => e,
+    };
+    assert!(err.contains("env 写锁被占"), "{err}");
+    drop(first);
+    let again = rr3_env_lock(&cfg).expect("释放后应可重取");
+    drop(again);
+    let _ = std::fs::remove_file(&lock);
+}
+
 /// 临时文件路径单点（并发用例各自独立：pid + 纳秒 + 标签）。
 #[cfg(unix)]
 fn rr3_tmp_bin(tag: &str) -> std::path::PathBuf {

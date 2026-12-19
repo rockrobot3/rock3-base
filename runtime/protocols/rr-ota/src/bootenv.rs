@@ -12,6 +12,12 @@
 //!
 //! 区读写走 `std::fs`（无 ioctl），只在 `cfg(unix)` 下编译。明确不做：冗余双份 env
 //! 同步写、坏块探测、布局核对；altbootcmd 由调用方给。
+//!
+//! 单写者锁（M6 批719 审计收口）：`rr3_env_lock` 以 fw_env.config 旁 `.lock` 文件
+//! 做跨进程非阻塞排他（`File::try_lock`），`rollback arm/ok` 与 `upgrade` 的
+//! 读-改-写必须持锁；被占即 fail-closed 点名，不静默等待。
+
+use std::path::{Path, PathBuf};
 
 use rr_ipc::protocol::header::rr3_crc32;
 
@@ -377,6 +383,72 @@ fn rr3_env_open_w(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
         .open(dev.rr3_dev_path())
         .map_err(|e| format!("以写打开 {} 失败：{e}", dev.rr3_dev_path()))
         .and_then(|f| rr3_env_seek(f, dev))
+}
+
+/// 跨进程 env 写锁：持有期间串行化读-改-写（Drop 解锁并关闭句柄）。
+pub struct Rr3EnvLock {
+    file: std::fs::File,
+}
+
+impl Drop for Rr3EnvLock {
+    fn drop(&mut self) {
+        let _ = rr3_lock_op(&self.file, RR3_LOCK_UN);
+    }
+}
+
+/// flock(2) 排他/解锁操作码（sys/file.h，macOS 与 Linux 同值）。
+const RR3_LOCK_EX: i32 = 2;
+const RR3_LOCK_NB: i32 = 4;
+const RR3_LOCK_UN: i32 = 8;
+
+#[cfg(unix)]
+fn rr3_lock_op(f: &std::fs::File, op: i32) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    let rc = unsafe { flock(f.as_raw_fd(), op) };
+    if rc == 0 {
+        return Ok(());
+    }
+    Err(std::io::Error::last_os_error())
+}
+
+#[cfg(not(unix))]
+fn rr3_lock_op(_f: &std::fs::File, _op: i32) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "env 写锁仅 unix 支持",
+    ))
+}
+
+/// 锁文件路径：fw_env.config 同目录旁挂 `.lock`（与配置同生命周期，人工可见）。
+fn rr3_lock_path(cfg: &Path) -> PathBuf {
+    let mut s = cfg.as_os_str().to_os_string();
+    s.push(".lock");
+    PathBuf::from(s)
+}
+
+/// 取 env 写锁：非阻塞排他；被另一进程占用立即失败并点名锁文件。
+pub fn rr3_env_lock(cfg: &Path) -> Result<Rr3EnvLock, String> {
+    let path = rr3_lock_path(cfg);
+    let mut opt = std::fs::OpenOptions::new();
+    opt.create(true).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.mode(0o600);
+    }
+    let file = opt
+        .open(&path)
+        .map_err(|e| format!("打开 env 锁 {} 失败：{e}", path.display()))?;
+    rr3_lock_op(&file, RR3_LOCK_EX | RR3_LOCK_NB).map_err(|e| {
+        format!(
+            "env 写锁被占（另一进程正在写回滚链）：{}（{e}）",
+            path.display()
+        )
+    })?;
+    Ok(Rr3EnvLock { file })
 }
 
 #[cfg(test)]

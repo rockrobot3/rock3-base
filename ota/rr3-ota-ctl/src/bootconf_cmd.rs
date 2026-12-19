@@ -181,6 +181,9 @@ fn rr3_env_mutate(
     act: &str,
     f: impl FnOnce(&mut bootenv::Rr3BootEnv) -> Result<(), String>,
 ) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
+    // 单写者保护（M6）：读-改-写全程持跨进程锁，另一写者立即失败不覆盖。
+    let _lock =
+        bootenv::rr3_env_lock(cfg).map_err(|e| (format!("{act}：{e}"), ExitCode::from(1)))?;
     let dev = rr3_env_dev(cfg)?;
     let mut env = bootenv::rr3_env_read(&dev)
         .map_err(|e| (format!("{act}：读 env 区失败：{e}"), ExitCode::from(1)))?;
