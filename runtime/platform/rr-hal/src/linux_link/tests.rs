@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+//! linux_link 扫描解析/去重/回落/真状态门单测（随 linux_link 模块编译）。
+
 use super::*;
 // 非计时用例的夹具超时档（生产 config 同档），见 nmcli_support 常量 doc——
 // 逻辑用例不因 spawn 负载抖动而假红；100 ms 档由超时守护用例自带
