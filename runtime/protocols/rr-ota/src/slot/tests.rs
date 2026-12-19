@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+//! slot 单测（文件头：本文件只放测试，生产面在 `../slot.rs`）。
+
+use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const IMG: &[u8] = b"rr3-rootfs-slot-test-image";
+
+/// 临时目录守卫：断言 panic 后 /tmp 不留残迹。
+struct TmpDir(PathBuf);
+
+impl TmpDir {
+    fn new(tag: &str) -> TmpDir {
+        let dir = std::env::temp_dir().join(format!("rr3-ota-slot-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("建临时目录");
+        TmpDir(dir)
+    }
+}
+
+impl Drop for TmpDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 生成 manifest 视图（sha/bytes 与 IMG 一致；其余字段不参与写入门）。
+fn img_manifest(bytes: &[u8]) -> Rr3OtaManifest<'_> {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    Rr3OtaManifest {
+        kind: sign::RR3_OTA_KIND_ROOTFS,
+        platform: "rk3566",
+        board: "radxa-zero3",
+        version: "0.0.8",
+        image: "rr3-rootfs.img",
+        bytes: bytes.len() as u64,
+        sha256: h.finalize().into(),
+        key_id: [0u8; 8],
+    }
+}
+
+/// 造镜像文件与容量充足的槽位文件（预填 0xAA 便于看越界改动）。
+fn fixture(dir: &Path, tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let image = dir.join(format!("{tag}.img"));
+    fs::write(&image, IMG).unwrap();
+    let slot = dir.join(format!("{tag}.slot"));
+    fs::write(&slot, vec![0xAAu8; 4096]).unwrap();
+    let dev_dir = dir.join(format!("{tag}.by-label"));
+    fs::create_dir_all(&dev_dir).unwrap();
+    (image, slot, dev_dir)
+}
+
+#[test]
+fn resolve_by_label() {
+    let tmp = TmpDir::new("resolve");
+    let (_, slot_b, dev_dir) = fixture(&tmp.0, "b");
+    let link = dev_dir.join("rr_b");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&slot_b, &link).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(&slot_b, &link).unwrap();
+    let dev = rr3_slot_dev_resolve(Rr3Slot::SlotB, &dev_dir).expect("按标签解析 rr_b");
+    assert_eq!(dev.rr3_dev_slot(), Rr3Slot::SlotB);
+    assert_eq!(dev.rr3_dev_path(), fs::canonicalize(&slot_b).unwrap());
+    let err = rr3_slot_dev_resolve(Rr3Slot::SlotA, &dev_dir).unwrap_err();
+    assert!(err.contains("不可读"), "缺标签须点名: {err}");
+    let err = rr3_slot_dev_resolve(Rr3Slot::Factory, &dev_dir).unwrap_err();
+    assert!(err.contains("rr_factory") && err.contains("只读"), "{err}");
+}
+
+#[test]
+fn reject_bad_kind() {
+    let tmp = TmpDir::new("kind");
+    let dir = tmp.0.join("sub");
+    fs::create_dir_all(&dir).unwrap();
+    let err = rr3_slot_dev_at(Rr3Slot::SlotB, &dir).unwrap_err();
+    assert!(err.contains("不是块设备或普通文件"), "{err}");
+}
+
+#[test]
+fn write_peer_ok() {
+    let tmp = TmpDir::new("write");
+    let (image, slot_b, _) = fixture(&tmp.0, "b");
+    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &slot_b).expect("显式槽位");
+    let m = img_manifest(IMG);
+    let n = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).expect("写对侧槽");
+    assert_eq!(n, IMG.len() as u64);
+    let got = fs::read(&slot_b).unwrap();
+    assert_eq!(&got[..IMG.len()], IMG, "槽头必须逐字节等于镜像");
+    assert!(
+        got[IMG.len()..].iter().all(|b| *b == 0xAA),
+        "镜像之外的尾部不得被改写"
+    );
+}
+
+#[test]
+fn reject_same_slot() {
+    let tmp = TmpDir::new("active");
+    let (image, slot_a, _) = fixture(&tmp.0, "a");
+    let dev = rr3_slot_dev_at(Rr3Slot::SlotA, &slot_a).unwrap();
+    let m = img_manifest(IMG);
+    let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).unwrap_err();
+    assert!(err.contains("拒绝写入当前运行槽"), "{err}");
+    let err = rr3_slot_write(&dev, Rr3Slot::Factory, &image, &m).unwrap_err();
+    assert!(err.contains("rr_factory"), "{err}");
+    assert_eq!(
+        fs::read(&slot_a).unwrap(),
+        vec![0xAAu8; 4096],
+        "被拒请求不得碰目标"
+    );
+}
+
+#[test]
+fn reject_src_cap() {
+    let tmp = TmpDir::new("gate");
+    let (image, slot_b, _) = fixture(&tmp.0, "b");
+    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &slot_b).unwrap();
+    let mut m = img_manifest(IMG);
+    m.sha256[0] ^= 0x01;
+    let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).unwrap_err();
+    assert!(err.contains("镜像 SHA-256 不符"), "{err}");
+    assert_eq!(fs::read(&slot_b).unwrap(), vec![0xAAu8; 4096], "坏包不落槽");
+
+    let small = tmp.0.join("small.slot");
+    fs::write(&small, vec![0xAAu8; 4]).unwrap();
+    let dev = rr3_slot_dev_at(Rr3Slot::SlotB, &small).unwrap();
+    let err = rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &img_manifest(IMG)).unwrap_err();
+    assert!(err.contains("容量不足"), "{err}");
+    assert_eq!(fs::read(&small).unwrap(), vec![0xAAu8; 4], "容量不足不落槽");
+}
