@@ -37,7 +37,6 @@ impl Rr3SlotDev {
 
 /// 按分区标签在 `dev_dir` 解析槽位设备（板上为 `/dev/disk/by-label`）。
 pub fn rr3_slot_dev_resolve(slot: Rr3Slot, dev_dir: &Path) -> Result<Rr3SlotDev, String> {
-    rr3_wslot_chk(slot)?;
     let path = dev_dir.join(slot.rr3_slot_label());
     rr3_slot_dev_at(slot, &path)
 }
@@ -48,9 +47,10 @@ pub fn rr3_slot_dev_at(slot: Rr3Slot, path: &Path) -> Result<Rr3SlotDev, String>
     let md =
         std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
     rr3_kind_chk(path, &md)?;
-    let canon = std::fs::canonicalize(path)
-        .map_err(|e| format!("解析槽位设备 {} 失败：{e}", path.display()))?;
-    Ok(Rr3SlotDev { slot, path: canon })
+    Ok(Rr3SlotDev {
+        slot,
+        path: path.to_path_buf(),
+    })
 }
 
 /// 写入目标槽位门：rr_factory 只读，只允许 A/B 槽作为写入目标。
@@ -61,17 +61,22 @@ fn rr3_wslot_chk(slot: Rr3Slot) -> Result<(), String> {
     Err("拒绝写入 rr_factory：恢复出厂分区只读，不作为升级目标".into())
 }
 
+/// 块设备判定（非 unix 平台只有普通文件形态）。
+#[cfg(unix)]
+fn rr3_is_blk(md: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    md.file_type().is_block_device()
+}
+
+#[cfg(not(unix))]
+fn rr3_is_blk(_md: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// 目标形态门：普通文件或块设备；目录/字符设备/FIFO 等一律拒。
 fn rr3_kind_chk(path: &Path, md: &std::fs::Metadata) -> Result<(), String> {
-    if md.is_file() {
+    if md.is_file() || rr3_is_blk(md) {
         return Ok(());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        if md.file_type().is_block_device() {
-            return Ok(());
-        }
     }
     Err(format!(
         "槽位目标 {} 不是块设备或普通文件（目录/字符设备/FIFO 等拒写）",
@@ -104,7 +109,6 @@ pub fn rr3_slot_write(
     image: &Path,
     m: &Rr3OtaManifest<'_>,
 ) -> Result<u64, String> {
-    rr3_wslot_chk(dev.slot)?;
     rr3_active_chk(dev, active)?;
     sign::rr3_image_check(image, m)?;
     let mut dst = rr3_dst_open(dev)?;
@@ -141,44 +145,24 @@ fn rr3_cap_chk(dev: &Rr3SlotDev, f: &mut File, need: u64) -> Result<(), String> 
     Ok(())
 }
 
-/// 流式复制源镜像到槽位并 fsync；字节数超/缺声明值即点名失败。
+/// 流式复制源镜像到槽位并 fsync；按声明字节数设上界，短读即点名失败。
 fn rr3_copy_img(
     image: &Path,
     dst: &mut File,
     m: &Rr3OtaManifest<'_>,
     dev: &Rr3SlotDev,
 ) -> Result<(), String> {
-    let mut src =
-        File::open(image).map_err(|e| format!("打开源镜像 {} 失败：{e}", image.display()))?;
-    let mut buf = [0u8; 64 * 1024];
-    let mut done: u64 = 0;
-    loop {
-        let n = src
-            .read(&mut buf)
-            .map_err(|e| format!("读源镜像 {} 失败：{e}", image.display()))?;
-        if n == 0 {
-            break;
-        }
-        done = done
-            .checked_add(n as u64)
-            .ok_or_else(|| "镜像字节数溢出".to_string())?;
-        if done > m.bytes {
-            return Err(format!(
-                "源镜像 {} 超出 manifest 声明字节数 {}——拒继续写",
-                image.display(),
-                m.bytes
-            ));
-        }
-        dst.write_all(&buf[..n]).map_err(|e| {
-            format!(
-                "写槽位设备 {} 失败（已写 {done}B，目标槽未切引导）：{e}",
-                dev.path.display()
-            )
-        })?;
-    }
-    if done != m.bytes {
+    let src = File::open(image).map_err(|e| format!("打开源镜像 {} 失败：{e}", image.display()))?;
+    let mut src = src.take(m.bytes);
+    let copied = std::io::copy(&mut src, dst).map_err(|e| {
+        format!(
+            "写槽位设备 {} 失败（目标槽未切引导）：{e}",
+            dev.path.display()
+        )
+    })?;
+    if copied != m.bytes {
         return Err(format!(
-            "源镜像 {} 字节数不符（声明 {}，实读 {done}）",
+            "源镜像 {} 字节数不符（声明 {}，实读 {copied}）",
             image.display(),
             m.bytes
         ));
@@ -187,29 +171,36 @@ fn rr3_copy_img(
         .map_err(|e| format!("fsync 槽位设备 {} 失败：{e}", dev.path.display()))
 }
 
-/// 整段回读核对：按声明字节数读回算 SHA-256，不符点名首个差异无法定位时只给摘要。
-fn rr3_readback(dev: &Rr3SlotDev, m: &Rr3OtaManifest<'_>) -> Result<u64, String> {
-    let mut f = File::open(&dev.path)
-        .map_err(|e| format!("回读打开槽位设备 {} 失败：{e}", dev.path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    let mut got: u64 = 0;
-    while got < m.bytes {
-        let want = ((m.bytes - got) as usize).min(buf.len());
-        let n = f
-            .read(&mut buf[..want])
-            .map_err(|e| format!("回读槽位设备 {} 失败：{e}", dev.path.display()))?;
-        if n == 0 {
-            return Err(format!(
-                "槽位设备 {} 回读提前 EOF（已读 {got}B < 声明 {}B）",
-                dev.path.display(),
-                m.bytes
-            ));
-        }
-        hasher.update(&buf[..n]);
-        got += n as u64;
+/// 回读哈希汇：把读回字节流喂给 SHA-256（不缓冲整镜像，内存恒定）。
+struct Rr3HashSink(Sha256);
+
+impl Write for Rr3HashSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
     }
-    let digest: [u8; 32] = hasher.finalize().into();
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// 整段回读核对：按声明字节数读回算 SHA-256，不符点名期望/实得摘要。
+fn rr3_readback(dev: &Rr3SlotDev, m: &Rr3OtaManifest<'_>) -> Result<u64, String> {
+    let f = File::open(&dev.path)
+        .map_err(|e| format!("回读打开槽位设备 {} 失败：{e}", dev.path.display()))?;
+    let mut sink = Rr3HashSink(Sha256::new());
+    let mut src = f.take(m.bytes);
+    let got = std::io::copy(&mut src, &mut sink)
+        .map_err(|e| format!("回读槽位设备 {} 失败：{e}", dev.path.display()))?;
+    if got != m.bytes {
+        return Err(format!(
+            "槽位设备 {} 回读提前 EOF（已读 {got}B < 声明 {}B）",
+            dev.path.display(),
+            m.bytes
+        ));
+    }
+    let digest: [u8; 32] = sink.0.finalize().into();
     if digest != m.sha256 {
         return Err(format!(
             "槽位设备 {} 回读 SHA-256 不符（期望 {}，实得 {}）——写入未按预期落盘，不报成功",

@@ -63,7 +63,7 @@ fn resolve_by_label() {
     fs::copy(&slot_b, &link).unwrap();
     let dev = rr3_slot_dev_resolve(Rr3Slot::SlotB, &dev_dir).expect("按标签解析 rr_b");
     assert_eq!(dev.rr3_dev_slot(), Rr3Slot::SlotB);
-    assert_eq!(dev.rr3_dev_path(), fs::canonicalize(&slot_b).unwrap());
+    assert_eq!(dev.rr3_dev_path(), dev_dir.join("rr_b"));
     let err = rr3_slot_dev_resolve(Rr3Slot::SlotA, &dev_dir).unwrap_err();
     assert!(err.contains("不可读"), "缺标签须点名: {err}");
     let err = rr3_slot_dev_resolve(Rr3Slot::Factory, &dev_dir).unwrap_err();

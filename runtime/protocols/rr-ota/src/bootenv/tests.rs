@@ -218,7 +218,7 @@ fn env_write_verify_catches_tamper() {
 #[test]
 fn env_lock_excl() {
     let cfg = rr3_tmp_bin("lock");
-    let lock = rr3_lock_path(&cfg);
+    let lock = std::path::PathBuf::from(format!("{}.lock", cfg.display()));
     let _ = std::fs::remove_file(&lock);
     let first = rr3_env_lock(&cfg).expect("首取锁");
     let err = match rr3_env_lock(&cfg) {

@@ -13,7 +13,7 @@ use crate::args::{rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
 
 mod verify;
 
-pub(crate) use verify::rr3_check_pkg;
+pub(crate) use verify::{rr3_check_pkg, Rr3Checked};
 
 /// 签名面子命令分派：keypub / manifest / sign / verify / install。
 pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String, ExitCode)> {
