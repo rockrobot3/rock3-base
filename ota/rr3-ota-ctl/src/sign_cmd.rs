@@ -176,19 +176,21 @@ pub(crate) fn rr3_cmd_sign(args: &[String]) -> Result<String, (String, ExitCode)
 
 /// verify 的参数面（解析与校验分离，主流程只做验签与摘要核对）。
 pub(crate) struct Rr3VerifyArgs {
-    manifest: PathBuf,
-    sig: PathBuf,
-    pubkey: Option<PathBuf>,
-    pub_dir: Option<PathBuf>,
-    image: Option<PathBuf>,
-    platform: Option<String>,
-    board: Option<String>,
-    current: Option<String>,
-    allow_downgrade: bool,
+    pub(crate) manifest: PathBuf,
+    pub(crate) sig: PathBuf,
+    pub(crate) pubkey: Option<PathBuf>,
+    pub(crate) pub_dir: Option<PathBuf>,
+    pub(crate) image: Option<PathBuf>,
+    pub(crate) platform: Option<String>,
+    pub(crate) board: Option<String>,
+    pub(crate) current: Option<String>,
+    pub(crate) allow_downgrade: bool,
 }
 
 /// `--pub` / `--pub-dir` 二选一（缺一多一都拒）。
-fn rr3_key_src(args: &[String]) -> Result<(Option<PathBuf>, Option<PathBuf>), (String, ExitCode)> {
+pub(crate) fn rr3_key_src(
+    args: &[String],
+) -> Result<(Option<PathBuf>, Option<PathBuf>), (String, ExitCode)> {
     let pubkey = rr3_opt_arg(args, "--pub")
         .map_err(rr3_use)?
         .map(PathBuf::from);
@@ -204,7 +206,10 @@ fn rr3_key_src(args: &[String]) -> Result<(Option<PathBuf>, Option<PathBuf>), (S
 }
 
 /// 降级开关必须与当前版本成对（否则"防降级"无从判定）。
-fn rr3_downgrade_ok(allow: bool, current: Option<&String>) -> Result<(), (String, ExitCode)> {
+pub(crate) fn rr3_downgrade_ok(
+    allow: bool,
+    current: Option<&String>,
+) -> Result<(), (String, ExitCode)> {
     if allow && current.is_none() {
         return Err(rr3_use(
             "--allow-downgrade 只在同时给 --current-version 时有效".into(),

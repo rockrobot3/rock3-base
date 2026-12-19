@@ -15,6 +15,7 @@
 
 mod args;
 mod bootconf_cmd;
+mod fetch_cmd;
 mod sign_cmd;
 mod upgrade_cmd;
 
@@ -66,11 +67,13 @@ fn rr3_dispatch(argv: &[String]) -> Result<String, (String, ExitCode)> {
             sign_cmd::rr3_dispatch(cmd, &argv[1..])
         }
         Some("upgrade") => upgrade_cmd::rr3_cmd_upgrade(&argv[1..]),
+        Some("fetch") => fetch_cmd::rr3_cmd_fetch(&argv[1..]),
+        Some("online-upgrade") => fetch_cmd::rr3_cmd_online_upgrade(&argv[1..]),
         Some(other) => Err(args::rr3_use(format!(
-            "未知子命令 {other:?}（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade）"
+            "未知子命令 {other:?}（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade）"
         ))),
         None => Err(args::rr3_use(
-            "缺子命令（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade）"
+            "缺子命令（在册：slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade）"
                 .into(),
         )),
     }

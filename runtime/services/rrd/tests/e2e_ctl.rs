@@ -228,15 +228,15 @@ fn ctl_ota_permission() {
     let mut ctl = t.rr3_connect();
     let v = rr3_ask_ctl(&mut ctl, "rr3.ctl.ota", 7);
     let err = &v["error"];
-    assert!(
-        err.is_object(),
-        "ota 必须以错误信封应答（协议面定型、语义随 M6）: {v}"
-    );
-    // AIRY_EPERM = 3（契约冻结集；不新增 NotSupported 码）
+    assert!(err.is_object(), "ota 缺 confirm 必须以错误信封应答: {v}");
+    // AIRY_EPERM = -22（契约冻结集；确认门未过）
     assert_eq!(err["code"], Rr3StatusCode::Permission as i64, "{v}");
     assert!(
-        err["message"].as_str().unwrap_or_default().contains("M6"),
-        "恒拒文案必须点 M6: {v}"
+        err["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("confirm"),
+        "确认门拒因必须点 confirm: {v}"
     );
     rr3_assert_ctl_closed(&mut ctl);
 }

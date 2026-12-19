@@ -23,7 +23,7 @@ use crate::sign_cmd::{rr3_check_pkg, rr3_verify_args, Rr3Checked};
 const RR3_CMDLINE_MAX: u64 = 16 * 1024;
 
 /// upgrade 参数面（验签参数走 [`rr3_verify_args`] 复用，不另抄一份）。
-struct Rr3UpArgs {
+pub(crate) struct Rr3UpArgs {
     slot: Rr3Slot,
     dev: slot::Rr3SlotDev,
     bootconf: String,
@@ -95,7 +95,7 @@ fn rr3_up_fields(args: &[String]) -> Result<[String; 4], (String, ExitCode)> {
 }
 
 /// 参数面解析（全部纯解析，不碰任何路径）。
-fn rr3_up_args(args: &[String]) -> Result<Rr3UpArgs, (String, ExitCode)> {
+pub(crate) fn rr3_up_args(args: &[String]) -> Result<Rr3UpArgs, (String, ExitCode)> {
     let slot = rr3_up_slot(args)?;
     let dev = rr3_up_dev(args, slot)?;
     let [bootconf, env_cfg, cmdline, altcmd] = rr3_up_fields(args)?;
@@ -112,7 +112,7 @@ fn rr3_up_args(args: &[String]) -> Result<Rr3UpArgs, (String, ExitCode)> {
 }
 
 /// 写命令门：缺 `--confirm` 在碰任何路径前拒（用法错 exit 2）。
-fn rr3_up_confirm(args: &[String]) -> Result<(), (String, ExitCode)> {
+pub(crate) fn rr3_up_confirm(args: &[String]) -> Result<(), (String, ExitCode)> {
     if rr3_flag(args, "--confirm") {
         return Ok(());
     }
@@ -132,13 +132,13 @@ fn rr3_up_read_text(path: &Path, max: u64, what: &str) -> Result<String, (String
 }
 
 /// 读 cmdline 定运行槽（权威来源；rr_factory 运行态由写槽门拒绝）。
-fn rr3_up_active(path: &Path) -> Result<Rr3Slot, (String, ExitCode)> {
+pub(crate) fn rr3_up_active(path: &Path) -> Result<Rr3Slot, (String, ExitCode)> {
     let text = rr3_up_read_text(path, RR3_CMDLINE_MAX, "cmdline")?;
     bootconf::rr3_cmdline_slot(&text).map_err(rr3_up_deny)
 }
 
 /// 读引导配置并核对当前槽与运行槽一致（防配置漂移/上次切换未重启）。
-fn rr3_up_conf(path: &Path, active: Rr3Slot) -> Result<String, (String, ExitCode)> {
+pub(crate) fn rr3_up_conf(path: &Path, active: Rr3Slot) -> Result<String, (String, ExitCode)> {
     let text = rr3_up_read_text(path, RR3_CFG_FILE_MAX, "引导配置")?;
     let cur = bootconf::rr3_bootconf_slot(&text).map_err(rr3_up_deny)?;
     if cur != active {
@@ -261,7 +261,7 @@ fn rr3_up_done(
 }
 
 /// 持锁执行四步编排（调用方已完成验签与运行/引导槽核对）。
-fn rr3_up_exec(
+pub(crate) fn rr3_up_exec(
     a: &Rr3UpArgs,
     c: &Rr3Checked,
     active: Rr3Slot,

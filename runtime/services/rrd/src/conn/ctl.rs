@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 
 // 执行面按职责拆出（批1212，守 ⑯ 的 400 行管理档）：接线住本册、执行住子模块。
+mod ota;
 mod reboot;
 
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
@@ -36,15 +37,10 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
             let counters = rr3_lock(&ctx.shared).rr3_reg_counters();
             Ok(json!({ "counters": counters }))
         }),
-        // 恒拒（ADR-0010 裁定 4）：方法名进白名单把协议面定型，语义随 M6；
-        // 契约状态码是冻结的 AIRY_E* 子集，用 Permission 而不是自造 NotSupported，
-        // 与 rr3-ota-ctl switch 的"恒拒 + 文案点 M6"先例同构。
-        (Rr3RpcMethod::CtlOta, |_, _| {
-            Err((
-                Rr3StatusCode::Permission,
-                "OTA（含模块级 staging 更新）随 M6 落地，当前拒绝执行".to_string(),
-            ))
-        }),
+        // 在线 OTA 升级（M6 板上批收口）：参数 fail-closed 校验后委托
+        // `rr3-ota-ctl online-upgrade`（下载→验签→写对侧槽+回读→上膛→切引导），
+        // 真值单点与 CLI 共用一份；缺 confirm/越权 slot/未知参数一律拒。
+        (Rr3RpcMethod::CtlOta, |ctx, p| ota::rr3_ctl_ota(ctx, p)),
         // 系统重启（0.0.4 批C，Q3 裁定）：执行面带**双重门**——cfg(linux) 且
         // env `RR3_REBOOT_OK=1`（装机服务单元/init 脚本注入）才真跑重启命令；
         // 其余一律 Permission 拒 + 日志点名。为什么加 env 门：cfg(linux) 单独
