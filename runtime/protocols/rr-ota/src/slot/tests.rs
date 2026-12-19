@@ -61,8 +61,7 @@ fn resolve_by_label() {
     std::os::unix::fs::symlink(&slot_b, &link).unwrap();
     #[cfg(not(unix))]
     fs::copy(&slot_b, &link).unwrap();
-    let dev = rr3_slot_res_test(Rr3Slot::SlotB, &dev_dir, true)
-        .expect("按标签解析 rr_b");
+    let dev = rr3_slot_res_test(Rr3Slot::SlotB, &dev_dir, true).expect("按标签解析 rr_b");
     assert_eq!(dev.rr3_dev_slot(), Rr3Slot::SlotB);
     assert_eq!(dev.rr3_dev_path(), dev_dir.join("rr_b"));
     let err = rr3_slot_dev_resolve(Rr3Slot::SlotA, &dev_dir).unwrap_err();

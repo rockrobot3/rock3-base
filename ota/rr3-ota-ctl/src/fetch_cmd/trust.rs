@@ -23,12 +23,12 @@ impl Rr3FetchTrust {
     pub(super) fn rr3_load() -> Self {
         #[cfg(test)]
         {
-            return Self {
+            Self {
                 hosts: vec!["127.0.0.1".into()],
                 allow_http: true,
                 key_dirs: vec![std::env::temp_dir(), PathBuf::from("/tmp")],
                 require_root_keys: false,
-            };
+            }
         }
         #[cfg(not(test))]
         {
@@ -216,9 +216,17 @@ fn rr3_is_loopback(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "[::1]" | "localhost")
 }
 
-/// 进程有效 uid（纯 std 读 /proc/self/status；读不到返回 u32::MAX，即只认 root 属主）。
+/// 进程有效 uid（带帽读 /proc/self/status；读不到返回 u32::MAX，即只认 root 属主）。
 fn rr3_euid() -> u32 {
-    let Ok(s) = std::fs::read_to_string("/proc/self/status") else {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    let Ok(f) = std::fs::File::open("/proc/self/status") else {
+        return u32::MAX;
+    };
+    if f.take(4096).read_to_end(&mut buf).is_err() {
+        return u32::MAX;
+    }
+    let Ok(s) = String::from_utf8(buf) else {
         return u32::MAX;
     };
     for line in s.lines() {

@@ -126,10 +126,7 @@ fn ota_param_gate() {
 
     let mut bad = f.base();
     bad["limit"] = json!(0);
-    assert!(
-        rr3_ota_args_with(&bad, &f.trust).is_err(),
-        "limit=0 必须拒"
-    );
+    assert!(rr3_ota_args_with(&bad, &f.trust).is_err(), "limit=0 必须拒");
 }
 
 /// 参数拼装：必填项按 flag 成对送出，--confirm 恒在末尾。
@@ -171,7 +168,10 @@ fn ota_reject_path_traversal() {
     bad["bootconf"] = json!(format!("{}/../etc/extlinux.conf", f.p("boot")));
     let (code, msg) = rr3_ota_args_with(&bad, &f.trust).unwrap_err();
     assert_eq!(code, Rr3StatusCode::Invalid);
-    assert!(msg.contains("..") && msg.contains("bootconf"), "拒因: {msg}");
+    assert!(
+        msg.contains("..") && msg.contains("bootconf"),
+        "拒因: {msg}"
+    );
 }
 
 /// 符号链接逃逸：受控目录内软链指向目录外 → resolve 后前缀不符即拒。
@@ -187,7 +187,10 @@ fn ota_reject_symlink_escape() {
     bad["pub"] = json!(link.to_string_lossy());
     let (code, msg) = rr3_ota_args_with(&bad, &f.trust).unwrap_err();
     assert_eq!(code, Rr3StatusCode::Invalid);
-    assert!(msg.contains("不在受控目录") && msg.contains("pub"), "拒因: {msg}");
+    assert!(
+        msg.contains("不在受控目录") && msg.contains("pub"),
+        "拒因: {msg}"
+    );
 }
 
 /// 自签公钥：客户端可写目录不在受控密钥表 / 受控目录可被组其他写 → 拒。
@@ -200,7 +203,10 @@ fn ota_reject_self_signed_pub() {
     bad["pub"] = json!(outside.to_string_lossy());
     let (code, msg) = rr3_ota_args_with(&bad, &f.trust).unwrap_err();
     assert_eq!(code, Rr3StatusCode::Invalid);
-    assert!(msg.contains("pub") && msg.contains("受控目录"), "拒因: {msg}");
+    assert!(
+        msg.contains("pub") && msg.contains("受控目录"),
+        "拒因: {msg}"
+    );
 
     let keys = f.root.join("keys");
     rr3_perm(&keys, 0o777);

@@ -81,11 +81,12 @@ fn rr3_wslot_chk(slot: Rr3Slot) -> Result<(), String> {
     Err("拒绝写入 rr_factory：恢复出厂分区只读，不作为升级目标".into())
 }
 
-/// 测试构建判定：debug 构建，或发布构建下由部署侧/CI 显式注入
+/// 测试构建判定：单元测试构建、debug 构建，或发布构建下由部署侧/CI 显式注入
 /// `RR3_OTA_TEST_ALLOW_REGULAR=1`（主机面冒烟用普通文件模拟槽位；rrd spawn 白名单
 /// 不转发该变量，客户端无法经 ctl.ota 注入，生产缺省拒绝）。
 fn rr3_slot_test_build() -> bool {
-    cfg!(debug_assertions)
+    cfg!(test)
+        || cfg!(debug_assertions)
         || std::env::var("RR3_OTA_TEST_ALLOW_REGULAR").is_ok_and(|v| v == "1")
 }
 
@@ -102,11 +103,7 @@ fn rr3_is_blk(_md: &std::fs::Metadata) -> bool {
 }
 
 /// 目标形态门：生产面只收块设备；普通文件仅非生产构建+显式测试旗标放行。
-fn rr3_kind_chk(
-    path: &Path,
-    md: &std::fs::Metadata,
-    allow_regular: bool,
-) -> Result<(), String> {
+fn rr3_kind_chk(path: &Path, md: &std::fs::Metadata, allow_regular: bool) -> Result<(), String> {
     if rr3_is_blk(md) {
         return Ok(());
     }

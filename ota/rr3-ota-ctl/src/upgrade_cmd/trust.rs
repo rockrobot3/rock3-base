@@ -28,7 +28,7 @@ pub(super) fn rr3_up_test_flag(args: &[String], flag: &str) -> bool {
 fn rr3_up_dev_trust() -> Vec<PathBuf> {
     #[cfg(test)]
     {
-        return vec![std::env::temp_dir()];
+        vec![std::env::temp_dir()]
     }
     #[cfg(not(test))]
     {

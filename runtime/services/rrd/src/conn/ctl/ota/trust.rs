@@ -61,8 +61,7 @@ impl Rr3OtaTrust {
     /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀。
     fn rr3_path_chk(&self, key: &str, raw: &str, dirs: &[PathBuf]) -> Rr3OtaRes<PathBuf> {
         let p = rr3_lex(raw).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
-        let resolved =
-            rr3_resolve(&p).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
+        let resolved = rr3_resolve(&p).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
         rr3_match(&resolved, dirs, key).map_err(rr3_ota_err)
     }
 
@@ -137,9 +136,7 @@ fn rr3_lex(raw: &str) -> Result<PathBuf, String> {
     if !p.is_absolute() {
         return Err(format!("ota 路径 {raw} 必须是绝对路径"));
     }
-    if p.components()
-        .any(|c| matches!(c, Component::ParentDir))
-    {
+    if p.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!("ota 路径 {raw} 含 .. 穿越分量，拒绝"));
     }
     Ok(p.to_path_buf())

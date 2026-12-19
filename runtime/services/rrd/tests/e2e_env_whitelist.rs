@@ -83,7 +83,9 @@ fn spawn_env_whitelist_enforced() {
     rrd.rr3_wait_log("spawn rr3-wl pid=");
     assert!(
         rr3_wait_until(
-            || std::fs::metadata(&dump).map(|m| m.len() > 0).unwrap_or(false),
+            || std::fs::metadata(&dump)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false),
             Duration::from_secs(10)
         ),
         "子进程环境 dump 未生成: {dump:?}"
@@ -96,7 +98,10 @@ fn spawn_env_whitelist_enforced() {
         "PATH=",
         "RR3_HAL_SIM_WAVE=burst",
     ] {
-        assert!(env.lines().any(|l| l.starts_with(need)), "白名单项缺失 {need}: {env}");
+        assert!(
+            env.lines().any(|l| l.starts_with(need)),
+            "白名单项缺失 {need}: {env}"
+        );
     }
     for forbid in [
         "RR3_REBOOT_OK=",

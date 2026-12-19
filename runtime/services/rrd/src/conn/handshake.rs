@@ -34,7 +34,13 @@ pub(super) fn rr3_handshake(
     // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断。
     // 正常完成回 `Quiet`：应答行（已应答/写失败）是唯一审计行，不再重复收尾行。
     if req.method.is_ctl() {
-        return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req, cred));
+        return Err(super::ctl::rr3_serve_ctl(
+            out,
+            ctx,
+            reported_task,
+            req,
+            cred,
+        ));
     }
     let facts = rr3_hs_facts(&req, out, reported_task, ctx, cred).map_err(Rr3End::Note)?;
     rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead).map_err(Rr3End::Note)
