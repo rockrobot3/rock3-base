@@ -25,15 +25,22 @@ use reap::{rr3_fire_due, rr3_reap};
 use schedule::rr3_schedule_due;
 use spawn::{rr3_boot_spawn, Rr3SpawnCtx};
 
+mod children;
 pub(crate) mod counts;
 mod job;
 mod note;
+mod peer_auth;
 mod reap;
 mod schedule;
 mod spawn;
 mod unit_log;
 
+pub use children::{rr3_sup_child_lookup, rr3_sup_child_verify, Rr3SupChild};
 pub use job::{rr3_boot_job_parse, Rr3SpawnJob, Rr3SuperMsg, Rr3Supervisor};
+pub use peer_auth::{
+    rr3_allowed_uids, rr3_ctl_write_ok, rr3_ctl_write_uids, rr3_parse_uids, rr3_peer_cred,
+    rr3_uid_allowed, Rr3PeerCred,
+};
 
 /// 低电旗期间的启动重试间隔：计划保留、延后重问（旗解除后即放行）。
 /// 5s 与运维观察节奏同档；低电段本身应短于一次充电恢复。
@@ -376,6 +383,7 @@ mod tests {
             audio_backend: None,
             servo_backend: None,
             display_backend: None,
+            manifest_sha256: String::new(),
         }
     }
 }

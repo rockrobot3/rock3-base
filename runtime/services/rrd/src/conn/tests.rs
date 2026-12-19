@@ -141,6 +141,28 @@ fn rejected_beat_merges() {
     );
 }
 
+/// S03-3：ctl 身份门正反例——非授权 UID 全拒；授权读放行；写操作另需写授权集。
+#[test]
+fn ctl_auth_check_matrix() {
+    use std::collections::BTreeSet;
+    let cred = |uid| crate::supervisor::Rr3PeerCred { uid, pid: 7 };
+    let allowed: BTreeSet<u32> = [1000].into_iter().collect();
+    let write_allowed: BTreeSet<u32> = [2000].into_iter().collect();
+    let read = Rr3RpcMethod::CtlStatus;
+    let write = Rr3RpcMethod::CtlReboot;
+    assert!(super::ctl::rr3_ctl_auth_check(&read, cred(1000), &allowed, &write_allowed).is_ok());
+    let e = super::ctl::rr3_ctl_auth_check(&read, cred(999), &allowed, &write_allowed)
+        .expect_err("非授权 UID 读也拒");
+    assert_eq!(e.0, Rr3StatusCode::Permission);
+    let e = super::ctl::rr3_ctl_auth_check(&write, cred(1000), &allowed, &write_allowed)
+        .expect_err("读授权不在写授权集须拒");
+    assert_eq!(e.0, Rr3StatusCode::Permission);
+    assert!(e.1.contains("写操作"), "{e:?}");
+    assert!(super::ctl::rr3_ctl_auth_check(&write, cred(2000), &allowed, &write_allowed).is_err());
+    let both: BTreeSet<u32> = [2000].into_iter().collect();
+    assert!(super::ctl::rr3_ctl_auth_check(&write, cred(2000), &both, &both).is_ok());
+}
+
 /// `rr3_beat_handle` 的最小现场：本用例只碰计数与应答，不注册、不设看门狗；
 /// supervisor 通道只占位（这条路径不发重启计划）。
 fn rr3_test_ctx() -> Rr3ConnCtx {

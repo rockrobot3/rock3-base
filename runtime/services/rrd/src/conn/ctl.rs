@@ -8,6 +8,7 @@
 //! 判据原样搬移：方法派发、状态码映射、reboot 双重门、logs 参数 fail-closed
 //! 逐字保留；写出口仍是父模块的单帧原子 `rr3_write`。
 
+use std::collections::BTreeSet;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
@@ -80,10 +81,23 @@ pub(super) fn rr3_serve_ctl(
     ctx: &Rr3ConnCtx,
     reported_task: u64,
     req: Rr3RpcRequest,
+    cred: crate::supervisor::Rr3PeerCred,
 ) -> Rr3End {
+    // S03-3：ctl 旁支独立再验一次对端身份（纵深防御）；写操作另查写授权 UID 集。
     // 先在锁内取数、锁外应答：与握手主路的锁纪律一致（持 shared 锁时不碰 out 锁）
     // 分派表键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
-    let result = rr3_ctl_call(ctx, &req);
+    let allowed = crate::supervisor::rr3_allowed_uids();
+    let write_allowed = crate::supervisor::rr3_ctl_write_uids();
+    let result = match rr3_ctl_auth_check(&req.method, cred, allowed, &write_allowed) {
+        Ok(()) => rr3_ctl_call(ctx, &req),
+        Err(e) => {
+            rr3_log(&format!(
+                "ctl 拒绝（uid={} pid={}）: {}",
+                cred.uid, cred.pid, e.1
+            ));
+            Err(e)
+        }
+    };
     let payload = rr3_ctl_payload(req.id, &result);
     let sent = rr3_write(
         out,
@@ -104,6 +118,44 @@ pub(super) fn rr3_serve_ctl(
     }
     // 正常完成不再另写收尾行：上面的"已应答/写失败"是唯一审计行（批732）。
     Rr3End::Quiet
+}
+
+/// S03-3：ctl 身份门——所有 ctl 都要求 UID 在允许集；写操作（ota/reboot/domain.set）
+/// 还要求 UID 在写授权集（`RR3_CTL_WRITE_UIDS`，未声明沿用允许集）。
+pub(super) fn rr3_ctl_auth_check(
+    method: &Rr3RpcMethod,
+    cred: crate::supervisor::Rr3PeerCred,
+    allowed: &BTreeSet<u32>,
+    write_allowed: &BTreeSet<u32>,
+) -> Result<(), (Rr3StatusCode, String)> {
+    if !allowed.contains(&cred.uid) {
+        return Err((
+            Rr3StatusCode::Permission,
+            format!(
+                "对端 uid={} 不在允许 UID 集 {allowed:?}，拒绝 ctl 控制查询",
+                cred.uid
+            ),
+        ));
+    }
+    if rr3_ctl_is_write(method) && !write_allowed.contains(&cred.uid) {
+        return Err((
+            Rr3StatusCode::Permission,
+            format!(
+                "ctl 写操作 {} 拒绝：对端 uid={} 不在写操作授权 UID 集 {write_allowed:?}",
+                method.as_str(),
+                cred.uid
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// 写操作方法集（ota/reboot/domain.set）：只放行写授权身份。
+fn rr3_ctl_is_write(method: &Rr3RpcMethod) -> bool {
+    matches!(
+        method,
+        Rr3RpcMethod::CtlOta | Rr3RpcMethod::CtlReboot | Rr3RpcMethod::CtlDomainSet
+    )
 }
 
 /// 分派表查表 + 调用：未命中即拒（ctl 白名单外的请求到不了这里）。

@@ -47,6 +47,9 @@ pub(super) fn rr3_boot_spawn(
     holds: u32,
 ) {
     let name = job.facts.name.clone();
+    // S03-2：boot 名先登记进监督器子进程表（pid 暂空 + 启动装载 manifest 哈希），
+    // 此后同名注册只认这个子进程 pid 与同一份 manifest 内容。
+    super::children::rr3_sup_declare(&name, &job.manifest_path, &job.manifest_sha256);
     // 低电兜底（0.0.2 方案 Q4 裁定）：全局低电旗生效后**停止一切新 spawn**——boot 与
     // 重启共用本漏斗（D-7：护栏长在唯一入口上），一问全挡。挂死的旧进程不在此杀：
     // "杀而不重启"属关机策略，归 rr3-power 演进与 M6；本面只保证不再起新的。
@@ -114,6 +117,7 @@ fn rr3_boot_lp_hold(
 /// 这一行是 S4 判据的证据行，说法必须与事实一致。
 fn rr3_boot_kill_old(children: &mut BTreeMap<String, Child>, name: &str) {
     if let Some(mut old) = children.remove(name) {
+        super::children::rr3_sup_child_gone(name);
         // 走到这里只有一种形状：到期判死挂住的子进程（conn/收尸那两路都会先把 handle 交出来）。
         // 不杀就是"两份同名进程并存 + 旧 handle 被 insert 覆盖成永久孤儿"。
         let pid = old.id();
@@ -136,10 +140,17 @@ fn rr3_spawn_build(job: &Rr3SpawnJob, bus_path: &Path, boot_role: &str, attempt:
     // 绝对路径，每次重启重读）、做什么（`--boot-role` 的值，原样透传、rrd 不解释）。
     // 物理绑定描述符（批D④）只在非空时追加注入：空 = 装配单未给 [hardware]（或
     // --manifest 直起），模块侧 rr-hal 维持"无描述符"fail-closed，应急 env 可救。
+    // S02：先清空继承环境，再按白名单注入——RR3_REBOOT_OK、心跳文件路径与监督参数
+    // 绝不落入子模块；父环境里的任意变量（含 secret）默认不可见。
     let mut cmd = Command::new(&job.entry);
+    cmd.env_clear();
+    // E-6 的三件环境：连哪儿（rrd 自己的 socket 绝对路径）、是谁（该 job 的 manifest
+    // 绝对路径，每次重启重读）、做什么（`--boot-role` 的值，原样透传、rrd 不解释）。
     cmd.env("RR3_BUS_PATH", bus_path)
         .env("RR3_MANIFEST", &job.manifest_path)
         .env("RR3_SIM_PEER_ROLE", boot_role);
+    // 白名单转发先于 job 显式注入：同名键（如 RR3_HAL_BACKEND）以装配单/job 为真值。
+    rr3_spawn_env_allow(&mut cmd);
     rr3_spawn_env(&mut cmd, job);
     // 见文件头的 stdout 纪律：子进程输出绝不进 rrd 自己那条管道（stdout null 不动）。
     // stderr 接 per-unit 日志文件（门 r 留痕通道定形，批N4 件八）：模块留痕唯一可达
@@ -195,6 +206,55 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
     }
 }
 
+/// 子进程环境白名单（S02-2）：白名单外变量（含 `RR3_REBOOT_OK`、`RR3_HEARTBEAT_FILE`、
+/// `RR3_DATA_DIR` 等监督/解锁参数）一律不继承。逐项理由：
+/// - PATH/HOME/TMPDIR：模块 fork 外部工具、读 `~/.rr3/secrets.json`、临时文件落位；
+/// - RR3_HAL_BACKEND：`--manifest` 调试路径无装配单时的后端显式选择（装配单/job
+///   注入的同名值随后覆盖）；
+/// - RR3_HAL_SIM_*：rr-hal sim 后端现场救场/演练参数（波型、判向、电量、断链）；
+/// - RR3_HAL_PERIPH_*/RR3_HAL_ESP32_TEE：rr-hal 外设应急覆盖（UART/轴/波特率/tee）；
+/// - RR3_*_CONFIG：六模块 config 路径覆盖（部署/演练可把 config 放在 manifest 目录外）；
+/// - RR3_PANEL_ADDR：interact 面板监听地址覆盖（演练并发隔离/现场改口）；
+/// - RR3_BRAIN_CLOUD/RR3_BRAIN_MOCK_ASR_TEXT/RR3_TTS_BACKEND：云档/mock/宿主 TTS 档位；
+/// - RR3_SECRETS_FILE：secrets 文件路径覆盖（`HOME` 之外的单点注入）。
+const RR3_SPAWN_ENV_ALLOW: [&str; 26] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "RR3_HAL_BACKEND",
+    "RR3_HAL_SIM_WAVE",
+    "RR3_HAL_SIM_DOA_DEG",
+    "RR3_HAL_SIM_BATTERY_PERCENT",
+    "RR3_HAL_SIM_BATTERY_CHARGING",
+    "RR3_HAL_SIM_LINK_UP",
+    "RR3_HAL_SIM_LINK_SSID",
+    "RR3_HAL_SIM_LINK_RSSI",
+    "RR3_HAL_PERIPH_UART",
+    "RR3_HAL_PERIPH_AXIS",
+    "RR3_HAL_PERIPH_BAUD",
+    "RR3_HAL_ESP32_TEE",
+    "RR3_SENSE_CONFIG",
+    "RR3_INTERACT_CONFIG",
+    "RR3_ACT_CONFIG",
+    "RR3_BRAIN_CONFIG",
+    "RR3_CONNECT_CONFIG",
+    "RR3_POWER_CONFIG",
+    "RR3_PANEL_ADDR",
+    "RR3_BRAIN_CLOUD",
+    "RR3_BRAIN_MOCK_ASR_TEXT",
+    "RR3_TTS_BACKEND",
+    "RR3_SECRETS_FILE",
+];
+
+/// 白名单转发：只把显式点名的变量从 rrd 环境原样带进子进程；其余一律缺席。
+fn rr3_spawn_env_allow(cmd: &mut Command) {
+    for key in RR3_SPAWN_ENV_ALLOW {
+        if let Some(v) = std::env::var_os(key) {
+            cmd.env(key, v);
+        }
+    }
+}
+
 /// 可选面注入：物理绑定描述符、HAL 后端与音频/舵机/显示三面覆盖、执行轴状态，
 /// 空值/None 一律不注入（模块侧折 fail-closed 缺省）。
 fn rr3_spawn_env(cmd: &mut Command, job: &Rr3SpawnJob) {
@@ -245,6 +305,7 @@ fn rr3_spawn_ok(
 ) {
     let pid = child.id();
     children.insert(name.to_string(), child);
+    super::children::rr3_sup_spawned(name, pid);
     let tail = if attempt > 0 {
         format!(" attempt={attempt}")
     } else {
@@ -269,6 +330,7 @@ fn rr3_spawn_err(
     e: std::io::Error,
 ) {
     rr3_lock(shared).rr3_reg_unown(name);
+    super::children::rr3_sup_child_gone(name);
     // 新一轮尝试已发起（本次失败）：收尸不得被上一世的 Failed 封死——E-3 要求
     // 起进程失败也吃预算、有上限（批527 补：旧实现第二世起就会走 Silent 而不再记）。
     rr3_lock(shared).rr3_reg_reborn(name);

@@ -47,6 +47,9 @@ pub struct Rr3SpawnJob {
     /// 显示面后端覆盖（P0-4 组合档归属）：装配单 [runtime].display_backend，daemon
     /// 透传，spawn 时注入子进程 `RR3_HAL_DISPLAY_BACKEND`；None 不注入（显示面回落全局）。
     pub display_backend: Option<String>,
+    /// 启动装载时从磁盘 manifest 读到的原文 sha256（S03-2）：握手注册时与线上
+    /// manifest 文本哈希对账，防 boot 后改盘/伪造同名清单；boot 期解析失败即无 job。
+    pub manifest_sha256: String,
 }
 
 /// supervisor 的两种请求。`Boot` 来自 daemon 的启动序（E-7），`Restart` 来自
@@ -96,7 +99,8 @@ impl Rr3Supervisor {
 /// entry 不合格时点名的是"哪个模块的哪条 entry"。把文案塞进返回值再让 daemon 打，
 /// 就等于逼调用方去猜这两种形状，日志出口反而分散。
 pub fn rr3_boot_job_parse(manifest_path: &Path) -> Option<Rr3SpawnJob> {
-    let facts = rr3_job_facts(manifest_path)?;
+    let text = rr3_job_text(manifest_path)?;
+    let facts = rr3_parse_facts(&text, manifest_path)?;
     let entry = rr3_job_entry(manifest_path, &facts)?;
     Some(Rr3SpawnJob {
         manifest_path: manifest_path.to_path_buf(),
@@ -109,13 +113,20 @@ pub fn rr3_boot_job_parse(manifest_path: &Path) -> Option<Rr3SpawnJob> {
         audio_backend: None,
         servo_backend: None,
         display_backend: None,
+        manifest_sha256: rr3_manifest_sha(&text).unwrap_or_default(),
     })
 }
 
-/// manifest 读取 + 解析：两种失败点名对象不同（读不动点名文件，解析失败附逐条原因）。
-fn rr3_job_facts(manifest_path: &Path) -> Option<Rr3ManifestFacts> {
-    let text = rr3_job_text(manifest_path)?;
-    rr3_parse_facts(&text, manifest_path)
+/// manifest 内容哈希（S03-2）：解析成 TOML 值、剔除 `manifest.entry`（entry 走
+/// 绝对路径独立核对）后规范化序列化再 sha256——忽略注释/排版/键序，只认语义内容，
+/// 既容忍真实模块 `rr3_entry_absolutize` 的 TOML 重排，又能抓到字段篡改。
+pub(super) fn rr3_manifest_sha(text: &str) -> Option<String> {
+    let mut root: toml::Value = toml::from_str(text).ok()?;
+    if let Some(table) = root.get_mut("manifest").and_then(|v| v.as_table_mut()) {
+        table.remove("entry");
+    }
+    let canonical = toml::to_string(&root).ok()?;
+    Some(crate::contracts::rr3_sha256_hex(canonical.as_bytes()))
 }
 
 /// manifest 文本读取：读不动/超上界点名文件并回 None（读取面在 [`rr3_job_read`]）。

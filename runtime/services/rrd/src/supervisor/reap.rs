@@ -29,6 +29,7 @@ pub(super) fn rr3_reap(
         // 先把 handle 交出来：之后无论走哪条分支，这个 pid 都不再是"我的活"（绝不留僵尸，
         // 也绝不让下一轮把它当还活着的进程重复收一次）。
         let _ = children.remove(&name);
+        super::children::rr3_sup_child_gone(&name);
         let clean = status.success();
         // 内部账不一致（children 有、jobs 无）只可能是代码缺陷；点名跳过而不是 panic
         // 打穿监督核——一个模块的账错不该拖垮全部模块的收尸/重启。

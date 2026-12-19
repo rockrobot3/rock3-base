@@ -27,14 +27,49 @@ pub(super) fn rr3_handshake(
     fan_tx: SyncSender<Rr3FanFrame>,
     write_dead: Arc<AtomicBool>,
 ) -> Result<Rr3Peer, Rr3End> {
+    // S03-1：首帧前取 SO_PEERCRED（失败 fail-closed），读首帧后先过 UID 允许集门。
+    let cred = rr3_hs_cred(reader)?;
     let (reported_task, req) = rr3_hs_first(reader, out)?;
+    rr3_hs_auth(cred, out, reported_task, req.id)?;
     // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断。
     // 正常完成回 `Quiet`：应答行（已应答/写失败）是唯一审计行，不再重复收尾行。
     if req.method.is_ctl() {
-        return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req));
+        return Err(super::ctl::rr3_serve_ctl(out, ctx, reported_task, req, cred));
     }
-    let facts = rr3_hs_facts(&req, out, reported_task, ctx).map_err(Rr3End::Note)?;
+    let facts = rr3_hs_facts(&req, out, reported_task, ctx, cred).map_err(Rr3End::Note)?;
     rr3_hs_admit(ctx, &facts, fan_tx, out, reported_task, req.id, write_dead).map_err(Rr3End::Note)
+}
+
+/// 取对端凭证：失败即拒（fail-closed），日志点名 SO_PEERCRED 错误。
+fn rr3_hs_cred(reader: &UnixStream) -> Result<crate::supervisor::Rr3PeerCred, Rr3End> {
+    crate::supervisor::rr3_peer_cred(reader).map_err(|e| {
+        rr3_log(&format!("握手拒绝：取对端身份失败（{e}）"));
+        Rr3End::Note(format!("取对端身份失败: {e}"))
+    })
+}
+
+/// S03-1：对端 UID 不在允许集内 → Permission 拒 + 日志留痕。
+fn rr3_hs_auth(
+    cred: crate::supervisor::Rr3PeerCred,
+    out: &Arc<Mutex<UnixStream>>,
+    reported_task: u64,
+    req_id: u64,
+) -> Result<(), Rr3End> {
+    if crate::supervisor::rr3_uid_allowed(cred.uid) {
+        return Ok(());
+    }
+    let allowed = crate::supervisor::rr3_allowed_uids();
+    let msg = format!(
+        "对端 uid={} pid={} 不在允许 UID 集 {allowed:?}，拒绝握手",
+        cred.uid, cred.pid
+    );
+    Err(Rr3End::Note(rr3_refuse(
+        out,
+        reported_task,
+        req_id,
+        Rr3StatusCode::Permission,
+        &msg,
+    )))
 }
 
 /// 首帧读取 + 解析；畸形按对端自报 task 回错误帧并交回原因。
@@ -121,6 +156,7 @@ fn rr3_hs_facts(
     out: &Arc<Mutex<UnixStream>>,
     reported_task: u64,
     ctx: &Rr3ConnCtx,
+    cred: crate::supervisor::Rr3PeerCred,
 ) -> Result<Rr3ManifestFacts, String> {
     let (text, facts) = rr3_hs_facts_read(req, out, reported_task)?;
     let report = rr3_manifest_chk(&text, &ctx.topics);
@@ -142,6 +178,16 @@ fn rr3_hs_facts(
             req.id,
             Rr3StatusCode::Invalid,
             &format!("manifest.entry 必须是绝对路径，收到 {}", facts.entry),
+        ));
+    }
+    // S03-2：boot 模块名只认监督器子进程 pid，且线上 manifest 哈希须与磁盘装载一致。
+    if let Err(msg) = crate::supervisor::rr3_sup_child_verify(&facts.name, cred.pid, &text) {
+        return Err(rr3_refuse(
+            out,
+            reported_task,
+            req.id,
+            Rr3StatusCode::Permission,
+            &msg,
         ));
     }
     Ok(facts)
