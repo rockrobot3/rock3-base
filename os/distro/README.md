@@ -21,7 +21,11 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   `rr3-modules/<name>/{bin,manifest.toml}`）与仓内契约/装配单/systemd 单元打成 .deb
   （OCI image 属后置批次，分发裁定见 ADR-0013）；CI 真装冒烟走 `distro-smoke` job
 - `units/` —— systemd 单元（[rrd.service](units/rrd.service) 已落，0.0.2 T5，
-  rr3-pack 编译期嵌入 deb）
+  rr3-pack 编译期嵌入 deb）。unit 带可选装配注入面 `EnvironmentFile=-/etc/rockrobot3/rrd-trust.env`
+  （root 属主 0600，缺省不建即保持 fail-closed）：`RR3_OTA_TRUST_{BOOTCONF,ENV,CMDLINE,KEYS,SLOT_DEV,HOSTS}`
+  为 `ctl.ota` 受控目录/host 表，`RR3_PANEL_TOKEN` 为面板鉴权令牌（rrd 转发给模块子进程），
+  `RR3_ALLOWED_UIDS` / `RR3_CTL_WRITE_UIDS` 为握手身份允许集与写操作授权集——值域按装机实况
+  在部署侧落，单元与代码均不硬编码路径策略。
 - `boards/` —— 各发行版在各板卡上的已验证笔记（镜像来源、内核版本、
   ALSA/UART 可用性），一板一文件（如 [boards/raspberry-pi-64.md](boards/raspberry-pi-64.md)——树莓派 64-bit，
   0.0.6 真板验证批；[boards/rk3566-zero3.md](boards/rk3566-zero3.md)——RK3566 参考机，
