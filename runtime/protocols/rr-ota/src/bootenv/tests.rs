@@ -215,6 +215,7 @@ fn env_write_verify_catches_tamper() {
 }
 
 /// env 写锁：跨句柄非阻塞排他，释放后可重取（单写者保护回归门）。
+#[cfg(unix)]
 #[test]
 fn env_lock_excl() {
     let cfg = rr3_tmp_bin("lock");

@@ -23,9 +23,11 @@ const RR3_LOCK_UN: i32 = 8;
 #[cfg(unix)]
 fn rr3_lock_op(f: &std::fs::File, op: i32) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
+    // SAFETY: flock 是 POSIX 声明的线程安全系统调用，fd 来自持有的 File 句柄，仅传 op 常量。
     unsafe extern "C" {
         fn flock(fd: i32, operation: i32) -> i32;
     }
+    // SAFETY: fd 有效（File 持有中），op 只取 LOCK_EX|LOCK_NB / LOCK_UN 组合。
     let rc = unsafe { flock(f.as_raw_fd(), op) };
     if rc == 0 {
         return Ok(());
