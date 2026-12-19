@@ -253,3 +253,101 @@ impl Rr3AudioSink for Rr3AlsaAudioSink {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Rr3AudioCfg, RR3_AUDIO_CFG_16K_MONO16};
+
+    /// 入参门禁：合法档过，零采样率/零声道/非 16bit 点名拒。
+    #[test]
+    fn cfg_gate() {
+        assert!(rr3_alsa_cfg_check(RR3_AUDIO_CFG_16K_MONO16).is_ok());
+        for bad in [
+            Rr3AudioCfg {
+                sample_rate_hz: 0,
+                channels: 1,
+                bit_depth: 16,
+            },
+            Rr3AudioCfg {
+                sample_rate_hz: 16000,
+                channels: 0,
+                bit_depth: 16,
+            },
+            Rr3AudioCfg {
+                sample_rate_hz: 16000,
+                channels: 1,
+                bit_depth: 8,
+            },
+        ] {
+            assert!(
+                matches!(rr3_alsa_cfg_check(bad), Err(Rr3HalError::InvalidParam(_))),
+                "非法 cfg 应回 InvalidParam: {bad:?}"
+            );
+        }
+    }
+
+    /// 无进展上抛文案点名操作/进度/累计次数（挂死面回归锚点）。
+    #[test]
+    fn stall_err_names_progress() {
+        let e = rr3_alsa_stall_err("writei", 32, 160, RR3_ALSA_STALL_MAX);
+        let Rr3HalError::InvalidParam(t) = &e else {
+            panic!("stall 应回 InvalidParam");
+        };
+        let s = t.rr3_err_text_as_str();
+        assert!(s.contains("writei"), "文案应点名操作: {s}");
+        assert!(s.contains("32/160"), "文案应带进度: {s}");
+        assert!(s.contains("64"), "文案应带累计次数: {s}");
+    }
+
+    /// ALSA null PCM 回放：open + 两次 write 走通（容器无真声卡的真库路径验证）。
+    #[test]
+    fn null_sink_write() {
+        let mut sink = Rr3AlsaAudioSink::rr3_alsa_sink_new("null");
+        sink.open(RR3_AUDIO_CFG_16K_MONO16).expect("null 回放 open");
+        let pcm = [0i16; 160];
+        sink.write(&pcm).expect("null 回放首次 write");
+        sink.write(&pcm).expect("null 回放二次 write");
+    }
+
+    /// ALSA null PCM 拾音：open + read 返回请求帧数（静音样点）。
+    #[test]
+    fn null_source_read() {
+        let mut src = Rr3AlsaAudioSource::rr3_alsa_source_new("null");
+        src.open(RR3_AUDIO_CFG_16K_MONO16).expect("null 拾音 open");
+        let mut buf = [0i16; 160];
+        let n = src.read(&mut buf).expect("null 拾音 read");
+        assert_eq!(n, 160, "null 拾音应返回请求样点数");
+    }
+
+    /// 拒路：设备不在位 open 回 InvalidParam；未 open 读写回 InvalidParam；
+    /// 非法 cfg 在 open 处拒。
+    #[test]
+    fn bad_device_and_unopened_reject() {
+        let mut sink = Rr3AlsaAudioSink::rr3_alsa_sink_new("rr3-no-such-pcm");
+        assert!(matches!(
+            sink.open(RR3_AUDIO_CFG_16K_MONO16),
+            Err(Rr3HalError::InvalidParam(_))
+        ));
+        let mut src = Rr3AlsaAudioSource::rr3_alsa_source_new("null");
+        let mut buf = [0i16; 16];
+        assert!(matches!(
+            src.read(&mut buf),
+            Err(Rr3HalError::InvalidParam(_))
+        ));
+        let mut sink2 = Rr3AlsaAudioSink::rr3_alsa_sink_new("null");
+        assert!(matches!(
+            sink2.write(&[0i16; 16]),
+            Err(Rr3HalError::InvalidParam(_))
+        ));
+        let bad_cfg = Rr3AudioCfg {
+            sample_rate_hz: 0,
+            channels: 1,
+            bit_depth: 16,
+        };
+        assert!(matches!(
+            src.open(bad_cfg),
+            Err(Rr3HalError::InvalidParam(_))
+        ));
+    }
+}

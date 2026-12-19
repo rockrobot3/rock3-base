@@ -6,9 +6,13 @@ use std::time::Duration;
 
 use super::ffi::*;
 use super::shared::*;
-use super::source::*;
 
-use crate::{Rr3AudioCfg, Rr3AudioSource, Rr3HalError, RR3_AUDIO_CFG_16K_MONO16};
+#[cfg(target_os = "macos")]
+use super::source::*;
+#[cfg(target_os = "macos")]
+use crate::Rr3AudioSource;
+
+use crate::{Rr3AudioCfg, Rr3HalError, RR3_AUDIO_CFG_16K_MONO16};
 
 #[test]
 fn cfg_rej_non_zero() {
@@ -106,6 +110,7 @@ fn wait_ready_waiting() {
 /// 真设备探针（缺省跳过，不进 CI——CI 真开麦是纪律红线）。手跑：
 /// `cargo test -p rr-hal macaudio -- --ignored --nocapture`
 /// （会开真麦 ~1s，宿主终端首次触发 TCC 麦克风授权弹窗）。
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "真设备冒烟：会开真麦，手跑见注"]
 fn mac_real_reads_audio() {

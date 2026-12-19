@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! AudioQueue 手写外部声明与 ASBD/Buffer 结构。
 
+#[cfg(target_os = "macos")]
 use std::ptr;
 
 use crate::{Rr3AudioCfg, Rr3ErrText, Rr3HalError};
@@ -30,6 +31,7 @@ pub(super) struct AudioStreamBasicDescription {
 
 /// AudioQueueBuffer（AudioQueue.h）：只声明本后端读写的字段，其余字段按 C 原形
 /// 补齐保持 ABI 对齐（本后端自不分配该结构——句柄由 AllocateBuffer 返回）。
+#[cfg(target_os = "macos")]
 #[repr(C)]
 pub(super) struct AudioQueueBuffer {
     pub(super) m_audio_data_bytes_capacity: u32,
@@ -41,7 +43,9 @@ pub(super) struct AudioQueueBuffer {
     pub(super) m_packet_description_count: u32,
 }
 
+#[cfg(target_os = "macos")]
 pub(super) type AudioQueueRef = *mut core::ffi::c_void;
+#[cfg(target_os = "macos")]
 pub(super) type AudioQueueBufferRef = *mut AudioQueueBuffer;
 /// OSStatus（i32；0 = noErr）
 pub(super) type OsStatus = i32;
@@ -53,6 +57,7 @@ pub(super) type OsStatus = i32;
 ///
 /// 实现方必须按 AudioQueue.h 契约处理裸指针：`user_data` 是注册时的上下文指针，
 /// `buffer` 与包描述指针只在回调期间有效，回调返回后不得留存。
+#[cfg(target_os = "macos")]
 pub(super) type InputCallback = unsafe extern "C" fn(
     user_data: *mut core::ffi::c_void,
     aq: AudioQueueRef,
@@ -67,6 +72,7 @@ pub(super) type InputCallback = unsafe extern "C" fn(
 ///
 /// 实现方必须按 AudioQueue.h 契约处理裸指针：`user_data` 是注册时的上下文指针，
 /// `buffer` 只在回调期间有效，回调内重入队后不得再持有。
+#[cfg(target_os = "macos")]
 pub(super) type OutputCallback = unsafe extern "C" fn(
     user_data: *mut core::ffi::c_void,
     aq: AudioQueueRef,
@@ -75,6 +81,7 @@ pub(super) type OutputCallback = unsafe extern "C" fn(
 
 // SAFETY：`AudioQueue*` 声明与 AudioToolbox 头文件一致；裸指针只在回调期间有效，
 // 封装层用 Arc/生命周期保证调用期存活，回调返回后不留存。
+#[cfg(target_os = "macos")]
 #[link(name = "AudioToolbox", kind = "framework")]
 extern "C" {
     pub(super) fn AudioQueueNewInput(
@@ -122,6 +129,7 @@ extern "C" {
 
 /// kAudioQueueProperty_StreamFormat（'aqft'）：队列协商出的实际流格式——
 /// 诊断面用（请求 16k/mono 与协商值不一致 = 转换/路由问题的第一证据）。
+#[cfg(target_os = "macos")]
 pub(super) const AQ_PROP_STREAM_FORMAT: u32 = 0x6171_6674;
 
 /// 按采样规格组装 ASBD（s16le 交错线性 PCM；帧长 = 声道数 × 2 字节）。
@@ -148,6 +156,7 @@ pub(super) fn rr3_mac_status_err(where_: &str, status: OsStatus) -> Rr3HalError 
 }
 
 /// 缓冲入队（失败回带 FFI 名字的错）。
+#[cfg(target_os = "macos")]
 pub(super) fn rr3_mac_enq(aq: AudioQueueRef, buf: AudioQueueBufferRef) -> Result<(), Rr3HalError> {
     // SAFETY：aq/buf 均为配好容量的合法句柄
     let status = unsafe { AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null()) };

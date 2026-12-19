@@ -13,13 +13,19 @@
 //!
 //! 设备：不传 device 走系统缺省；麦克风 TCC 首次弹窗，拒权表现为 `AudioQueueStart` 失败或拾音静默。
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod ffi;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod shared;
+#[cfg(target_os = "macos")]
 mod sink;
+#[cfg(target_os = "macos")]
 mod source;
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(target_os = "macos")]
 pub use sink::Rr3MacAudioSink;
+#[cfg(target_os = "macos")]
 pub use source::Rr3MacAudioSource;

@@ -67,9 +67,9 @@ pub mod linux_power;
 #[cfg(target_os = "linux")]
 pub mod linux_pwm;
 /// macOS（CoreAudio/AudioQueue）音频后端：宿主真麦拾音/扬声器回放。手写 extern "C"
-/// 绑定（系统框架链接，crates.io 零增量），单重平台门不挂 feature；选择纪律同
+/// 绑定（系统框架链接，crates.io 零增量）；真件与 AudioQueue 绑定仍单重 macOS 门，
+/// 纯逻辑（ASBD 组装/入参门禁/有界等待）跨平台编译以便容器宿主单测，选择纪律同
 /// linux 先例——macOS 缺省仍 sim，真件显式 `RR3_HAL_BACKEND=mac`（backend.rs）。
-#[cfg(target_os = "macos")]
 pub mod macaudio;
 /// nmcli 子进程承载的公共机制层（M-γ 抽共享）：terse 转义/字段提取与
 /// "spawn + 超时守护 + 管道读"，链路读数（linux_link）与配网凭据存储
