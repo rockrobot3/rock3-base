@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// 一条 boot 模块的子进程快照：pid = None 表示监督器持有该名但当前没有存活子进程
 /// （spawn 前/收尸后/起进程失败），此时任何同名注册都必须拒（防抢注窗口）。
@@ -36,9 +36,14 @@ pub(crate) fn rr3_sup_declare(name: &str, manifest_path: &Path, manifest_sha256:
     );
 }
 
-/// spawn 成功：记下子进程 pid（此后只有这个 pid 能以该名注册）。
-pub(crate) fn rr3_sup_spawned(name: &str, pid: u32) {
-    let mut g = crate::rr3_lock(rr3_sup_children());
+/// spawn 期间持子进程表锁：子进程可能瞬间连上并注册，pid 必须在锁内写入，
+/// 否则注册线程会看到 pid=None 把真子进程误判为抢注。
+pub(crate) fn rr3_sup_lock() -> MutexGuard<'static, BTreeMap<String, Rr3SupChild>> {
+    crate::rr3_lock(rr3_sup_children())
+}
+
+/// 持 [`rr3_sup_lock`] 时写入 spawn 成功的 pid（此后只有这个 pid 能以该名注册）。
+pub(crate) fn rr3_sup_pid_put(g: &mut BTreeMap<String, Rr3SupChild>, name: &str, pid: u32) {
     if let Some(meta) = g.get_mut(name) {
         meta.pid = Some(pid);
     }
@@ -113,7 +118,7 @@ mod tests {
         // spawn 前 pid 为空 → 拒
         let e = rr3_sup_child_verify(&tag, 1, text).expect_err("未存活必须拒");
         assert!(e.contains("无存活子进程"), "{e}");
-        rr3_sup_spawned(&tag, 4242);
+        rr3_sup_pid_put(&mut rr3_sup_lock(), &tag, 4242);
         // 非子进程 pid → 拒
         let e = rr3_sup_child_verify(&tag, 1, text).expect_err("pid 不符必须拒");
         assert!(e.contains("pid") && e.contains("抢注"), "{e}");

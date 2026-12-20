@@ -70,7 +70,17 @@ fn rr3_boot_launch(
     attempt: u32,
 ) {
     rr3_lock(ctx.shared).rr3_reg_own(name);
-    match rr3_spawn_build(job, ctx.bus_path, ctx.boot_role, attempt).spawn() {
+    let spawned = {
+        let mut guard = super::children::rr3_sup_lock();
+        match rr3_spawn_build(job, ctx.bus_path, ctx.boot_role, attempt).spawn() {
+            Ok(child) => {
+                super::children::rr3_sup_pid_put(&mut guard, name, child.id());
+                Ok(child)
+            }
+            Err(e) => Err(e),
+        }
+    };
+    match spawned {
         Ok(child) => {
             // 世次标记（批527）：新一轮已起、尚未注册；若它在注册前退出，收尸不得把
             // 上一世留下的 Failed 当成"本世已记过"而不再拉起。
@@ -329,7 +339,6 @@ fn rr3_spawn_ok(
 ) {
     let pid = child.id();
     children.insert(name.to_string(), child);
-    super::children::rr3_sup_spawned(name, pid);
     let tail = if attempt > 0 {
         format!(" attempt={attempt}")
     } else {
