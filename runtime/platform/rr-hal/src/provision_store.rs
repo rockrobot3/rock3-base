@@ -24,9 +24,9 @@ pub const RR3_NM_PROVISION_CON: &str = "rr3-provision";
 
 /// 配网凭据形制校验（fail-closed）：nmcli 用 GOption 解析 argv，值位置以 `-`
 /// 开头的串会被当选项——这是本后端唯一"用户数据进 argv"的面，必须在入口挡。
-/// 其余规则取 802.11/WPA2-PSK 物理上限（SSID ≤32 字节、psk ≤63 字符）与
-/// 控制字符拒（argv 里 NUL 会截断）。密码强度（≥8）归模块侧 legacy 语义，
-/// 本层不重复策略。
+/// 其余规则取 802.11/WPA2-PSK 物理上限（SSID ≤32 字节、口令 ≤63 字符，或
+/// 恰 64 位十六进制原始 PSK）与控制字符拒（argv 里 NUL 会截断）。密码强度
+/// （≥8）归模块侧 legacy 语义，本层不重复策略。
 fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
     let bad = |why: &str| Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why)));
     if ssid.is_empty() {
@@ -38,8 +38,8 @@ fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
     if pass.is_empty() {
         return bad("密码为空（配网凭据拒存）");
     }
-    if pass.chars().count() > 63 {
-        return bad("密码超 63 字符（WPA2-PSK 上限，配网凭据拒存）");
+    if !rr3_psk_len_ok(pass) {
+        return bad("密码超 63 字符（WPA2-PSK 上限，64 位十六进制 PSK 例外，配网凭据拒存）");
     }
     for (what, v) in [("SSID", ssid), ("密码", pass)] {
         if v.starts_with('-') {
@@ -50,6 +50,12 @@ fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
         }
     }
     Ok(())
+}
+
+/// 口令长度形制：≤63 字符（passphrase）或恰 64 位 ASCII 十六进制（原始 PSK）。
+fn rr3_psk_len_ok(pass: &str) -> bool {
+    let n = pass.chars().count();
+    n <= 63 || (n == 64 && pass.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// 配网凭据存储面（MC-6）：三动作——connect 落盘、forget 真删、在册查询。

@@ -24,6 +24,10 @@ fn wifi_cred_rej_shapes() {
         "密码超限"
     );
     assert!(
+        rr3_wifi_cred_check("Home", &"a1".repeat(32)).is_ok(),
+        "64 位十六进制 PSK 合法"
+    );
+    assert!(
         rr3_wifi_cred_check("-t", "password8").is_err(),
         "SSID 前导 '-'"
     );
