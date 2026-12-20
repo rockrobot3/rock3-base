@@ -92,9 +92,10 @@ pub fn rr3_hit_word(text: &str, words: &[&str]) -> bool {
     false
 }
 
-/// 单词命中且未被否定（命中位前两字符内无否定字）。
+/// 单词任一出现位未被否定即算命中（"别开灯，开灯" 第二次未否定仍应触发）。
 fn rr3_word_hits(text: &str, word: &str) -> bool {
-    text.find(word).is_some_and(|hit| !rr3_negated(text, hit))
+    text.match_indices(word)
+        .any(|(hit, _)| !rr3_negated(text, hit))
 }
 
 /// 命中前缀是否被否定词覆盖（前两字符窗，Python `text[max(0, hit-2):hit]`
@@ -182,6 +183,15 @@ mod tests {
                 "{text:?} 不得触发动作"
             );
         }
+    }
+
+    /// 同词多次出现：前一次被否定、后一次未被否定时仍应命中。
+    #[test]
+    fn later_unnegated_hit_wins() {
+        assert_eq!(
+            rr3_extract_actions("别开灯，开灯"),
+            vec![Rr3IntentAction::Relay { on: true }]
+        );
     }
 
     /// 无关文本不产动作（空串同）
