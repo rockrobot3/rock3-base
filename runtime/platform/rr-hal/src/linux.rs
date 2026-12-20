@@ -42,6 +42,21 @@ fn rr3_alsa_cfg_check(cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
     Ok(())
 }
 
+/// 精确采样率：先 test_rate 确认硬件支持该率，再 Nearest 必落到该率；否则硬件
+/// 静默选邻近值，而调用方仍按 cfg 的 rate 组 WAV/计时，音高与时长整体偏移。
+fn rr3_alsa_rate(hwp: &alsa::pcm::HwParams, rate: u32) -> Result<(), Rr3HalError> {
+    hwp.test_rate(rate).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa 不支持采样率 {rate}: {e}"
+        )))
+    })?;
+    hwp.set_rate(rate, alsa::ValueOr::Nearest).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa 设采样率 {rate} 失败: {e}"
+        )))
+    })
+}
+
 fn rr3_alsa_open(
     cfg: Rr3AudioCfg,
     dir: alsa::Direction,
@@ -75,15 +90,7 @@ fn rr3_alsa_open(
                 cfg.channels
             )))
         })?;
-        // 精确匹配：Nearest 会让硬件静默选到别的采样率，而调用方仍按 cfg 的
-        // rate 组 WAV/计时，音高与时长整体偏移；不支持该率应在 open 显式失败。
-        hwp.set_rate(cfg.sample_rate_hz, alsa::ValueOr::Exact)
-            .map_err(|e| {
-                Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                    "alsa 设采样率 {} 失败: {e}",
-                    cfg.sample_rate_hz
-                )))
-            })?;
+        rr3_alsa_rate(&hwp, cfg.sample_rate_hz)?;
         pcm.hw_params(&hwp).map_err(|e| {
             Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
                 "alsa hw_params 提交失败: {e}"
