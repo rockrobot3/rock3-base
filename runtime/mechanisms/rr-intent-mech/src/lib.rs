@@ -190,7 +190,7 @@ mod tests {
     fn later_unnegated_hit_wins() {
         assert_eq!(
             rr3_extract_actions("别开灯，开灯"),
-            vec![Rr3IntentAction::Relay { on: true }]
+            alloc::vec![Rr3IntentAction::Relay { on: true }]
         );
     }
 
