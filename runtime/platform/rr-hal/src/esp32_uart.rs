@@ -209,7 +209,8 @@ impl Rr3Esp32UartDisplay {
         }
         let probe: Rr3FaceFrame = [0; 8];
         let mut conn = lock(&self.conn);
-        conn.rr3_call(RR3_FACE_TOPIC, &json!({ "frame": probe }))?;
+        let result = conn.rr3_call(RR3_FACE_TOPIC, &json!({ "frame": probe }))?;
+        rr3_applied_check(&mut conn, &result)?;
         *lock(&self.probed) = true;
         conn.rr3_ok();
         Ok(())

@@ -97,9 +97,9 @@ pub fn rr3_vad_tune(noise_rms: i64, tune: &Rr3VadTune, base: Rr3VadConfig) -> Rr
     // 上界不低于下界（配置倒序在此归一，不 panic）：`clamp` 在 min > max 时会
     // panic，装配层不该为这条机制不变量再抄一份判据。
     let hi = tune.start_max.max(tune.start_min);
-    let start = ((noise_rms * tune.start_q8) >> 8).clamp(tune.start_min, hi);
+    let start = (noise_rms.saturating_mul(tune.start_q8) >> 8).clamp(tune.start_min, hi);
     let tail_lo = tune.tail_min.min(start);
-    let tail = ((noise_rms * tune.tail_q8) >> 8).clamp(tail_lo, start);
+    let tail = (noise_rms.saturating_mul(tune.tail_q8) >> 8).clamp(tail_lo, start);
     Rr3VadConfig {
         rms_start: start,
         rms_tail: tail,
@@ -185,5 +185,13 @@ mod tests {
         let c = rr3_vad_tune(600, &inv, base());
         assert_eq!(c.rms_start, 3000, "上界归一为下界，阈值取下界");
         assert!(c.rms_tail <= c.rms_start, "收尾不得高于起音");
+        let huge = Rr3VadTune {
+            start_q8: i64::MAX,
+            tail_q8: i64::MAX,
+            ..t
+        };
+        let c = rr3_vad_tune(i64::MAX, &huge, base());
+        assert_eq!(c.rms_start, 3000, "极端倍率饱和后夹上界不 panic");
+        assert_eq!(c.rms_tail, 3000);
     }
 }

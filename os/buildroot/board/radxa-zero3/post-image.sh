@@ -19,6 +19,11 @@
 
 set -eu
 
+die_bad() {
+	echo "ERROR: $1" >&2
+	exit 1
+}
+
 BOARD_DIR="$(dirname "$0")"
 OUT="${BUILD_DIR:-/tmp}/genimage-rock3.cfg"
 if [ ! -d "$(dirname "$OUT")" ]; then
@@ -34,10 +39,19 @@ SED_ARGS=""
 inject() {
 	val="$(printenv "$2" 2>/dev/null || true)"
 	[ -n "$val" ] || val="$3"
-	if ! printf '%s' "$val" | grep -Eq '^[0-9]+[KMG]$'; then
-		echo "ERROR: \$$2 形制非法: '$val'（只认 <数字>[KMG]，如 256M / 1G）" >&2
-		exit 1
-	fi
+	# 用 case 对整串做形制裁决（含换行）：grep 按行匹配，含换行的值可绕过。
+	case "$val" in
+	*[!0-9KMG]*) die_bad "\$$2 形制非法: '$val'（只认 <数字>[KMG]，如 256M / 1G）" ;;
+	esac
+	num="${val%[KMG]}"
+	unit="${val#"$num"}"
+	case "$num" in
+	'' | *[!0-9]*) die_bad "\$$2 形制非法: '$val'（只认 <数字>[KMG]，如 256M / 1G）" ;;
+	esac
+	case "$unit" in
+	K | M | G) ;;
+	*) die_bad "\$$2 形制非法: '$val'（只认 <数字>[KMG]，如 256M / 1G）" ;;
+	esac
 	SED_ARGS="$SED_ARGS -e s|@$1@|$val|g"
 }
 
@@ -60,10 +74,10 @@ TARGET="$(printenv TARGET_DIR 2>/dev/null || true)"
 	echo "ERROR: TARGET_DIR 不是目录: $TARGET" >&2
 	exit 1
 }
-if ! printf '%s' "$TARGET" | grep -Eq '^[A-Za-z0-9_./-]+$'; then
-	echo "ERROR: TARGET_DIR 形制非法（只认 [A-Za-z0-9_./-]）：'$TARGET'" >&2
-	exit 1
-fi
+# 整串匹配（case 的 * 跨行）：grep 按行判可被内嵌换行绕过。
+case "$TARGET" in
+*[!A-Za-z0-9_./-]*) die_bad "TARGET_DIR 形制非法（只认 [A-Za-z0-9_./-]）：'$TARGET'" ;;
+esac
 SED_ARGS="$SED_ARGS -e s|@TARGET_DIR@|$TARGET|g"
 
 # shellcheck disable=SC2086

@@ -25,7 +25,7 @@ pub fn rr3_hal_link(
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     nmcli_timeout: std::time::Duration,
 ) -> (Box<dyn crate::Rr3Link>, &'static str) {
-    match rr3_backend_resolve().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("链路读数", rr3_backend_resolve()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
             #[cfg(target_os = "linux")]
             return rr3_bindings_eff_log("链路读数")
@@ -80,7 +80,7 @@ pub fn rr3_hal_wifi_store(
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     store_timeout: std::time::Duration,
 ) -> (Box<dyn Rr3WifiStore>, &'static str) {
-    match rr3_backend_resolve().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("配网存储", rr3_backend_resolve()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
             #[cfg(target_os = "linux")]
             return (

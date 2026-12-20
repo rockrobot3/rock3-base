@@ -29,7 +29,13 @@ pub(super) fn rr3_write_axis(
     params: &Rr3DomainWriteParams,
 ) -> Result<Value, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    // key 白名单已在 parse 裁（axis 只认 current_ceil_ma），此处直接编排
+    // key 白名单已在 parse 裁；参数结构对库内可见可构造，不变式破损必须落成拒
+    if params.key != "current_ceil_ma" {
+        return Err(invalid(format!(
+            "axis 写口只认键 current_ceil_ma，收到 {}",
+            params.key
+        )));
+    }
     let Rr3WriteValue::Num(n) = params.value else {
         return Err(invalid("current_ceil_ma 要求正整数".to_string()));
     };

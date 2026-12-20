@@ -108,7 +108,10 @@ struct Rr3WavScan {
 fn rr3_wav_scan(bytes: &[u8]) -> Result<Rr3WavScan, &'static str> {
     let mut off = 12usize;
     let mut fmt: Option<(u16, u32)> = None; // (channels, rate)
-    while off + 8 <= bytes.len() {
+    while let Some(rest) = bytes.get(off..) {
+        if rest.len() < 8 {
+            break;
+        }
         let (id, size, body) = rr3_chunk_at(bytes, off);
         let end = body.saturating_add(size).min(bytes.len());
         if id == b"fmt " {
@@ -118,7 +121,10 @@ fn rr3_wav_scan(bytes: &[u8]) -> Result<Rr3WavScan, &'static str> {
             return rr3_wav_data(fmt, bytes, body, size);
         }
         // 块按偶数字节对齐（RIFF 规范），越界即停（残块不猜）。
-        off = body.saturating_add(size).saturating_add(size & 1);
+        let Some(next) = body.checked_add(size).and_then(|v| v.checked_add(size & 1)) else {
+            break;
+        };
+        off = next;
     }
     Err("WAV 缺 data 块")
 }
@@ -307,6 +313,16 @@ mod tests {
         let mut bad_ch = wav(16_000, 6, &[0, 0, 0, 0]);
         bad_ch[22] = 6;
         assert!(rr3_wav_pcm(&bad_ch).unwrap_err().contains("声道"));
+    }
+
+    #[test]
+    fn huge_chunk_stops() {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF\0\0\0\0WAVE");
+        b.extend_from_slice(b"JUNK");
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        b.extend_from_slice(b"xxxx");
+        assert_eq!(rr3_wav_info(&b).unwrap_err(), "WAV 缺 data 块");
     }
 
     #[test]

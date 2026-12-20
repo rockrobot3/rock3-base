@@ -9,6 +9,19 @@ use super::*;
 /// 是 unsafe 且有竞态），故三态自洽：未设 → 钉平台缺省；显式合法值 → 白名单；
 /// 显式非法值 → Err 点名（fail-closed）。显式取值路径另由模块侧 e2e 以真实
 /// 进程环境覆盖（如 `--audio-backend mac` 起的 rr3-sim 全环）。
+/// 解析 Err 消费必须落占位（并点名）而非静默换后端。
+#[test]
+fn backend_pick_placeholder() {
+    assert_eq!(
+        rr3_backend_pick("测试", Ok(RR3_BACKEND_SIM)),
+        RR3_BACKEND_SIM
+    );
+    assert_eq!(
+        rr3_backend_pick("测试", Err("坏值".to_string())),
+        RR3_BACKEND_PLACEHOLDER
+    );
+}
+
 #[test]
 fn def_sim_off_alsa() {
     let env_set = std::env::var_os(RR3_HAL_BACKEND_ENV).is_some();

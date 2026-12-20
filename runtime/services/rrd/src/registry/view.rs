@@ -243,6 +243,9 @@ impl RrdRegistry {
         let Some(entry) = self.modules.get(name) else {
             return Err(Rr3SendMiss::Gone);
         };
+        if entry.phase == Rr3Phase::Failed {
+            return Err(Rr3SendMiss::Gone);
+        }
         let Some(tx) = entry.tx.as_ref() else {
             return Err(Rr3SendMiss::Gone);
         };

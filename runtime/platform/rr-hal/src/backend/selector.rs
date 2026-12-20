@@ -91,6 +91,18 @@ fn rr3_backend_override(env: &str) -> Result<Option<&'static str>, String> {
     rr3_backend_parse(env, s).map(Some)
 }
 
+/// 后端解析消费：Err 当场点名（错误不再被 `unwrap_or` 吞掉）并落占位——
+/// 占位件使用时以 `Unsupported` 显式回错，不静默换后端。
+pub(crate) fn rr3_backend_pick(
+    facet: &str,
+    resolved: Result<&'static str, String>,
+) -> &'static str {
+    resolved.unwrap_or_else(|e| {
+        eprintln!("rr-hal: {facet}后端解析失败，落占位（使用时以 Unsupported 回错）: {e}");
+        RR3_BACKEND_PLACEHOLDER
+    })
+}
+
 /// 描述符失败点名文案（R3-D3/0.0.5 批J G5）：裁决纯函数独立可单测。
 /// 生产消费方只有 cfg(linux) 的 [`rr3_bindings_eff_log`]，故生产门
 /// 收 linux；test 门留给文案形状单测（macOS 主机也要跑）。

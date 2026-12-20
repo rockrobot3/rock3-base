@@ -124,7 +124,7 @@ fn rr3_src_sim() -> Rr3SrcPick {
 pub fn rr3_audio_source_cmd() -> Rr3SrcPick {
     // 采集面走能力面覆盖键（[`RR3_HAL_AUDIO_BACKEND_ENV`]）：组合形态下音频源
     // 独占 UART，舵机/显示面不能同吃 esp32 档（见该键文档）。
-    match rr3_audio_backend().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("音频采集", rr3_audio_backend()) {
         // 显式 linux 但 alsa 没编进 / 缺生效绑定：占位显式回错，不静默落 sim
         RR3_BACKEND_LINUX => rr3_src_linux().unwrap_or_else(rr3_src_na),
         // 显式 mac 但平台不是 macOS：占位显式回错，不静默落 sim
@@ -171,7 +171,7 @@ fn rr3_src_esp32() -> Rr3SrcPick {
 
 /// 按环境选音频播放面（与 [`rr3_audio_source`] 同一套规则）
 pub fn rr3_hal_audio_sink() -> (Box<dyn Rr3AudioSink>, &'static str) {
-    match rr3_backend_resolve().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("音频回放", rr3_backend_resolve()) {
         // linux/alsa 编进 → 真件；显式 linux 但 alsa 没编进 → 占位显式回错，
         // 不静默落 sim。
         RR3_BACKEND_LINUX => {

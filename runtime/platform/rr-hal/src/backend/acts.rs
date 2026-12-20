@@ -97,7 +97,7 @@ fn rr3_periph_baud() -> u32 {
 pub fn rr3_hal_servo() -> (Box<dyn Rr3PwmServo>, &'static str) {
     // 舵机面走能力面覆盖键（[`RR3_HAL_SERVO_BACKEND_ENV`]）：组合档舵机在 ESP32
     // 板上时设 esp32，全局 hal_backend 仍 linux（其余能力面走宿主）。
-    match rr3_servo_backend().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("舵机", rr3_servo_backend()) {
         // linux 平台走 sysfs PWM；显式 linux 但非 linux 平台同落占位，不静默换 sim。
         RR3_BACKEND_LINUX => {
             #[cfg(target_os = "linux")]
@@ -139,7 +139,7 @@ pub fn rr3_hal_gpio_out(
     // 编译面上未使用是结构性的，不是疏漏（linux 上它决定线偏移绑定键）
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] role: &str,
 ) -> (Box<dyn Rr3GpioOut>, &'static str) {
-    match rr3_backend_resolve().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("数字输出", rr3_backend_resolve()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => rr3_gpio_linux(role),
         RR3_BACKEND_SIM => (
             Box::new(crate::sim::Rr3SimGpioOut::rr3_sim_gpio_new(false)),
@@ -196,7 +196,7 @@ fn rr3_gpio_line(b: &crate::descriptor::Rr3HalBindings, role: &str) -> Option<u3
 pub fn rr3_hal_display() -> (Box<dyn crate::Rr3Display>, &'static str) {
     // 显示面走能力面覆盖键（[`RR3_HAL_DISPLAY_BACKEND_ENV`]）：组合档 OLED/点阵在
     // ESP32 板上时设 esp32，全局 hal_backend 仍 linux（其余能力面走宿主）。
-    match rr3_display_backend().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("显示", rr3_display_backend()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => rr3_display_linux(),
         RR3_BACKEND_SIM => (
             Box::new(crate::sim::Rr3SimDisplay::rr3_sim_display_new([0; 8])),

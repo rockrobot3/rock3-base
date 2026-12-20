@@ -68,6 +68,33 @@ fn frame_reg_odd_rates() {
     );
 }
 
+/// 边界：零采样率无方向可判（不除零 panic）；极端配置不溢出、不按物理 lag
+/// 分配超大表（lag 按窗帧数截顶）。
+#[test]
+fn zero_rate_and_extreme_cfg() {
+    let mut cfg = doa_cfg();
+    cfg.sample_rate_hz = 0;
+    assert_eq!(
+        rr3_doa_fix(&delayed_stereo(4, 320, 3000), 2, &cfg),
+        None,
+        "零采样率不得除零 panic"
+    );
+    assert_eq!(rr3_frames_per_tick(u32::MAX, u64::MAX), usize::MAX);
+    let samples = delayed_stereo(2, 320, 3000);
+    let mut huge = doa_cfg();
+    huge.mic_baseline_mm = u32::MAX;
+    let fix = rr3_doa_fix(&samples, 2, &huge).expect("巨大基线按窗截顶仍可判");
+    assert!((-90..=90).contains(&fix.deg));
+    let mut gate = doa_cfg();
+    gate.frame_ms = u64::MAX;
+    gate.window_rms_min = i64::MAX;
+    assert_eq!(
+        rr3_doa_fix(&samples, 2, &gate),
+        None,
+        "超大帧长能量门不溢出"
+    );
+}
+
 /// golden 向量：延迟反演逐位钉死——符号、lag 上限、Q7、K_Q15、asin 查表。
 #[test]
 fn tdoa_delay_bins_pm90() {

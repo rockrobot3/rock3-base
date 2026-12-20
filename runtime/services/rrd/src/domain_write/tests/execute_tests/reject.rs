@@ -49,6 +49,25 @@ fn rej_bad_nothing() {
     );
 }
 
+/// axis 写口键不变式（与 domain 同口径）：key 与 target 不配必须 Invalid 拒，
+/// 不得静默把别的键写成 current_ceil_ma。
+#[cfg(unix)]
+#[test]
+fn plan_rej_axis_key() {
+    let fx = fixture();
+    let p = Rr3DomainWriteParams {
+        target: Rr3WriteTarget::Axis,
+        name: "pan".to_string(),
+        key: "severe_mv".to_string(),
+        value: Rr3WriteValue::Num(1),
+        evidence: Some("对拍/0001".to_string()),
+        confirm: Some(true),
+    };
+    let (code, msg) = rr3_write_execute(&fx.paths, &p).expect_err("axis 键不配必须拒");
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(msg.contains("current_ceil_ma"), "{msg}");
+}
+
 /// 键/值型不配（B39 审计）：参数结构破损落成 Invalid 拒，不再 panic——
 /// 正常路径由 parse 层白名单拦在前面，本用例钉的是拒面表达方式：写面住在
 /// 守护线程里，panic = 断连接、丢应答。

@@ -180,6 +180,18 @@ fn send_named_conn() {
     // 判死后 tx 被摘：不投
     r.rr3_reg_expire(600);
     assert_eq!(r.rr3_reg_send_to(t, frame.clone()), Err(Rr3SendMiss::Gone));
+    // Failed 态即使 tx 尚在也必须按 Gone（文档口径：不在册/已判死/写线程已亡）
+    let (tx2, _rx2) = chan();
+    let mut r2 = RrdRegistry::new(1000);
+    let t2 = r2
+        .rr3_reg_add(&facts_exposes("rr3-simb", &[]), tx2, 0)
+        .unwrap();
+    r2.modules.get_mut("rr3-simb").unwrap().phase = Rr3Phase::Failed;
+    assert_eq!(
+        r2.rr3_reg_send_to(t2, frame.clone()),
+        Err(Rr3SendMiss::Gone),
+        "Failed 条目不得再投"
+    );
     // 队列满（慢消费者）与退场分开（批625）：连接活着、写线程在位，只是积压。
     let (tx, rx_full) = std::sync::mpsc::sync_channel(1);
     let mut busy = RrdRegistry::new(1000);

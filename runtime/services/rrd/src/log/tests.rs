@@ -13,6 +13,7 @@ fn log_gate() {
     assert!(rr3_log_gate(29), "第 30 次留一条摘要");
     assert!(!rr3_log_gate(30));
     assert!(rr3_log_gate(59), "第 60 次留一条摘要");
+    assert!(!rr3_log_gate(u32::MAX), "计数顶格不得溢出 panic");
 }
 
 /// 环形裁剪语义（批N5 件二）：满则丢最旧、尾部恒是新行；容量调小时环一次性

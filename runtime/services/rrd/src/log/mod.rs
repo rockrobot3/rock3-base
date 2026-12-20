@@ -60,7 +60,7 @@ pub fn rr3_log(msg: &str) {
 /// 拒绝/保留计划的动作照走。与桥侧同名判据同形——两个交付物各自独立，
 /// 判据在各自 crate 内单点（本函数即 rrd 侧唯一实现）。
 pub fn rr3_log_gate(n: u32) -> bool {
-    n < 3 || (n + 1) % 30 == 0
+    n < 3 || n.saturating_add(1) % 30 == 0
 }
 
 /// 单行写出（含换行与 flush，**一次 write 落整行**——见 [`rr3_line_bytes`]）：

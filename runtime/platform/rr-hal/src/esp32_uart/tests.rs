@@ -128,6 +128,19 @@ fn bridge_log_due_shape() {
     assert!(rr3_bridge_log_due(128));
 }
 
+/// 出帧应答必须带 applied=true（探活与出帧共用同一道门，板回空 result 不得
+/// 被当成成功）。
+#[test]
+fn applied_gate() {
+    let mut conn = Rr3BridgeConn::rr3_bridge_conn_new(
+        std::path::PathBuf::from("/nonexistent"),
+        RR3_BRIDGE_BAUD,
+    );
+    assert!(rr3_applied_check(&mut conn, &json!({ "applied": true })).is_ok());
+    assert!(rr3_applied_check(&mut conn, &json!({})).is_err());
+    assert!(rr3_applied_check(&mut conn, &json!({ "applied": false })).is_err());
+}
+
 /// 真值锚定：宿主/板上 task 位形与 rr-core 的机制真值逐值一致（本 crate
 /// 不加依赖边的补偿断言——漂移即红，防两处常量静默分叉）。
 #[test]

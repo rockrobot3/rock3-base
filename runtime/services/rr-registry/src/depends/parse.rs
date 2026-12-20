@@ -17,7 +17,18 @@ pub struct Rr3DependsFacts {
 }
 
 fn string_list(root: &Value, path: &str, errs: &mut Vec<String>) -> Vec<String> {
-    let Some(arr) = rr3_get_by_path(root, path).and_then(Value::as_array) else {
+    let mut cur = root;
+    for seg in path.split('.') {
+        let Some(next) = cur.as_table().and_then(|t| t.get(seg)) else {
+            if cur.as_table().is_none() {
+                errs.push(format!("{path} 的上级应为表，实际为 {cur:?}"));
+            }
+            return vec![];
+        };
+        cur = next;
+    }
+    let Some(arr) = cur.as_array() else {
+        errs.push(format!("{path} 应为字符串数组，实际为 {cur:?}"));
         return vec![];
     };
     rr3_str_items(arr, path, errs)
@@ -87,7 +98,14 @@ fn rr3_dep_name(root: &Value, errs: &mut Vec<String>) -> String {
 /// 整数——类型错静默折缺省会让"优先级写错"伪装成"没写"，仲裁序与意图不一致且无痕
 /// （schema 的 int 规则只覆盖线上注册面，本解析面直接读文本，须自己 fail-closed，批636）。
 fn rr3_dep_prio(root: &Value, errs: &mut Vec<String>) -> i64 {
-    let Some(v) = rr3_get_by_path(root, "resources.start_priority") else {
+    let Some(res) = root.get("resources") else {
+        return 100;
+    };
+    let Some(t) = res.as_table() else {
+        errs.push(format!("resources 应为表，实际为 {res:?}"));
+        return 100;
+    };
+    let Some(v) = t.get("start_priority") else {
         return 100;
     };
     match v.as_integer() {

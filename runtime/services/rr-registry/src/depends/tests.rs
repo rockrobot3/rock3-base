@@ -52,6 +52,36 @@ fn facts_bad_priority() {
     );
 }
 
+/// 字段类型错必须点名（不得静默当空表/缺省）：非数组 capabilities/required、
+/// 非表 provides/depends/resources 全部 fail-closed。
+#[test]
+fn facts_bad_field_types() {
+    let errs = rr3_depends_parse(
+        "[manifest]\nname = \"rr3-x\"\n[provides]\ncapabilities = \"audio.capture\"\n[depends]\nrequired = 7\n",
+    )
+    .expect_err("非数组字段必须报错");
+    assert_eq!(errs.len(), 2, "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("provides.capabilities") && e.contains("字符串数组")),
+        "{errs:?}"
+    );
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("depends.required") && e.contains("字符串数组")),
+        "{errs:?}"
+    );
+    let errs = rr3_depends_parse("provides = \"oops\"\n[manifest]\nname = \"rr3-x\"\n")
+        .expect_err("provides 非表必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("provides.capabilities")),
+        "{errs:?}"
+    );
+    let errs = rr3_depends_parse("resources = \"oops\"\n[manifest]\nname = \"rr3-x\"\n")
+        .expect_err("resources 非表必须报错");
+    assert!(errs.iter().any(|e| e.contains("resources")), "{errs:?}");
+}
+
 #[test]
 fn facts_miss_reported() {
     let errs =

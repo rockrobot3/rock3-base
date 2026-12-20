@@ -72,8 +72,10 @@ impl Rr3PcmStream {
             self.emit(&src[o..o + fb], out);
         }
         let tail = &src[i + frames * fb..];
-        self.carry[..tail.len()].copy_from_slice(tail);
-        self.carry_len = tail.len();
+        if !tail.is_empty() {
+            self.carry[..tail.len()].copy_from_slice(tail);
+            self.carry_len = tail.len();
+        }
         self.src_bytes += src.len();
         Ok(src.len())
     }
@@ -172,6 +174,19 @@ mod tests {
         st.rr3_feed(&[0u8; 3], &mut out).unwrap();
         assert!(st.rr3_finish().unwrap_err().contains("整帧"));
         assert!(Rr3PcmStream::rr3_new(3, None, 0).is_err());
+    }
+
+    #[test]
+    fn empty_feed_keeps_carry() {
+        let mut st = Rr3PcmStream::rr3_new(1, Some(4), 0).unwrap();
+        let mut got = Vec::new();
+        st.rr3_feed(&[1], &mut got).unwrap();
+        st.rr3_feed(&[], &mut got).unwrap();
+        assert!(st.rr3_finish().is_err(), "空喂不得吞掉残留半帧");
+        st.rr3_feed(&[2, 3, 4], &mut got).unwrap();
+        st.rr3_finish().unwrap();
+        assert_eq!(got, bytes(&[513, 513, 1027, 1027]), "空喂后整帧拼接不断");
+        assert_eq!(st.rr3_frames(), 2);
     }
 
     #[test]

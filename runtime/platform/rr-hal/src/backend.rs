@@ -28,6 +28,7 @@ pub use parse::{
     rr3_sim_chg_parse, rr3_sim_doa_parse, rr3_sim_rssi_parse, rr3_sim_up_parse,
 };
 pub use power::{rr3_hal_power, rr3_hal_rail};
+pub(crate) use selector::rr3_backend_pick;
 pub use selector::{
     rr3_audio_backend, rr3_backend_default, rr3_backend_resolve, rr3_display_backend,
     rr3_servo_backend,

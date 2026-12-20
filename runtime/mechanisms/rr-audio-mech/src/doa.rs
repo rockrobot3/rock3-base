@@ -22,7 +22,8 @@ use crate::rr3_isqrt;
 
 /// 一次采集节拍读多少帧：`rate × frame_ms / 1000`（16000×20 = 320 帧）。
 pub fn rr3_frames_per_tick(sample_rate_hz: u32, frame_ms: u64) -> usize {
-    (sample_rate_hz as u64 * frame_ms / 1000) as usize
+    let n = sample_rate_hz as u128 * frame_ms as u128 / 1000;
+    n.min(usize::MAX as u128) as usize
 }
 
 // ---------- DoA 配置与结果 ----------
@@ -106,15 +107,17 @@ fn rr3_doa_bin_of(deg: i32, threshold_deg: i32) -> Rr3DoaBin {
 /// `samples` = 判向窗快照（帧交错：帧内 ch 通道，R=0/L=1）。
 pub fn rr3_doa_fix(samples: &[i16], channels: u8, cfg: &Rr3DoaCfg) -> Option<Rr3DoaFix> {
     let (ch, frames) = rr3_doa_gate(samples, channels, cfg)?;
-    // 物理 lag 上限：round(sr·基线/声速)——15cm @16k = round(6.997) = 7
-    let sr_mm = cfg.sample_rate_hz as i64 * cfg.mic_baseline_mm as i64;
-    let lag_max = ((2 * sr_mm + RR3_SOUND_MM_PER_S) / (2 * RR3_SOUND_MM_PER_S)) as usize;
+    // 物理 lag 上限：round(sr·基线/声速)——15cm @16k = round(6.997) = 7。
+    // 用 u128 算避免 sr×基线/2×sr 溢出；超过窗帧数的 lag 互相关恒 0，按 frames 截顶。
+    let sr_mm = cfg.sample_rate_hz as u128 * cfg.mic_baseline_mm as u128;
+    let lag_phys = (2 * sr_mm + RR3_SOUND_MM_PER_S as u128) / (2 * RR3_SOUND_MM_PER_S as u128);
+    let lag_max = usize::try_from(lag_phys).ok()?.min(frames);
     let half = lag_max + 1;
     let cc = rr3_doa_cc(samples, ch, frames, half);
     let (lag_q7, peak) = rr3_doa_peak(&cc, lag_max, half);
     // sinθ = lag·声速/(sr·基线)：K_Q15 定标（Q7 lag → Q15 sinθ），查表出整度
-    let k_q15 = RR3_SOUND_MM_PER_S * 32768 / sr_mm;
-    let sin_q15 = ((lag_q7 * k_q15) >> 7).clamp(-32768, 32767) as i32;
+    let k_q15 = RR3_SOUND_MM_PER_S as u128 * 32768 / sr_mm;
+    let sin_q15 = ((lag_q7 as i128 * k_q15 as i128) >> 7).clamp(-32768, 32767) as i32;
     let idx = (((sin_q15 + 32768) * 256 + 32768) >> 16) as usize;
     let deg = if cfg.sign < 0 {
         -RR3_ASIN_DEG_LUT[idx]
@@ -130,11 +133,11 @@ pub fn rr3_doa_fix(samples: &[i16], channels: u8, cfg: &Rr3DoaCfg) -> Option<Rr3
 /// 开方后相乘（避免平方和相乘溢出），相干源接近 32767，独立噪声低值。
 fn rr3_doa_conf(samples: &[i16], ch: usize, peak: i64) -> i32 {
     let (sq_l, sq_r) = rr3_sq_pair(samples, ch);
-    let den = (rr3_isqrt(sq_l) as i64) * (rr3_isqrt(sq_r) as i64);
-    if den <= 0 {
+    let den = rr3_isqrt(sq_l) as u128 * rr3_isqrt(sq_r) as u128;
+    if den == 0 {
         return 0;
     }
-    ((peak * 32768) / den).clamp(0, 32767) as i32
+    ((peak.unsigned_abs() as u128 * 32768) / den).min(32767) as i32
 }
 
 /// 形状门 + 能量门：通道/基线/帧数合法且至少一采集帧 rms ≥ 阈值才继续。
@@ -150,9 +153,9 @@ fn rr3_doa_gate(samples: &[i16], channels: u8, cfg: &Rr3DoaCfg) -> Option<(usize
     Some((ch, frames))
 }
 
-/// 形状门：通道数与基线合法才继续（单声道/零基线无方向可判）。
+/// 形状门：通道数/基线/采样率合法才继续（单声道/零基线/零采样率无方向可判）。
 fn rr3_doa_shape(channels: u8, cfg: &Rr3DoaCfg) -> Option<usize> {
-    if channels < 2 || cfg.mic_baseline_mm == 0 {
+    if channels < 2 || cfg.mic_baseline_mm == 0 || cfg.sample_rate_hz == 0 {
         return None;
     }
     Some(channels as usize)
@@ -160,12 +163,21 @@ fn rr3_doa_shape(channels: u8, cfg: &Rr3DoaCfg) -> Option<usize> {
 
 /// 能量门（门内任一采集帧 rms 过阈即过；阈值²×帧长定标比较，免 isqrt）。
 fn rr3_doa_loud(samples: &[i16], ch: usize, cfg: &Rr3DoaCfg) -> bool {
-    let frame_len = ((cfg.sample_rate_hz as u64 * cfg.frame_ms) / 1000).max(1) as usize;
     let min = cfg.window_rms_min.max(0) as u64;
     if min == 0 {
         return true;
     }
-    let gate_sq = min * min * frame_len as u64;
+    let raw = (cfg.sample_rate_hz as u128 * cfg.frame_ms as u128) / 1000;
+    let Ok(frame_len) = usize::try_from(raw.max(1)) else {
+        return false;
+    };
+    let Some(span) = ch.checked_mul(frame_len) else {
+        return false;
+    };
+    if span > samples.len() {
+        return false;
+    }
+    let gate_sq = min.saturating_mul(min).saturating_mul(frame_len as u64);
     rr3_any_loud(samples, ch, frame_len, gate_sq)
 }
 
@@ -239,13 +251,13 @@ fn rr3_doa_peak(cc: &[i64], lag_max: usize, half: usize) -> (i64, i64) {
     let (best, bv) = rr3_doa_argmax(cc, lag_max, half);
     let y0 = cc[(best - 1 + half as i64) as usize].abs();
     let y2 = cc[(best + 1 + half as i64) as usize].abs();
-    let den = 2 * bv - y0 - y2;
+    let den = 2 * bv as i128 - y0 as i128 - y2 as i128;
     let sub = if den > 0 {
-        (((y0 - y2) * 32) / den).clamp(-64, 64)
+        (((y0 as i128 - y2 as i128) * 32) / den).clamp(-64, 64) as i64
     } else {
         0
     };
-    (best * 128 + sub, bv)
+    (best.saturating_mul(128).saturating_add(sub), bv)
 }
 
 /// 物理域内峰值搜索（域外次峰按构造剔除）。

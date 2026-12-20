@@ -29,7 +29,7 @@ fn rr3_ina_cal(b: &crate::descriptor::Rr3HalBindings) -> Option<crate::linux_pow
 /// 失败 → 占位件使用时以 `Unsupported` 回错（fail-closed）——rr3-power 开机
 /// 探活会按"能力缺失显式回错"退出，不静默换 sim。
 pub fn rr3_hal_power() -> (Box<dyn Rr3Power>, &'static str) {
-    match rr3_backend_resolve().unwrap_or(RR3_BACKEND_PLACEHOLDER) {
+    match rr3_backend_pick("电源读数", rr3_backend_resolve()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
             #[cfg(target_os = "linux")]
             return rr3_bindings_eff_log("电源读数")
