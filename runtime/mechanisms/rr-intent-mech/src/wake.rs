@@ -207,7 +207,9 @@ fn rr3_wake_tail(rest: &str) -> Rr3WakeAction {
 
 /// 短一字的容错前缀（ASR 吞词尾）：短 2 字以上不认，编辑距内回 Ack。
 fn rr3_wake_short(norm_chars: &[char], pn_chars: &[char]) -> Option<Rr3WakeAction> {
-    if norm_chars.len() + 1 < pn_chars.len() {
+    // 空归一文本（纯标点/空白 ASR）不是任何唤醒词的"吞词尾"：单字短语时
+    // 旧判据会切出空前缀并按距离 0 误唤醒 Ack。
+    if norm_chars.is_empty() || norm_chars.len() + 1 < pn_chars.len() {
         return None;
     }
     let prefix: String = norm_chars.iter().collect();
@@ -303,5 +305,21 @@ mod tests {
             Rr3WakeAction::FollowUp,
             "关闭门控 = 全放行（旧版行为）"
         );
+    }
+
+    /// 单字短语 + 空归一文本（纯标点）不得误唤醒：短前缀容错只对非空文本生效。
+    #[test]
+    fn wake_empty_not_short_hit() {
+        let c = Rr3WakeCfg {
+            enable: true,
+            phrases: alloc::vec!["嗨".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(
+            rr3_wake_decide("。", &c, 0, None),
+            Rr3WakeAction::Ignore,
+            "空归一文本不得当吞词尾唤醒"
+        );
+        assert_eq!(rr3_wake_decide("嗨", &c, 0, None), Rr3WakeAction::Ack);
     }
 }

@@ -13,6 +13,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use crate::{Rr3ErrText, Rr3HalError};
@@ -57,34 +58,21 @@ pub(crate) fn rr3_nm_field<'a>(out: &'a str, key: &str) -> Option<&'a str> {
         .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))
 }
 
-/// 带 deadline 的管道读尽：fd 置非阻塞后轮询读，EOF 或到点为止，到点返回
-/// 已读内容（调用方拿残缺输出走各自的报错/回落路径，不无限等）。为什么
-/// 不用阻塞版 `read_to_end`：kill 只收直子进程，幸存孙进程仍持写端时会
-/// 一直等到孙退出——超时对管道面就设不了防（批H5 审查补档）。
-/// 非阻塞位不切回去也无妨：fd 随 ChildStdout 丢弃即销毁，无跨调用状态。
+/// 管道置非阻塞（linux）：读线程据此按 deadline 轮询收敛，不被幸存孙进程
+/// 持写端拖死；失败只退化阻塞读，不阻断执行。非 linux 无 libc 依赖（退化
+/// 阻塞读，假件不 fork 孙进程，EOF 立到）。
 #[cfg(target_os = "linux")]
-pub(crate) fn rr3_nm_read_capped(
-    s: &mut (impl Read + std::os::fd::AsRawFd),
-    deadline: Instant,
-) -> Vec<u8> {
-    // SAFETY：s 在其生命周期内给出有效 raw fd；F_GETFL/F_SETFL 不带指针参数，
+fn rr3_nm_nonblock(pipe: &impl std::os::fd::AsRawFd) {
+    // SAFETY：pipe 在其生命周期内给出有效 raw fd；F_GETFL/F_SETFL 不带指针参数，
     // 失败只是拿不到/设不上非阻塞位，下面的有界读循环仍按 deadline 收敛。
-    let flags = unsafe { libc::fcntl(s.as_raw_fd(), libc::F_GETFL) };
+    let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
     if flags >= 0 {
-        unsafe { libc::fcntl(s.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
+        unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
     }
-    capped_loop(s, deadline)
 }
 
-/// 非 linux 面的退化版：libc 依赖挂 Cargo.toml 的 linux 门（macOS 开发主机
-/// 无 libc），读退化为阻塞 `read_to_end`。capped 语义守护的是"幸存孙进程
-/// 持写端"旁路——该旁路只在 linux 面的假件编排里成立；本机测试假脚本不
-/// fork 孙进程，EOF 立到，退化版等价。超时守护本体（try_wait 轮询 + kill）
-/// 是纯 std，两平台同一份。
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn rr3_nm_read_capped(s: &mut impl Read, deadline: Instant) -> Vec<u8> {
-    capped_loop(s, deadline)
-}
+fn rr3_nm_nonblock(_pipe: &impl Read) {}
 
 /// 子进程输出字节上限：nmcli 的 terse 输出是行文本（扫描表每 AP 一行），1 MiB
 /// 已远超真实环境；设帽防"nmcli 被替换/异常刷屏"把内存吃穿（deadline 只管时间，
@@ -176,13 +164,66 @@ fn rr3_nm_arg(a: &str, out: &mut Vec<String>) -> bool {
     rr3_nm_secret(a)
 }
 
+/// 单管道读线程：spawn 后立刻并发排空，防子进程写满 64KiB 管道缓冲后卡在
+/// write 上、父进程又在 `try_wait` 上等它退出的互锁死锁（先 wait 后读的旧序）。
+fn rr3_nm_reader(
+    pipe: Option<Box<dyn Read + Send>>,
+    deadline: Instant,
+) -> Result<Receiver<Vec<u8>>, Rr3HalError> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("rr3-nm-rd".into())
+        .spawn(move || {
+            let out = pipe
+                .map(|mut s| capped_loop(&mut s, deadline))
+                .unwrap_or_default();
+            let _ = tx.send(out);
+        })
+        .map_err(|e| {
+            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+                "nmcli 管道读线程起不来: {e}"
+            )))
+        })?;
+    Ok(rx)
+}
+
+/// 单管道读线程的输出通道
+type Rr3NmOut = Receiver<Vec<u8>>;
+
+/// 两条管道同时起读线程（stdout/stderr 各一，避免单向读让另一向写满卡住）；
+/// 任一起线程失败即收尸子进程，不留下无人回收的 nmcli。
+fn rr3_nm_pipes(
+    child: &mut std::process::Child,
+    deadline: Instant,
+) -> Result<(Rr3NmOut, Rr3NmOut), Rr3HalError> {
+    if let Some(s) = child.stdout.as_ref() {
+        rr3_nm_nonblock(s);
+    }
+    if let Some(s) = child.stderr.as_ref() {
+        rr3_nm_nonblock(s);
+    }
+    let out = child
+        .stdout
+        .take()
+        .map(|s| Box::new(s) as Box<dyn Read + Send>);
+    let err = child
+        .stderr
+        .take()
+        .map(|s| Box::new(s) as Box<dyn Read + Send>);
+    match (rr3_nm_reader(out, deadline), rr3_nm_reader(err, deadline)) {
+        (Ok(out_rx), Ok(err_rx)) => Ok((out_rx, err_rx)),
+        (Err(e), _) | (_, Err(e)) => {
+            rr3_nm_kill(child);
+            Err(e)
+        }
+    }
+}
+
 /// 起一次 nmcli 子进程（terse 模式由调用方的 args 自带），带超时守护：
-/// spawn 后轮询 `try_wait`，到点 kill 并显式回错（0.0.5 批I N-2）。超时分支
-/// **回错在前、不读管道**——kill 只收直子进程，其孙进程（如 shell fork 的
-/// sleep）仍持管道写端，read_to_end 会等到孙退出才返回，超时兜底反被拖垮；
-/// 超时回错本就不需要输出。正常退出后读管道也套同一档 deadline（见
-/// [`rr3_nm_read_capped`]）：真 nmcli 不 fork 幸存孙进程，读立即到
-/// EOF，守护只对"假脚本 fork 出幸存孙进程"一类旁路兜底。
+/// spawn 后立即起两条读线程并发排空管道，再轮询 `try_wait`；到点 kill 并
+/// 显式回错（0.0.5 批I N-2）。超时分支回错即走，读线程按 deadline 自收敛
+/// （linux 非阻塞有界；幸存孙进程持写端不再拖垮超时兜底）。正常退出后从
+/// 通道收齐两条管道（线程按退出后一档 deadline 收敛），非零退出点名回错。
 pub(crate) fn rr3_nm_run(
     nmcli: &Path,
     args: &[&str],
@@ -199,30 +240,21 @@ pub(crate) fn rr3_nm_run(
             )))
         })?;
     let deadline = Instant::now() + timeout;
+    let drain_end = deadline.checked_add(timeout).unwrap_or(deadline);
+    let (out_rx, err_rx) = rr3_nm_pipes(&mut child, drain_end)?;
     let status = rr3_nm_await(&mut child, deadline, timeout, args)?;
-    rr3_nm_finish(&mut child, status, timeout, args)
+    rr3_nm_finish(status, args, &out_rx, &err_rx)
 }
 
-/// 正常退出后的收尾：读尽两条管道，非零退出即点名回错，成功回 stdout。
+/// 正常退出后的收尾：收齐两条管道输出，非零退出即点名回错，成功回 stdout。
 fn rr3_nm_finish(
-    child: &mut std::process::Child,
     status: Option<std::process::ExitStatus>,
-    timeout: Duration,
     args: &[&str],
+    out_rx: &Receiver<Vec<u8>>,
+    err_rx: &Receiver<Vec<u8>>,
 ) -> Result<String, Rr3HalError> {
-    // 超时路径已在上面回错——这里只在正常退出后走到。读管道各挂一档
-    // deadline（rr3_nm_read_capped）：真 nmcli 毫秒级 EOF，守护只对
-    // "脚本被替换成 fork 幸存孙进程的假件"一类旁路兜底，不让调用面被拖住
-    let stdout = child
-        .stdout
-        .take()
-        .map(|mut s| rr3_nm_read_capped(&mut s, Instant::now() + timeout))
-        .unwrap_or_default();
-    let stderr = child
-        .stderr
-        .take()
-        .map(|mut s| rr3_nm_read_capped(&mut s, Instant::now() + timeout))
-        .unwrap_or_default();
+    let stdout = out_rx.recv().unwrap_or_default();
+    let stderr = err_rx.recv().unwrap_or_default();
     if !status.map(|s| s.success()).unwrap_or(false) {
         return Err(rr3_nm_exit_err(args, &stderr));
     }

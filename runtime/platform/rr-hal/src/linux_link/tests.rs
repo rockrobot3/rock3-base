@@ -306,3 +306,27 @@ fn nmcli_slow_child() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 管道死锁回归：子进程输出超 64KiB 管道缓冲（此处 128KiB）后退出——旧序
+/// "先 try_wait 后读管道"会让子进程卡在 write、父进程卡在 wait，直到超时误报；
+/// 并发读线程排空管道后应正常拿到完整输出。
+#[test]
+fn nmcli_large_output() {
+    let dir = rr3_test_link_dir("big");
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("fake-nmcli-big");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ndd if=/dev/zero bs=4096 count=32 2>/dev/null | tr '\\0' 'x'\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = rr3_test_txtbsy_retry(|| {
+        crate::nmcli_support::rr3_nm_run(&script, &[], RR3_TEST_NM_TIMEOUT)
+    })
+    .unwrap();
+    assert_eq!(out.len(), 128 * 1024, "超管道缓冲的输出不得死锁/截断");
+    let _ = std::fs::remove_dir_all(&dir);
+}

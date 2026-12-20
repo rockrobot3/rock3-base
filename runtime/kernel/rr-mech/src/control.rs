@@ -184,23 +184,30 @@ pub struct Rr3ReflexCfg {
 pub fn rr3_reflex_plan(cfg: &Rr3ReflexCfg) -> (u64, u32, u64) {
     let loop_hz = cfg.loop_hz.max(1) as u64;
     let window_ms = 250u64.min(cfg.saturate_notice_ms.max(1));
-    let need = cfg.saturate_notice_ms.max(1).div_ceil(window_ms) as u32;
+    let need = cfg
+        .saturate_notice_ms
+        .max(1)
+        .div_ceil(window_ms)
+        .min(u32::MAX as u64) as u32;
     let expect = (loop_hz * window_ms / 1000).max(1);
     (window_ms, need, expect)
 }
 
 /// 一窗的饱和判定（纯函数）：实跑 tick 数低于期望半拍即饱和。
+/// 用 div_ceil 表达"低于半拍"：expect=1 时半拍为 0.5，0 tick 才算饱和；
+/// 旧式 `ticks < expect/2` 在 expect=1 时退化成 `ticks < 0` 永不饱和。
 pub fn rr3_reflex_saturated(ticks: u64, expect_ticks: u64) -> bool {
-    ticks < expect_ticks / 2
+    ticks < expect_ticks.div_ceil(2)
 }
 
 /// 窗内实测速率折算（纯函数）：window_ms=0 视为无有效窗口，报 0——畸形输入
-/// 往"不触发动作"方向收敛（安全核不得自毁，也不得虚报速率）。
+/// 往"不触发动作"方向收敛（安全核不得自毁，也不得虚报速率）。乘法饱和，
+/// 极大 ticks 不因溢出回绕或 panic。
 pub fn rr3_reflex_rate_hz(ticks: u64, window_ms: u64) -> u64 {
     if window_ms == 0 {
         return 0;
     }
-    ticks * 1000 / window_ms
+    ticks.saturating_mul(1000) / window_ms
 }
 
 /// 饱和 episode 状态机（纯逻辑，无时钟依赖）：

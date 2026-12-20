@@ -44,16 +44,8 @@ pub(crate) fn rr3_check_budgets(
     let declared = rr3_demand_expand(profile, roles, scanned);
     errs.extend(rr3_demand_budget(&declared, &profile.supplies.domains));
     errs.extend(rr3_power_gaps(profile, roles, scanned));
-    let stack_sum: i64 = scanned
-        .iter()
-        .flat_map(|(_, atoms)| atoms.iter())
-        .map(|(_, f)| f.task_stack_bytes)
-        .sum();
-    let heap_sum: i64 = scanned
-        .iter()
-        .flat_map(|(_, atoms)| atoms.iter())
-        .map(|(_, f)| f.heap_peak_bytes)
-        .sum();
+    let stack_sum = rr3_budget_sum(scanned, |f| f.task_stack_bytes);
+    let heap_sum = rr3_budget_sum(scanned, |f| f.heap_peak_bytes);
     errs.extend(rr3_memory_budget(
         stack_sum,
         heap_sum,
@@ -61,6 +53,16 @@ pub(crate) fn rr3_check_budgets(
         &profile.platform_tier,
     ));
     errs
+}
+
+/// 件级内存申报加总（饱和）：单件申报值合法上界可达 i64::MAX，直接 sum
+/// 会在 debug 下溢出 panic、release 下回绕成负数绕过预算；饱和到 i64::MAX
+/// 后仍严格大于任何合法预算，fail-closed 点名。
+fn rr3_budget_sum(scanned: &Rr3Scan, pick: impl Fn(&Rr3AssembleFacts) -> i64) -> i64 {
+    scanned
+        .iter()
+        .flat_map(|(_, atoms)| atoms.iter())
+        .fold(0i64, |acc, (_, f)| acc.saturating_add(pick(f)))
 }
 
 /// kind=logic 角色按定义无 [pins] 物理绑定，不进缺角色点名面。
@@ -242,5 +244,21 @@ mod tests {
             rr3_role_gaps(&profile, &roles).is_empty(),
             "组内一路绑定（OLED）即满足"
         );
+    }
+
+    /// 内存申报加总饱和：两件 i64::MAX 不得溢出 panic/回绕成负数。
+    #[test]
+    fn budget_sum_saturates() {
+        let mut a = Rr3AssembleFacts {
+            task_stack_bytes: i64::MAX,
+            ..Default::default()
+        };
+        a.heap_peak_bytes = i64::MAX;
+        let scanned: Rr3Scan = vec![
+            ("m".into(), vec![("a".into(), a.clone())]),
+            ("m".into(), vec![("b".into(), a)]),
+        ];
+        assert_eq!(rr3_budget_sum(&scanned, |f| f.task_stack_bytes), i64::MAX);
+        assert_eq!(rr3_budget_sum(&scanned, |f| f.heap_peak_bytes), i64::MAX);
     }
 }

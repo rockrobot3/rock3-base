@@ -87,11 +87,11 @@ fn rr3_rail_sum<'a>(
             let slot = groups.entry(g.as_str()).or_insert(0);
             *slot = (*slot).max(d.peak_ma);
         } else {
-            worst += d.peak_ma;
+            worst = worst.saturating_add(d.peak_ma);
         }
     }
     for peak in groups.values() {
-        worst += peak;
+        worst = worst.saturating_add(*peak);
     }
     (worst, owners)
 }
@@ -124,8 +124,8 @@ pub(crate) fn rr3_demand_expand(
                 .iter()
                 .map(|d| {
                     let mut e = d.clone();
-                    e.peak_ma *= n;
-                    e.sustained_ma *= n;
+                    e.peak_ma = e.peak_ma.saturating_mul(n);
+                    e.sustained_ma = e.sustained_ma.saturating_mul(n);
                     e
                 })
                 .collect();
@@ -224,4 +224,72 @@ pub(crate) fn rr3_power_gaps(
         }
     }
     errs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn big_demand(owner: &str) -> (String, Vec<Rr3AssembleDemand>) {
+        (
+            owner.to_string(),
+            vec![Rr3AssembleDemand {
+                rail: "rail5v".into(),
+                peak_ma: i64::MAX,
+                sustained_ma: 1,
+                critical: true,
+                concurrency_group: Vec::new(),
+            }],
+        )
+    }
+
+    /// 极大申报值加总饱和而非回绕成负数绕过预算（debug 下也不 panic）。
+    #[test]
+    fn rail_sum_saturates() {
+        let declared = vec![big_demand("rr3-a/x"), big_demand("rr3-b/y")];
+        let domains = vec![Rr3Domain {
+            name: "rail5v".into(),
+            current_cap_ma: 2000,
+            ..Default::default()
+        }];
+        let errs = rr3_demand_budget(&declared, &domains);
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("超限") && e.contains(&i64::MAX.to_string())),
+            "{errs:?}"
+        );
+    }
+
+    /// 多实例扩算饱和：峰值不因乘法溢出回绕/panic。
+    #[test]
+    fn expand_saturates() {
+        let roles = rr_registry::rr3_role_parse(
+            "[[role]]\nname = \"r\"\nslot = \"s\"\nkind = \"signal\"\niface = \"t\"\n\
+             requires = []\nderives = []\ndirection = \"out\"\nper_instance = true\n",
+        );
+        let mut profile = Rr3Profile::default();
+        profile.bindings.insert("s".into(), "mod".into());
+        for i in 0..2 {
+            profile.pins.push(Rr3PinEntry {
+                role: "r".into(),
+                instance: i.to_string(),
+                ..Default::default()
+            });
+        }
+        let mut facts = Rr3AssembleFacts::default();
+        facts.handles.push(rr_registry::Rr3AssembleHandle {
+            trait_name: "t".into(),
+            desc_key: "x".into(),
+        });
+        facts.demands.push(Rr3AssembleDemand {
+            rail: "rail5v".into(),
+            peak_ma: i64::MAX,
+            sustained_ma: 1,
+            critical: true,
+            concurrency_group: Vec::new(),
+        });
+        let scanned = vec![("mod".to_string(), vec![("atom".to_string(), facts)])];
+        let out = rr3_demand_expand(&profile, &roles, &scanned);
+        assert_eq!(out[0].1[0].peak_ma, i64::MAX, "溢出须饱和不回绕");
+    }
 }

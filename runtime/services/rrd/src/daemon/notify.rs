@@ -70,27 +70,48 @@ fn rr3_notify_send(msg: &str) {
     let Ok(payload) = CString::new(msg) else {
         return;
     };
+    match rr3_notify_send_to(addr, &payload) {
+        Ok(()) => rr3_notify_ok(),
+        Err(e) => rr3_notify_warn(&e),
+    }
+}
+
+/// 向 NOTIFY_SOCKET 发一包：抽象命名空间地址（sun_path[0]=0）的 sockaddr
+/// 长度必须**不含**尾部 NUL（Linux 把 NUL 之后字节也算进名字，多带一个 NUL
+/// 会变成另一个不存在的地址，sendto 直接 ECONNREFUSED）；文件系统路径则
+/// 必须含结尾 NUL。返回错误文案（调用方决定告警/恢复）。
+fn rr3_notify_send_to(addr: &[u8], payload: &CString) -> Result<(), String> {
     // SAFETY: socket 参数为常量；返回值在下一行检查，失败不继续使用。
     let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_DGRAM, 0) };
     if fd < 0 {
-        rr3_notify_warn("socket");
-        return;
+        return Err(format!("socket: {}", std::io::Error::last_os_error()));
     }
+    let res = rr3_notify_dgram(fd, addr, payload);
+    // SAFETY: fd 由本函数打开，仅关闭一次。
+    let _ = unsafe { libc::close(fd) };
+    res
+}
+
+/// 组装 sockaddr_un 并 sendto（`fd` 由调用方打开/关闭）。
+fn rr3_notify_dgram(fd: libc::c_int, addr: &[u8], payload: &CString) -> Result<(), String> {
+    let abstract_addr = addr.first() == Some(&0);
+    let path_len = if abstract_addr {
+        addr.len().saturating_sub(1)
+    } else {
+        addr.len()
+    };
     // SAFETY: sockaddr_un 是 POD，全零是合法初始态；随后只写 family/path。
     let mut sa: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     sa.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    if addr.len() > sa.sun_path.len() {
-        // SAFETY: fd 由本函数打开，仅关闭一次。
-        let _ = unsafe { libc::close(fd) };
-        rr3_notify_warn("NOTIFY_SOCKET 过长");
-        return;
+    if path_len > sa.sun_path.len() {
+        return Err("NOTIFY_SOCKET 过长".into());
     }
-    for (i, b) in addr.iter().enumerate() {
+    for (i, b) in addr.iter().take(path_len).enumerate() {
         sa.sun_path[i] = *b as libc::c_char;
     }
-    let len = (std::mem::size_of::<libc::sockaddr_un>() - sa.sun_path.len() + addr.len())
+    let len = (std::mem::size_of::<libc::sockaddr_un>() - sa.sun_path.len() + path_len)
         as libc::socklen_t;
-    // SAFETY: fd 有效、sa 已初始化、payload 是 NUL 结尾字符串、len 与 addr 一致。
+    // SAFETY: fd 有效、sa 已初始化、payload 是 NUL 结尾字符串、len 与 path_len 一致。
     let rc = unsafe {
         libc::sendto(
             fd,
@@ -101,13 +122,10 @@ fn rr3_notify_send(msg: &str) {
             len,
         )
     };
-    // SAFETY: fd 由本函数打开，仅关闭一次。
-    let _ = unsafe { libc::close(fd) };
     if rc < 0 {
-        rr3_notify_warn(&format!("sendto: {}", std::io::Error::last_os_error()));
-    } else {
-        rr3_notify_ok();
+        return Err(format!("sendto: {}", std::io::Error::last_os_error()));
     }
+    Ok(())
 }
 
 /// 喂一次 systemd 看门狗（watchdog 线程每 [`NOTIFY_MS`] 调用）；同一节拍顺带
@@ -178,6 +196,27 @@ mod tests {
             Some(b"/run/systemd/notify\0".to_vec())
         );
         assert_eq!(rr3_notify_addr_from(OsStr::new("")), None);
+    }
+
+    /// 抽象命名空间 NOTIFY_SOCKET 实发验证：绑一个抽象地址收包，确认
+    /// sockaddr 长度不含尾部 NUL（多带 NUL 会 ECONNREFUSED）。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn notify_abstract_socket_sends() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixDatagram};
+        let name = format!("rr3-notify-{}", std::process::id());
+        let sa = SocketAddr::from_abstract_name(name.as_bytes()).expect("抽象地址");
+        let sock = UnixDatagram::bind_addr(&sa).expect("绑定抽象收端");
+        sock.set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("设超时");
+        let raw = format!("@{name}");
+        let addr = rr3_notify_addr_from(OsStr::new(&raw)).expect("NOTIFY 地址");
+        let payload = CString::new("WATCHDOG=1").expect("payload");
+        rr3_notify_send_to(&addr, &payload).expect("抽象地址应可投递");
+        let mut buf = [0u8; 64];
+        let (n, _) = sock.recv_from(&mut buf).expect("收到 notify");
+        assert_eq!(&buf[..n], b"WATCHDOG=1");
     }
 
     /// 恢复（批754）：成功后清告警位，下一次失败重新点名；健康时成功不重复点名。

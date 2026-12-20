@@ -6,7 +6,7 @@
 //! （macOS）不编译本文件——这里是"代码与配置就绪"，真机验证见 rock3-docs/status.md 登记。
 //!
 //! 实现要点：`open` 用 hw_params 固定 16bit 交错 S16 / 声道数 / 采样率（与
-//! [`crate::Rr3AudioCfg`] 一一对应），之后 `readi`/`writei` 阻塞搬运。运行期
+//! [`crate::Rr3AudioCfg`] 一一对应，采样率精确匹配不取近似），之后 `readi`/`writei` 阻塞搬运。运行期
 //! underrun/overrun（errno EPIPE = -32）走 `recover` 后重试一次——这是 ALSA 回放
 //! 的常规存活手段；设备名取 `RR3_HAL_ALSA_DEVICE`（默认 `default`，见 backend.rs）。
 //! 签名同步化（批I F1，契约层 rr-hal-api）：`read` 写调用方缓冲返回样点数、
@@ -75,7 +75,9 @@ fn rr3_alsa_open(
                 cfg.channels
             )))
         })?;
-        hwp.set_rate(cfg.sample_rate_hz, alsa::ValueOr::Nearest)
+        // 精确匹配：Nearest 会让硬件静默选到别的采样率，而调用方仍按 cfg 的
+        // rate 组 WAV/计时，音高与时长整体偏移；不支持该率应在 open 显式失败。
+        hwp.set_rate(cfg.sample_rate_hz, alsa::ValueOr::Exact)
             .map_err(|e| {
                 Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
                     "alsa 设采样率 {} 失败: {e}",

@@ -212,6 +212,27 @@ fn window_hz_boundaries() {
     assert_eq!(rr3_reflex_rate_hz(10, 0), 0, "window_ms=0 不炸除零");
 }
 
+/// 低 loop_hz 使 expect=1：0 tick 必须判饱和，1 tick 不饱和（旧 `ticks < expect/2`
+/// 退化成 `ticks < 0` 永不判饱和）；奇数拍仍按"低于半拍"口径。
+#[test]
+fn saturate_expect_one() {
+    assert!(rr3_reflex_saturated(0, 1), "expect=1 时 0 tick 饱和");
+    assert!(!rr3_reflex_saturated(1, 1), "expect=1 时满拍不饱和");
+    assert!(rr3_reflex_saturated(1, 3), "expect=3 半拍=1.5，1 tick 饱和");
+    assert!(!rr3_reflex_saturated(2, 3), "expect=3 时 2 tick 不低于半拍");
+}
+
+/// 极大输入不溢出：速率折算饱和、need 截到 u32::MAX（不静默回绕成小值）。
+#[test]
+fn reflex_overflow_clamps() {
+    assert_eq!(rr3_reflex_rate_hz(u64::MAX, 1), u64::MAX);
+    let cfg = Rr3ReflexCfg {
+        loop_hz: 1,
+        saturate_notice_ms: u64::MAX,
+    };
+    assert_eq!(rr3_reflex_plan(&cfg), (250, u32::MAX, 1));
+}
+
 /// 限位钳位：界内恒等 / 钳两端 / 端点颠倒收敛且饱和到最保守端
 #[test]
 fn travel_range_range() {
