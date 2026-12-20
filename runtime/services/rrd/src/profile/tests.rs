@@ -12,6 +12,7 @@ mod boot;
 mod budget;
 mod drills;
 mod fixtures;
+mod k3;
 mod parse;
 mod surgery;
 mod surgery_gates;

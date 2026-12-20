@@ -101,6 +101,7 @@ fn profile_set(root: &std::path::Path) {
             "pi4b-host|rig|host|pi4b-host|rigs/pi4b-host.toml".to_string(),
             "pi4b-solo|product|host|pi4b-solo|products/pi4b-solo.toml".to_string(),
             "spacemit-k1|reference|host|spacemit-k1|reference/spacemit-k1.toml".to_string(),
+            "spacemit-k3|reference|host|spacemit-k3|reference/spacemit-k3.toml".to_string(),
         ],
         "rock3-profiles/index.toml 装配单集合漂移（新增机型须同批改本 pin 与该机型的形状测试，C2 批K）"
     );

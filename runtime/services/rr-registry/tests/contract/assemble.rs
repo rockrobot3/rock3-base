@@ -213,12 +213,31 @@ fn rpi_platform_shape() {
     assert_eq!(rpi.rr3_ctl_channels("pwm0"), Some(2));
 }
 
+/// 进迭时空 K1/K3 平台表（S31）：两份演练实例均可解析、名对齐、空集显式。
+fn spacemit_plat_shape() {
+    for (chip, rel) in [
+        ("spacemit-k1", "rock3-hardware/soc/spacemit-k1.toml"),
+        ("spacemit-k3", "rock3-hardware/soc/spacemit-k3.toml"),
+    ] {
+        let t = rr_registry::rr3_plat_parse(
+            &std::fs::read_to_string(repo_root().join(rel))
+                .unwrap_or_else(|_| panic!("{rel} 必须存在（S31）")),
+        )
+        .unwrap_or_else(|errs| panic!("{rel} 坏形: {errs:?}"));
+        assert_eq!(t.rr3_platform_name(), chip);
+        assert!(t.rr3_adc_pins().is_empty());
+        assert!(t.rr3_conflicts().is_empty());
+        assert!(t.rr3_ctor_keys().is_empty());
+    }
+}
+
 #[test]
 fn platform_pinned() {
     esp_platform_shape();
     s3_platform_shape();
     rk_platform_shape();
     rpi_platform_shape();
+    spacemit_plat_shape();
 }
 
 /// 六份组合件清单真文件：申报面定形 pin（N-11，§8 门 j 前件）——schema 位（组合件

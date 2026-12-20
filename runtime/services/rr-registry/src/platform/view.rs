@@ -95,8 +95,10 @@ mod tests {
     const ESP32S3: &str = repo_file!("rock3-hardware/soc/esp32s3.toml");
     const RK3566: &str = repo_file!("rock3-hardware/soc/rk3566.toml");
     const RPI4: &str = repo_file!("rock3-hardware/soc/raspberry-pi-4.toml");
+    const K1: &str = repo_file!("rock3-hardware/soc/spacemit-k1.toml");
+    const K3: &str = repo_file!("rock3-hardware/soc/spacemit-k3.toml");
 
-    /// 四份在册平台表全部可解析（演练两份的"空集显式"是裁定②的形状，不是缺段）
+    /// 六份在册平台表全部可解析（演练表的"空集显式"是裁定②的形状，不是缺段）
     #[test]
     fn contract_parse() {
         let esp = rr3_plat_parse(ESP32).expect("esp32 表须可解析");
@@ -107,6 +109,10 @@ mod tests {
         assert_eq!(rk.rr3_platform_name(), "rk3566");
         let rpi = rr3_plat_parse(RPI4).expect("rpi4 表须可解析");
         assert_eq!(rpi.rr3_platform_name(), "raspberry-pi-4");
+        let k1 = rr3_plat_parse(K1).expect("spacemit-k1 表须可解析");
+        assert_eq!(k1.rr3_platform_name(), "spacemit-k1");
+        let k3 = rr3_plat_parse(K3).expect("spacemit-k3 表须可解析");
+        assert_eq!(k3.rr3_platform_name(), "spacemit-k3");
     }
 
     /// esp32 表形状 pin（与 board.rs 引脚真值段同源；改数据须同批改这里）
@@ -171,9 +177,11 @@ mod tests {
         assert_eq!(rpi.rr3_ctl_channels("pwm0"), Some(2));
         assert!(rpi.rr3_ctl_names().contains(&"spidev0".to_string()));
         assert_eq!(rpi.rr3_ctl_channels("spidev0"), Some(1));
-        // 实-6 (a)：host 形态两份词形派生表同形同值（Linux sysfs 命名习惯）——
+        // 实-6 (a)：host 形态四份词形派生表同形同值（Linux sysfs 命名习惯）——
         // rr3 派生器的词形前件真值点，四键封闭
-        for t in [rk, rpi] {
+        let k1 = rr3_plat_parse(K1).expect("spacemit-k1 表须可解析");
+        let k3 = rr3_plat_parse(K3).expect("spacemit-k3 表须可解析");
+        for t in [&rk, &rpi, &k1, &k3] {
             assert_eq!(
                 t.rr3_wordform_map(),
                 &BTreeMap::from([
@@ -183,6 +191,12 @@ mod tests {
                     ("spi_device".to_string(), "spidev".to_string()),
                 ])
             );
+        }
+        // S31：K1/K3 演练实例空集显式（外设面全待器件）
+        for t in [k1, k3] {
+            assert!(t.rr3_adc_pins().is_empty());
+            assert!(t.rr3_conflicts().is_empty());
+            assert!(t.rr3_ctor_keys().is_empty());
         }
     }
 
