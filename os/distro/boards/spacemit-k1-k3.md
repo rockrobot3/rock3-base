@@ -11,7 +11,9 @@
   [hardware 说明](../../../../rock3-hardware/README.md) ·
   [profiles 说明](../../../../rock3-profiles/README.md)
 
-## 0. 当前能在 CI 里跑到的三段（K1/K3 共用 riscv64 通用腿）
+## 0. CI 可验 vs 真板待验分账（S33；K1/K3 共用 riscv64 通用腿）
+
+### 0.1 当前能在 CI 里跑到的三段（通用 riscv64 腿）
 
 ```bash
 # ① 交叉编译 + 目标 ISA 真执行（platforms / cross 的 riscv64 腿）
@@ -27,8 +29,16 @@ bash rock3-tools/deploy/build-riscv-image.sh --push
 （装机树/三件入口/模块清单）与 QEMU 运行面两段；③ 单架构清单推 ghcr（`--push` 只
 多推送一步，构建与冒烟与 ② 同源）。**QEMU 冒烟不替代真板启动**——它只证明镜像能
 在其目标 ISA 上解包并跑起入口，不证明板上引导、分区与器件。**这三条通用腿不读
-K1/K3 芯片表**；表与装配单的真实消费面在 gate conventions（`rr-registry` 契约
-测试 + `rrd` 装载 drill）。
+K1/K3 芯片表，不构成 K1/K3 芯片覆盖**；真实消费面：K1 在 gate conventions
+（`rr-registry` 契约测试 + `rrd` 装载 drill），K3 在 platforms / `k3-profile`（S32）
+加 gate conventions 兜底。
+
+### 0.2 五族分账中的 K1/K3 两栏
+
+| 芯片 | CI 标准环境可验面（构建/结构/QEMU/原生 runner/干跑） | 真板待验面（启动/串口/外设/分区/OTA/功耗/时序） | 敞口/归属 |
+|---|---|---|---|
+| 进迭时空 K1 | gate conventions 真实消费 `spacemit-k1` 表/装配档（①b 全量测试 + ② rr-registry 契约 + rrd 装载 drill）；通用 riscv64 腿（`cross-artifacts` 七件+ELF+ISA 冒烟、`riscv-image` QEMU 两段、`publish` build-riscv64、`ipct003` 编译期对拍）不读 K1 表、不构成芯片覆盖 | 真板启动/引导链（U-Boot/OpenSBI）、串口日志、外设取值与绑定实录、分区/安装链、M2/M5/M6 验收、功耗/时序全部待硬件 | K1 骨架转实或登记未覆盖归 S15 纪律（尾单，不占敞口编号）；不新增编号 |
+| 进迭时空 K3 | platforms / `k3-profile`（S32）跑 `soc-profile-check.sh` 的 `spacemit_k3_shape` + `spacemit_k3_drill`，真实读 `spacemit-k3` 表/装配档；gate conventions 兜底；通用 riscv64 腿不读 K3 表、不构成 K3 覆盖；RVA23 向量/AI 未验（另列可选官方工具链/Bianbu 3.x） | 真板启动/串口/外设/分区/OTA/功耗/时序全部待硬件；外设键全待器件；引导链与分区布局未定 | 到货按 S15 同纪律；不新增编号 |
 
 ## 1. K1 分节（保持演练实例）
 
@@ -97,9 +107,10 @@ manifest `k3-br-v1.0.y`）现行 K3 V1.0.2；SpacemiT 工具链文档
 
 ### 2.3 缺口
 
-1. **无 K3 专属 CI 腿**：仅与 K1 共用 riscv64 通用交叉/镜像腿，通用腿不读 K3 表；
-   K3 表当前由 gate conventions 的 `rr-registry` 契约形状与 `rrd` 装载 drill 消费
-   （`soc-coverage.txt` 的 `spacemit-k3` 行指向 `conventions`）。
+1. **K3 专属消费腿已补（S32）**：platforms 的 `k3-profile` 跑 `soc-profile-check.sh`
+   的 `spacemit_k3_shape` + `spacemit_k3_drill`，真实读 K3 表/装配档；gate conventions
+   兜底（`soc-coverage.txt` 的 `spacemit-k3` 行指向 `k3-profile, conventions`）。通用
+   riscv64 交叉/镜像腿仍不读 K3 表、不构成 K3 覆盖。
 2. 无真板硬件；外设面取值、引导链、分区布局、安装链全部未定。
 3. 向量/AI 能力（RVA23、X100/A100、60 TOPS）需 SpacemiT 官方工具链/Bianbu 3.x
    另行验证，本仓不 claim。
@@ -107,8 +118,8 @@ manifest `k3-br-v1.0.y`）现行 K3 V1.0.2；SpacemiT 工具链文档
 ### 2.4 到货清单
 
 1. 按 §1.3 同五步执行（构建复跑 → 镜像/安装二选一 → 烧录/启动 → 起链四查 → M2/M5/M6 验收）。
-2. 真板到货后按丝印与万用表实录回填 K3 平台表外设键、机器/线束位号额定与板卡档，
-   并同批补 K3 专属 CI 消费腿（S32 范围）。
+2. 真板到货后按丝印与万用表实录回填 K3 平台表外设键、机器/线束位号额定与板卡档；
+   K3 专属 CI 消费腿 `k3-profile` 已随 S32 落地，到货后按 S15 同纪律转实或登记未覆盖。
 3. 引导链与分区布局按真板固件/存储形态裁定；未测前留空，不拿 QEMU 输出充当板上证据。
 
 ## 3. 未闭环项（到货前不得冒领）

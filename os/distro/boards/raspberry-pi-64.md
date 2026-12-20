@@ -380,3 +380,10 @@ sudo rock3-tools/deploy/audio-rec.sh --secs 1800 --out /tmp/q2.wav
 判据 13/14/15 **全过**；判据 12（真电池）仍随电池组采购（BOM 待采购件，不在
 §10 三项欠账内）。链④真件档显示件收口；链④其余真件（真麦 DoA / 真舵机）
 仍随采购到位逐件验收。
+
+## 13. CI 可验 vs 真板待验分账（S33）
+
+| 面 | 内容 | 边界/归属 |
+|---|---|---|
+| CI 标准环境可验面（构建/结构/QEMU/原生 runner/干跑） | `platforms`/`pi64-arm`（S32，原生 `ubuntu-24.04-arm`：`soc-profile-check.sh` 的 `pi4b_*` 读 `raspberry-pi-4` 表/装配档 + `install-smoke.sh` 真装）；`cross-artifacts` aarch64-musl 静态产物；`arm64-deb` 结构门；`distro-smoke-arm` 容器冒烟；`publish` build arm64（同架构通用腿，不构成 Pi 专属覆盖） | CI 只证原生 arm64 装机与 Pi 表/档装载，不冒充真板；`pi64-arm` 不是真板运行证据 |
+| 真板待验面（启动/串口/外设/分区/OTA/功耗/时序） | 真板启动/串口/外设（真麦/真舵机/电池 INA219 等）与 OTA/功耗/时序；W8 干净机器到能对话记录（S14-3）；真板已实测证据 0008/0010/0016/0017/0020；`rock3-hardware/soc/raspberry-pi-4.toml` 部分键待器件；同族 Pi 5 等未在册/评估中 | W8/S14（尾单）；外设/标定/OTA 另见既有 #7/#12/#17/#19/#10；不新增编号 |

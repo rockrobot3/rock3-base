@@ -21,6 +21,13 @@ bash ci/platform/rk3566-onboard-check.sh --strict # 发布前：轴档案也必�
 
 静态点验只证明装配数据面自洽，**不替代**真板启动、器件读数与时序证据。
 
+### 0.1 CI 可验 vs 真板待验分账（S33）
+
+| 面 | 内容 | 边界/归属 |
+|---|---|---|
+| CI 标准环境可验面（构建/结构/QEMU/原生 runner/干跑） | `cross-artifacts` aarch64-musl 七件+静态断言；`arm64-deb` 结构门（交叉 gnu 六模块 deb，断言 `hardware/soc/rk3566.toml` 入包）；`arm64-install` 原生 `ubuntu-24.04-arm` 真装（deb→systemd→换树→回滚，目标架构 aarch64）；`rk3566-onboard` 静态点验；`buildroot` dtb-backport/image（`ubuntu-22.04` 全量镜像+六分区/内容断言）；`publish` build arm64 镜像冒烟；`buildroot-assembly`/`distro-smoke-arm` 为通用装配/架构腿，不计芯片覆盖 | CI 只证构建/结构/目标架构装机/镜像断言；通用 `install-smoke`（x86_64 宿主）/`distro-smoke` 不冒充 RK3566 覆盖 |
+| 真板待验面（启动/串口/外设/分区/OTA/功耗/时序） | Radxa ZERO 3 未采购；真板启动/U-Boot/串口 shell/maskrom 实烧、GPIO/I2C/PWM/电池/链路外设读数动作、分区终判、M6 OTA 板上件、出厂轨装载门真跑、功耗/时序 | 既有敞口 #6（M1 板上四件）/ #10（M6 OTA 板上件）/ #20（出厂轨装载门真实运行证据）；外设/标定另见 #7/#12/#17/#19；不新增编号 |
+
 ## 1. 镜像/安装二选一
 
 ### A. Buildroot 保底轨（出厂镜像）
@@ -86,7 +93,7 @@ journalctl -u rrd -n 80 --no-pager
 2. `rock3-hardware/soc/rk3566.toml` 的 gpiochip/引脚/ADC/互斥取值待器件核对。
 3. `wiring.toml` 的额定/阈值是声明预算位，待万用表与负载实测。
 4. M6：U-Boot 回滚链真载体、槽位镜像写入、`fw_env.config` 布局、vfat rename
-   断电窗口均未在 RK3566 上验证。
-5. Buildroot 实烧/串口 shell/maskrom 回执未取得。
+   断电窗口均未在 RK3566 上验证（敞口 #10）。
+5. Buildroot 实烧/串口 shell/maskrom 回执未取得（敞口 #6）；出厂轨装载门真跑归 #20。
 
 以上任一项未取证，本板只能记"静态点验通过"，不能记"已收口"。
