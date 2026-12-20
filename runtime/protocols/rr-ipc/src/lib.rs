@@ -42,6 +42,7 @@ pub mod bindings;
 pub mod evidence;
 pub mod framing;
 pub mod protocol;
+pub mod url;
 // 板面音频会话握手（A 批 c2 上提单点）：Rr3UartConn 同径 cfg 门（linux/macos）。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod audio_session;

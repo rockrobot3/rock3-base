@@ -9,6 +9,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use rr_ipc::url::rr3_url_host;
+
 use super::{rr3_ota_err, Rr3OtaRes};
 
 /// 环境变量键（装配数据注入面；与 rr3-ota-ctl 同口径）。
@@ -220,19 +222,4 @@ fn rr3_dir_chk(dir: &Path, require_root: bool) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// URL authority → 小写 host（剥离 userinfo 与端口；支持 `[IPv6]`）。
-fn rr3_url_host(rest: &str) -> Option<String> {
-    let auth = rest.split('/').next()?;
-    if auth.is_empty() {
-        return None;
-    }
-    let hostport = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
-    let host = if let Some(v6) = hostport.strip_prefix('[') {
-        format!("[{}]", v6.split(']').next()?)
-    } else {
-        hostport.split(':').next()?.to_string()
-    };
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }

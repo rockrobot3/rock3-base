@@ -234,12 +234,7 @@ fn rr3_ota_confirm(params: &Value) -> Rr3OtaRes<()> {
 
 /// URL 只取 scheme+host 进日志（userinfo/查询串可能带凭据，一律剥离）。
 fn rr3_ota_url_host(url: &str) -> String {
-    let Some((s, rest)) = url.split_once("://") else {
-        return "<非法 URL>".to_string();
-    };
-    let auth = rest.split('/').next().unwrap_or("");
-    let host = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
-    format!("{s}://{host}")
+    rr_ipc::url::rr3_url_scheme_host(url).unwrap_or_else(|| "<非法 URL>".to_string())
 }
 
 /// 启动子进程（无 shell；失败映射 Permission）。

@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rr_ipc::url::rr3_url_host;
+
 use crate::args::rr3_use;
 
 use super::http::{rr3_fail, Rr3Res};
@@ -185,52 +187,6 @@ fn rr3_key_dir_find(dirs: &[PathBuf], resolved: &Path, key: &str) -> Rr3Res<Path
                 resolved.display()
             ))
         })
-}
-
-/// URL authority → 小写 host（剥离 userinfo 与端口；支持 `[IPv6]`）。
-///
-/// authority 在 `/`、`?`、`#`、`\` 任一出现处终止：`https://evil.test?@allowed.test`
-/// 的真实 host 是 `evil.test`（`?` 之后是 query），只按 `/` 切会把 query 里的
-/// `@allowed.test` 误当 host 通过允许表（SSRF 绕过）；`\` 在 http(s) 的 WHATWG
-/// 解析里等价路径分隔符，同样终止 authority。端口位必须是纯数字（空端口也拒）。
-fn rr3_url_host(rest: &str) -> Option<String> {
-    let auth = rest.split(['/', '?', '#', '\\']).next()?;
-    if auth.is_empty() {
-        return None;
-    }
-    let hp = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
-    let host = rr3_authority_host(hp)?;
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
-}
-
-/// authority 内 `host[:port]` → host；`[IPv6]` 走括号分支，端口位纯数字校验。
-fn rr3_authority_host(hp: &str) -> Option<String> {
-    if let Some(v6) = hp.strip_prefix('[') {
-        return rr3_ipv6_host(v6);
-    }
-    let Some((h, port)) = hp.split_once(':') else {
-        return Some(hp.to_string());
-    };
-    rr3_port_ok(port).then(|| h.to_string())
-}
-
-/// `[` 之后的部分：`<addr>]<tail>`，tail 只能为空或 `:端口`。
-fn rr3_ipv6_host(v6: &str) -> Option<String> {
-    let end = v6.find(']')?;
-    if !rr3_ipv6_tail_ok(&v6[end + 1..]) {
-        return None;
-    }
-    Some(format!("[{}]", &v6[..end]))
-}
-
-/// IPv6 括号后的尾巴：空合法，否则必须是 `:纯数字端口`。
-fn rr3_ipv6_tail_ok(tail: &str) -> bool {
-    tail.is_empty() || tail.strip_prefix(':').is_some_and(rr3_port_ok)
-}
-
-/// 端口位：非空且全 ASCII 数字。
-fn rr3_port_ok(port: &str) -> bool {
-    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// http 仅在回环地址上放行；https 不受此门限制。
