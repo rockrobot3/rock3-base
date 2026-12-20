@@ -71,8 +71,12 @@ fn rr3_part_path(dst: &Path) -> PathBuf {
 }
 
 /// 建 HTTP 代理（超时封顶，无 gzip 解压面）。
+///
+/// `redirects(0)`：host 允许表只校验首跳 URL；跟随 3xx 会把请求发往表外主机
+/// （允许表绕过 / SSRF）。3xx 由 [`rr3_http_open`] 点名拒绝。
 pub(super) fn rr3_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(Duration::from_secs(RR3_FETCH_CONNECT_SECS))
         .timeout_read(Duration::from_secs(RR3_FETCH_READ_SECS))
         .timeout_write(Duration::from_secs(RR3_FETCH_READ_SECS))
@@ -109,6 +113,11 @@ fn rr3_http_open(agent: &ureq::Agent, url: &str, max: u64) -> Rr3Res<ureq::Respo
     if code == 200 {
         return rr3_http_clen(&resp, url, max).map(|()| resp);
     }
+    if (300..400).contains(&code) {
+        return Err(rr3_fail(format!(
+            "下载拒绝：{url} 返回 HTTP {code}（重定向不跟随：host 允许表只约束请求目标）"
+        )));
+    }
     Err(rr3_fail(format!("下载失败：{url} 返回 HTTP {code}")))
 }
 
@@ -119,9 +128,20 @@ struct Rr3Part {
 }
 
 impl Rr3Part {
+    /// 独占建 `.part`（先清残留再 `create_new`，unix 下建时即 0600）：与
+    /// rr-ipc persist 的 tmp 同一纪律——`File::create` 会跟预置符号链接写穿，
+    /// root 侧下载器不得变成任意文件截断器。
     fn rr3_create(dst: &Path) -> Rr3Res<(Self, File)> {
         let path = rr3_part_path(dst);
-        File::create(&path)
+        let _ = std::fs::remove_file(&path);
+        let mut opt = std::fs::OpenOptions::new();
+        opt.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opt.mode(0o600);
+        }
+        opt.open(&path)
             .map_err(|e| rr3_fail(format!("创建临时件 {} 失败：{e}", path.display())))
             .map(|file| (Self { path, armed: true }, file))
     }
@@ -157,6 +177,8 @@ fn rr3_http_commit(mut part: Rr3Part, file: File, dst: &Path, total: u64) -> Rr3
     std::fs::rename(&part.path, dst)
         .map_err(|e| rr3_fail(format!("落位 {} 失败：{e}", dst.display())))?;
     part.rr3_keep();
+    // 父目录 fsync（尽力而为）：rename 的目录项掉电后仍成立，与 persist 同口径。
+    let _ = rr_ipc::rr3_sync_dir(dst);
     Ok(total)
 }
 

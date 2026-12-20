@@ -384,3 +384,5 @@ fn online_upgrade_rejects_out_dir() {
     assert_eq!(code, ExitCode::from(2));
     assert!(msg.contains("--out-dir"), "拒因: {msg}");
 }
+
+mod url;

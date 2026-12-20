@@ -204,6 +204,97 @@ fn runtime_miss_flows() {
     cap_value_flows();
 }
 
+/// [runtime] 三个可选后端覆盖键：字符串合法值如实收进结构体；非字符串是形状错
+/// 必须点名（此前 and_then(as_str) 静默当未设 → 回落全局后端，fail-open）。
+#[test]
+fn runtime_backend_overrides() {
+    let with = |extra: &str| {
+        GOOD.replace(
+            "hal_backend = \"sim\"",
+            &format!("hal_backend = \"sim\"\n{extra}"),
+        )
+    };
+    let p = rr3_profile_parse(&with(
+        "audio_backend = \"esp32\"\nservo_backend = \"esp32\"\ndisplay_backend = \"sim\"\n",
+    ))
+    .expect("字符串覆盖键合法");
+    assert_eq!(p.audio_backend.as_deref(), Some("esp32"));
+    assert_eq!(p.servo_backend.as_deref(), Some("esp32"));
+    assert_eq!(p.display_backend.as_deref(), Some("sim"));
+    // 缺键 = 未设（None）
+    let p = rr3_profile_parse(GOOD).expect("GOOD 无覆盖键合法");
+    assert!(p.audio_backend.is_none() && p.servo_backend.is_none());
+    // 非字符串：逐键点名，不静默落 None
+    for key in ["audio_backend", "servo_backend", "display_backend"] {
+        let errs = rr3_profile_parse(&with(&format!("{key} = 123\n")))
+            .expect_err("非字符串覆盖键必须报错");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains(key) && e.contains("应为字符串")),
+            "{key} 非字符串须点名: {errs:?}"
+        );
+    }
+    // 字符串但不在白名单：同样点名
+    let errs =
+        rr3_profile_parse(&with("audio_backend = \"bogus\"\n")).expect_err("取值不认必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("audio_backend 取值不认")),
+        "{errs:?}"
+    );
+}
+
+/// [runtime].hal_backend 非字符串与缺失分开点名（形状错不得说成缺失）。
+#[test]
+fn runtime_hal_backend_shape() {
+    let errs = rr3_profile_parse(&GOOD.replace("hal_backend = \"sim\"", "hal_backend = 1"))
+        .expect_err("非字符串 hal_backend 必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("hal_backend") && e.contains("应为字符串")),
+        "{errs:?}"
+    );
+    let errs = rr3_profile_parse(&GOOD.replace("hal_backend = \"sim\"\n", ""))
+        .expect_err("缺 hal_backend 必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("hal_backend 缺失")),
+        "{errs:?}"
+    );
+}
+
+/// [platform].chip 直接拼进 `soc/<chip>.toml` 选册：路径分隔符/空白/点号一律拒。
+#[test]
+fn platform_chip_charset() {
+    for bad in ["../escape", "a/b", "rk 3566", "rk.3566", "rk3566 "] {
+        let text = GOOD.replace("chip = \"rk3566\"", &format!("chip = \"{bad}\""));
+        let errs = rr3_profile_parse(&text).expect_err("非法 chip 字符必须报错");
+        assert!(
+            errs.iter().any(|e| e.contains("chip 含非法字符")),
+            "{bad:?} 须点名字符集: {errs:?}"
+        );
+    }
+    // 字母数字与 -_ 合法（真仓取值同形）
+    let p = rr3_profile_parse(&GOOD.replace("chip = \"rk3566\"", "chip = \"raspberry-pi_4\""))
+        .expect("合法 chip 字符集");
+    assert_eq!(p.platform_chip, "raspberry-pi_4");
+}
+
+/// [hardware] 键原样进 RR3_HAL_BINDINGS 描述符文本：带引号/换行/空白的键会撕开
+/// 键值行，必须在解析期点名拒。
+#[test]
+fn hardware_key_charset() {
+    let with_hw = |key: &str| format!("{GOOD}\n[hardware]\n\"{key}\" = \"1\"\n");
+    for bad in ["evil = \\\"x\\\"\\nfoo", "a b", "a.b", "a\\nb"] {
+        let errs = rr3_profile_parse(&with_hw(bad)).expect_err("非法 hardware 键必须报错");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("hardware] 键") && e.contains("非法字符")),
+            "{bad:?} 须点名字符集: {errs:?}"
+        );
+    }
+    let p = rr3_profile_parse(&with_hw("pwm_chip")).expect("合法 hardware 键");
+    assert_eq!(p.hardware.get("pwm_chip").map(String::as_str), Some("1"));
+}
+
 #[test]
 fn unparsable_error() {
     let errs = rr3_profile_parse("[bindings\n").expect_err("必须报错");

@@ -169,18 +169,31 @@ fn rr3_spawn_build(job: &Rr3SpawnJob, bus_path: &Path, boot_role: &str, attempt:
 }
 
 /// pre_exec 装 PDEATHSIG：父进程死亡由内核补 SIGTERM。
+/// fork 与 prctl 之间父进程若已死，内核不会再补信号（信号只在注册后父亡时投递）——
+/// 装完立刻核对 getppid：已被托孤（不再是 rrd 本进程）即失败退出，不留孤儿占设备。
 #[cfg(target_os = "linux")]
 fn rr3_pdeath_signal(cmd: &mut Command) {
     use std::os::unix::process::CommandExt;
-    // SAFETY：闭包内仅一次 prctl 调用并读 errno，不触碰父进程状态。
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY：pre_exec 闭包只调用 async-signal-safe 的 rr3_pdeath_set。
     unsafe {
-        cmd.pre_exec(|| {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+        cmd.pre_exec(move || rr3_pdeath_set(parent));
     }
+}
+
+/// pre_exec 闭包体：装 PDEATHSIG 并核对父进程未被托孤（仅 prctl/getppid 调用）。
+#[cfg(target_os = "linux")]
+fn rr3_pdeath_set(parent: libc::pid_t) -> std::io::Result<()> {
+    // SAFETY：仅 prctl/getppid 调用并读 errno，不触碰父进程状态。
+    unsafe {
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::getppid() != parent {
+            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+        }
+    }
+    Ok(())
 }
 
 /// per-unit 日志 stderr；打不开回退 inherit 并点名（观测降级不挡起跑）。

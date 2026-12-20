@@ -74,11 +74,13 @@ pub use bindings::{
     RR3_BOARD_BINDING_LEDC_TILT, RR3_BOARD_BINDING_UART2_RX, RR3_BOARD_BINDING_UART2_TX,
     RR3_METHOD_SET_BINDINGS,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use evidence::{rr3_evidence_ref_ok, rr3_evidence_verify};
 pub use framing::{Assembled, FrameAssembler, RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_MAGIC_LE};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use persist::{rr3_atomic_store, rr3_stage_excl, rr3_store_perm};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub use persist::{
+    rr3_atomic_store, rr3_stage_excl, rr3_stage_stream, rr3_store_perm, rr3_sync_dir,
+};
 pub use protocol::b64::{rr3_base64_decode, rr3_base64_encode, Rr3Base64Error};
 pub use protocol::body::{rr3_body_encode, rr3_body_split, Rr3BodyError, RR3_BODY_TYPE_PREFIX_LEN};
 pub use protocol::golden::{rr3_golden_frame, RR3_GOLDEN_BODIES, RR3_GOLDEN_HDR};

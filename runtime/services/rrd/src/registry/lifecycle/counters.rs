@@ -46,7 +46,8 @@ impl RrdRegistry {
     /// 运维计数：单键累加（运行期 rrd 自有键的写法；`boots` 在启动装载处随本地表
     /// 自增——那里要先回写全表，走本方法会多一次快照克隆）
     pub fn rr3_reg_ctr_bump(&mut self, key: &str, by: u64) {
-        *self.counters.entry(key.to_string()).or_insert(0) += by;
+        let slot = self.counters.entry(key.to_string()).or_insert(0);
+        *slot = slot.saturating_add(by);
     }
 
     /// 运维计数：把模块自报的一拍 counters 归并进聚合表——键加模块名前缀

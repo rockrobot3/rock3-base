@@ -127,7 +127,12 @@ pub fn rr3_gpio_num_parse(s: &str) -> Option<u8> {
 /// 纪律同描述符全字符串值不换形）。
 pub fn rr3_cred_store_parse(s: &str) -> Option<String> {
     let ns = s.trim().strip_prefix("nvs:")?;
-    (!ns.is_empty()).then(|| format!("nvs:{ns}"))
+    rr3_cred_ns_ok(ns).then(|| format!("nvs:{ns}"))
+}
+
+/// namespace 取值域：非空且不含任何空白（trim 只作用于整体，前缀后原样）。
+fn rr3_cred_ns_ok(ns: &str) -> bool {
+    !ns.is_empty() && !ns.chars().any(char::is_whitespace)
 }
 
 /// GPIO 类键 → 槽位取值器（键集与槽位一处对齐：键名在 [`RR3_BOARD_BINDING_KEYS`]、
@@ -260,6 +265,9 @@ mod tests {
             " ",
             "nvs:",
             "nvs: ",
+            "nvs:a b",
+            "nvs:a\tb",
+            "nvs:rr3\rx",
             "NVS:rr3",
             "flash:boot",
             "rr3",

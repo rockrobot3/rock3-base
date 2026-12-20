@@ -18,3 +18,9 @@ mod slots;
 mod supplies;
 
 pub use document::{rr3_profile_abs, rr3_profile_parse};
+
+/// 标识符安全字符集：只收 ASCII 字母数字与 `-_`（chip 文件名与 hardware 键共用一道闸）。
+pub(super) fn rr3_ident_ok(s: &str) -> bool {
+    s.bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'_' | b'-'))
+}

@@ -161,12 +161,18 @@ impl Rr3LinuxIna219 {
 
     /// 打开总线文件并 `I2C_SLAVE` 定从地址（失败点名路径与地址）。
     fn rr3_bus_open(&self) -> Result<std::fs::File, Rr3HalError> {
-        let file = std::fs::File::open(self.bus_dev_path()).map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "i2c 打开 {:?} 失败: {e}（无此节点=总线未启用或模块未加载；EACCES=当前用户读写不了该节点，需在 i2c 组或改权限）",
-                self.bus_dev_path().display()
-            )))
-        })?;
+        // I2C 事务要先 write 寄存器号/校准值再 read（见 i2c.rs）：必须 RDWR 打开，
+        // 只读 fd 上 write 恒 EBADF（errno 9），真器件永远校验不过。
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.bus_dev_path())
+            .map_err(|e| {
+                Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+                    "i2c 打开 {:?} 失败: {e}（无此节点=总线未启用或模块未加载；EACCES=当前用户读写不了该节点，需在 i2c 组或改权限）",
+                    self.bus_dev_path().display()
+                )))
+            })?;
         rr3_slave_set(file.as_raw_fd(), &self.bus_dev_path(), self.addr)?;
         Ok(file)
     }

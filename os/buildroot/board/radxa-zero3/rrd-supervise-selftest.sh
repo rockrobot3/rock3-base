@@ -3,8 +3,8 @@
 # 函数，单函数 <50 行。依赖主册全局量（log/console/persist_dir/snap_dir 等）——
 # 主册在机制函数定义后 source 本册（bash 动态作用域，同 buildroot-image-check-init
 # 拆法）；`sh "$0"` 调用走主册入口，判据与生产同源。
-# 自检夹具七个一函数（批1068 拆档，编排收口）：失败一次再成功 / 常驻并报就绪 /
-# 正常退出 / 带 stderr 噪声 / 心跳停摆 / 心跳存续 / 快照用假目标。
+# 自检夹具八个一函数（批1068 拆档，编排收口）：失败一次再成功 / 常驻并报就绪 /
+# 正常退出 / 带 stderr 噪声 / 心跳停摆 / 心跳存续 / 快照用假目标 / 超长垃圾心跳。
 rr3_sv_fx_fake() {
 	cat >"$dir/fake" <<'EOS'
 #!/bin/sh
@@ -82,6 +82,14 @@ exit 7
 EOS
 }
 
+rr3_sv_fx_hbjunk() {
+	cat >"$dir/hbjunk" <<'EOS'
+#!/bin/sh
+sleep 0.6
+exit 0
+EOS
+}
+
 rr3_sv_st_fixtures() {
 	rr3_sv_fx_fake
 	rr3_sv_fx_idle
@@ -90,7 +98,8 @@ rr3_sv_st_fixtures() {
 	rr3_sv_fx_dead
 	rr3_sv_fx_alive
 	rr3_sv_fx_snap
-	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive" "$dir/snap"
+	rr3_sv_fx_hbjunk
+	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive" "$dir/snap" "$dir/hbjunk"
 }
 
 # 例一：失败一次（rc=7）后再成功退出（rc=0）——恰好拉起两次且不再拉起。
@@ -251,6 +260,39 @@ rr3_sv_st_snapshot() {
 	fi
 }
 
+# 例八·补：mkdir 成功但探针写不进（`.probe` 被目录占住，root/非 root 都可复现）
+# ——探针失败必须回落点名并照常起停，普通内建不得让壳退出（dash 特殊内建教训）。
+rr3_sv_st_probe_dir() {
+	mkdir -p "$dir/pd/.probe"
+	RR3_SUPERVISE_LOG="$dir/fb8b.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8b" \
+		RR3_SUPERVISE_PERSIST_DIR="$dir/pd" RR3_SUPERVISE_RESTART_SECS=0 \
+		sh "$0" "$dir/ok" >/dev/null 2>&1
+	rc=$?
+	if [ "$rc" -eq 0 ] && grep -q '持久日志位不可写' "$dir/fb8b.log" 2>/dev/null; then
+		echo "PASS  self-test/持久位探针失败不退出（回落并点名）"
+	else
+		echo "FAIL  self-test/持久位探针失败（rc=${rc}；log=$(head -2 "$dir/fb8b.log" 2>/dev/null | tr '\n' '|')）"
+		fail=1
+	fi
+}
+
+# 例六·补：超长垃圾心跳数字串按无效龄跳过（dash 算术/比较不炸壳、不误杀）。
+rr3_sv_st_hb_junk() {
+	printf '999999999999999999999999999999\n' >"$dir/hbj"
+	RR3_SUPERVISE_LOG="$dir/log10" RR3_SUPERVISE_CHILD_PID="$dir/pid10" \
+		RR3_SUPERVISE_HEARTBEAT="$dir/hbj" RR3_SUPERVISE_HEARTBEAT_AGE=1 \
+		RR3_SUPERVISE_POLL=0.1 RR3_SUPERVISE_RESTART_SECS=0 \
+		sh "$0" "$dir/hbjunk" >/dev/null 2>"$dir/err10"
+	rc=$?
+	if [ "$rc" -eq 0 ] && grep -q '正常退出' "$dir/log10" 2>/dev/null \
+		&& ! grep -q '心跳超龄' "$dir/log10" 2>/dev/null; then
+		echo "PASS  self-test/超长心跳数字串按无效龄跳过（不误杀/不炸壳）"
+	else
+		echo "FAIL  self-test/超长心跳（rc=${rc}；log=$(head -3 "$dir/log10" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err10" 2>/dev/null | tr '\n' '|')）"
+		fail=1
+	fi
+}
+
 # 自检入口：只做夹具创建与汇总，判据各成一例（单函数 <50 行）。
 rr3_sv_selftest() {
 	dir=$(mktemp -d) || return 1
@@ -265,6 +307,8 @@ rr3_sv_selftest() {
 	rr3_sv_st_alive
 	rr3_sv_st_persist_ok
 	rr3_sv_st_persist_fb
+	rr3_sv_st_probe_dir
 	rr3_sv_st_snapshot
+	rr3_sv_st_hb_junk
 	return "$fail"
 }

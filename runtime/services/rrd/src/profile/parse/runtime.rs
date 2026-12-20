@@ -12,9 +12,14 @@ pub(super) struct Rr3RuntimeParsed {
     pub(super) display_backend: Option<String>,
 }
 
-/// 后端名可选覆盖键：取值域同 hal_backend，不认即点名（组合档归属键）
+/// 后端名可选覆盖键：取值域同 hal_backend，不认即点名（组合档归属键）。
+/// 键缺 = 未设（None）；键在场但非字符串是形状错，必须点名拒（不得静默当未设）。
 fn rr3_backend_opt(t: &toml::Table, key: &str, errs: &mut Vec<String>) -> Option<String> {
-    let v = t.get(key).and_then(toml::Value::as_str)?;
+    let raw = t.get(key)?;
+    let Some(v) = raw.as_str() else {
+        errs.push(format!("runtime.{key} 应为字符串（后端名），收到 {raw:?}"));
+        return None;
+    };
     if RR3_HAL_BACKEND_LEGAL.contains(&v) {
         Some(v.to_string())
     } else {
@@ -54,11 +59,17 @@ fn rr3_cap_bad(v: i64) -> String {
 /// `[runtime].hal_backend`：P0-3 根因门——必填且须在白名单内。后端选择是部署
 /// 事实，必须进装配单显式数据，不靠隐式缺省（漏 env 静默落 sim = 生产假验证）。
 fn rr3_rt_hal(t: &toml::Table, errs: &mut Vec<String>) -> String {
-    let Some(v) = t.get("hal_backend").and_then(toml::Value::as_str) else {
+    let Some(raw) = t.get("hal_backend") else {
         errs.push(
             "runtime.hal_backend 缺失（P0-3：后端选择必须进装配单显式数据，不靠隐式缺省）"
                 .to_string(),
         );
+        return String::new();
+    };
+    let Some(v) = raw.as_str() else {
+        errs.push(format!(
+            "runtime.hal_backend 应为字符串（后端名），收到 {raw:?}"
+        ));
         return String::new();
     };
     if RR3_HAL_BACKEND_LEGAL.contains(&v) {

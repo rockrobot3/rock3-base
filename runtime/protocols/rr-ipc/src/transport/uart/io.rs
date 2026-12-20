@@ -35,16 +35,29 @@ impl Rr3UartConn {
         if r == 0 {
             return Ok(0); // 超时：此刻无数据（非 EOF）
         }
-        // poll 就绪在 macOS pty 上会谎报（批675 实测：revents=POLLIN 但队列无字节，
-        // 阻塞 read 越过 timeout_ms 无限挂——读手停摆到下一字节到达，现场形同"板面
-        // 静默"）。就绪后的这一读临时切非阻塞，EAGAIN 由 [`rr3_read_ready`] 折叠为
-        // "本拍无数据"；读完无条件恢复阻塞档（与写侧批652 同一纪律：poll 只当提示，
-        // 真值以 read 自身返回为准）。
-        rr3_uart_set_nb(self.fd)?;
-        let out = rr3_read_ready(self.fd, buf, pfd.revents);
-        rr3_uart_clear_nb(self.fd)?;
-        out
+        rr3_read_polled(self.fd, buf, pfd.revents)
     }
+}
+
+/// poll 就绪后的读一拍：临时切非阻塞（见 [`rr3_read_timeout`] 批675 注释），
+/// 读完无条件恢复阻塞档，结果原样上交。
+fn rr3_read_polled(fd: i32, buf: &mut [u8], revents: i16) -> std::io::Result<usize> {
+    rr3_uart_set_nb(fd)?;
+    let out = rr3_read_ready(fd, buf, revents);
+    rr3_uart_clear_nb(fd)?;
+    out
+}
+
+/// 单次 `read(2)` 原始调用（EINTR/错误由调用方按场景分类）。
+fn rr3_read_raw(fd: i32, buf: &mut [u8]) -> isize {
+    // SAFETY：buf 活到调用返回，fd 属调用方连接。
+    unsafe { c_read(fd, buf.as_mut_ptr() as *mut std::ffi::c_void, buf.len()) }
+}
+
+/// 单次 `write(2)` 原始调用（错误由调用方按场景分类）。
+fn rr3_write_raw(fd: i32, buf: &[u8]) -> isize {
+    // SAFETY：buf 活到调用返回，fd 属调用方连接。
+    unsafe { c_write(fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) }
 }
 
 /// 就绪后读一次（EINTR 重试；部分读如实上交）。零读一律交 [`rr3_zero_read`]
@@ -53,8 +66,7 @@ impl Rr3UartConn {
 /// 形状是 poll 超时（r==0）或谎报后的 EAGAIN，不是阻塞 read 去等。
 fn rr3_read_ready(fd: i32, buf: &mut [u8], revents: i16) -> std::io::Result<usize> {
     loop {
-        // SAFETY：buf 活到调用返回，fd 是调用方已验证就绪的描述符。
-        let n = unsafe { c_read(fd, buf.as_mut_ptr() as *mut std::ffi::c_void, buf.len()) };
+        let n = rr3_read_raw(fd, buf);
         if n < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == std::io::ErrorKind::Interrupted {
@@ -102,8 +114,7 @@ fn rr3_wr_timeout_err(ms: i32) -> std::io::Error {
 
 /// 缺省写：纯阻塞 `write(2)` 一次（部分写如实上交）。
 fn rr3_write_block(fd: i32, buf: &[u8]) -> std::io::Result<usize> {
-    // SAFETY：buf 活到调用返回，fd 属调用方连接。
-    let n = unsafe { c_write(fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) };
+    let n = rr3_write_raw(fd, buf);
     if n < 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -120,8 +131,7 @@ fn rr3_write_block(fd: i32, buf: &[u8]) -> std::io::Result<usize> {
 fn rr3_write_nb(fd: i32, buf: &[u8], ms: i32) -> std::io::Result<usize> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
     loop {
-        // SAFETY：buf 活到调用返回，fd 属调用方连接。
-        let n = unsafe { c_write(fd, buf.as_ptr() as *const std::ffi::c_void, buf.len()) };
+        let n = rr3_write_raw(fd, buf);
         if n >= 0 {
             return Ok(n as usize);
         }
@@ -176,21 +186,16 @@ impl Rr3UartConn {
     /// 保证字节已交内核）；预算按单次写调用计，`write_all` 的每次续写各自计时，
     /// 对端缓慢但持续消费时每次都能在预算内推进，不累积成整帧总时长。
     pub fn rr3_wr_timeout_ms(&mut self, ms: u32) {
-        self.wr_timeout = (ms > 0).then_some(ms as i32);
+        // u32 → i32 直接截断会把超 i32::MAX 的值变负（负预算语义反转成永不等）；
+        // 钳到 i32::MAX 保持"超长预算 = 尽量等"的原意，诊断文案也不出现负数。
+        self.wr_timeout = (ms > 0).then_some(ms.min(i32::MAX as u32) as i32);
     }
 }
 
 impl Read for Rr3UartConn {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         loop {
-            // SAFETY：buf 活到调用返回，fd 属 self。
-            let n = unsafe {
-                c_read(
-                    self.fd,
-                    buf.as_mut_ptr() as *mut std::ffi::c_void,
-                    buf.len(),
-                )
-            };
+            let n = rr3_read_raw(self.fd, buf);
             if n < 0 {
                 let e = std::io::Error::last_os_error();
                 if e.kind() == std::io::ErrorKind::Interrupted {

@@ -20,7 +20,7 @@
 # 记一行日志后按间隔重启；本壳收到 TERM/INT 时把信号转交子进程并退出。
 # 控制台：每次拉起前截断并接住 rrd 的 stdout/stderr（/var/log/rrd-console.log）——
 # start-stop-daemon -b 会丢弃它们，早期失败否则只剩"未存活"一句。
-# CI 判据链（批920）：镜像内三道判据（在场/两级语法/宿主自检六例）住
+# CI 判据链（批920）：镜像内三道判据（在场/两级语法/宿主自检全套用例）住
 # ci/platform/buildroot-image-check-init.sh（buildroot 轨 image job 执法，
 # S99rrd 锚钉心跳接线三键）；假死判据的板上演练（kill -STOP/-CONT 双向）
 # 留真板取证——status 敞口 #33 不冒领。
@@ -99,6 +99,12 @@ rr3_sv_hb_age() {
 		return
 		;;
 	esac
+	# 超长数字串（损坏/垃圾心跳）：dash 的 `[ -lt ]` 与 `$(( ))` 报 Illegal number
+	# 会让非交互 shell 退出（守护壳单点）——先按长度拒，回到"读不出有效龄"。
+	if [ "${#hb}" -gt 12 ]; then
+		echo -1
+		return
+	fi
 	[ "$hb" -lt 1000000000 ] && {
 		echo -1
 		return
@@ -116,8 +122,11 @@ rr3_sv_hb_age() {
 # 并点名一行——观测面降级不阻断启动（批477 材料原则）。每次壳启动跑一次。
 rr3_sv_persist_probe() {
 	[ -n "$persist_dir" ] || return 0
+	# 探针用 printf 而非 `:`：`:` 是 POSIX 特殊内建，重定向失败会让整个非交互
+	# shell 退出（dash 实测 rc=2）——目录已存在但不可写/探针位被占时，壳会当场
+	# 消失而不是回落（同 rr3_sv_console_reset 批475 根因）。
 	if mkdir -p "$persist_dir" 2>/dev/null \
-		&& : >"$persist_dir/.probe" 2>/dev/null; then
+		&& printf '' >"$persist_dir/.probe" 2>/dev/null; then
 		rm -f "$persist_dir/.probe"
 		log="$persist_dir/rrd-supervise.log"
 		console="$persist_dir/rrd-console.log"

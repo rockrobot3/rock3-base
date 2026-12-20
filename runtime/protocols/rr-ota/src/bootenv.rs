@@ -14,8 +14,8 @@
 //! 同步写、坏块探测、布局核对；altbootcmd 由调用方给。
 //!
 //! 单写者锁（M6 批719 审计收口）：`rr3_env_lock` 以 fw_env.config 旁 `.lock` 文件
-//! 做跨进程非阻塞排他（`File::try_lock`），`rollback arm/ok` 与 `upgrade` 的
-//! 读-改-写必须持锁；被占即 fail-closed 点名，不静默等待。
+//! 做跨进程非阻塞排他（flock `LOCK_EX|LOCK_NB`），`rollback arm/ok` 与 `upgrade`
+//! 的读-改-写必须持锁；被占即 fail-closed 点名，不静默等待。
 
 use rr_ipc::protocol::header::rr3_crc32;
 
@@ -82,11 +82,19 @@ fn rr3_env_cfg_line(line: &str, i: usize) -> Result<Option<Rr3EnvDev>, String> {
             "fw_env.config 第 {ln} 行 env_size={size} 过小（至少 4B CRC + 1B 载荷）"
         ));
     }
+    let size = usize::try_from(size).map_err(|_| {
+        format!("fw_env.config 第 {ln} 行 env_size={size} 超出本平台地址空间（拒收）")
+    })?;
     Ok(Some(Rr3EnvDev {
         device: f[0].to_string(),
         offset,
-        size: size as usize,
+        size,
     }))
+}
+
+fn rr3_env_reserve(v: &mut Vec<u8>, n: usize, size: usize, label: &str) -> Result<(), String> {
+    v.try_reserve_exact(n)
+        .map_err(|e| format!("{label} {size}B 过大，无法分配：{e}"))
 }
 
 /// 十进制或 `0x` 十六进制的无符号数（U-Boot 配置惯用十六进制偏移）。
@@ -133,9 +141,7 @@ pub struct Rr3BootEnv {
 }
 
 impl Rr3BootEnv {
-    /// 从 raw env 字节解析（校验 CRC、UTF-8、`k=v` 形状、键不重复）。
-    ///
-    /// 载荷语义：`k=v\0` 重复，末尾一个空段收尾；收尾后的 0 字节是补齐，不参与解析。
+    /// 从 raw env 字节解析（校验 CRC/UTF-8/`k=v` 形状/键不重复）；载荷 `k=v\0` 重复、空段收尾。
     pub fn rr3_env_parse(raw: &[u8]) -> Result<Self, String> {
         if raw.len() < 5 {
             return Err(format!(
@@ -166,17 +172,18 @@ impl Rr3BootEnv {
         Ok(Self { vars })
     }
 
-    /// 渲染成 `size` 字节的整区镜像（含 4B CRC，载荷尾部补 0 到满区）。
-    ///
-    /// `size` 必须容纳 `4 + Σ(k=v\0) + 1`，否则点名需要多少字节。
+    /// 渲染成 `size` 字节整区镜像（含 4B CRC，尾部补 0）；容量不足点名需要多少字节。
     pub fn rr3_env_render(&self, size: usize) -> Result<Vec<u8>, String> {
         let mut payload = Self::rr3_env_payload(&self.vars);
         let need = payload.len() + 4;
         if need > size {
             return Err(format!("env 载荷需 {need}B（含 CRC），区容量只有 {size}B"));
         }
+        let grow = size - 4 - payload.len();
+        rr3_env_reserve(&mut payload, grow, size, "env 区容量")?;
         payload.resize(size - 4, 0);
-        let mut out = Vec::with_capacity(size);
+        let mut out: Vec<u8> = Vec::new();
+        rr3_env_reserve(&mut out, size, size, "env 区容量")?;
         out.extend_from_slice(&rr3_crc32(&payload).to_le_bytes());
         out.extend_from_slice(&payload);
         Ok(out)
@@ -276,7 +283,10 @@ fn rr3_arm_chk(limit: u32, altcmd: &str) -> Result<(), String> {
 pub fn rr3_env_read(dev: &Rr3EnvDev) -> Result<Rr3BootEnv, String> {
     use std::io::Read;
     let mut f = rr3_env_open_r(dev)?;
-    let mut buf = vec![0u8; dev.rr3_dev_size()];
+    let size = dev.rr3_dev_size();
+    let mut buf: Vec<u8> = Vec::new();
+    rr3_env_reserve(&mut buf, size, size, "env 区")?;
+    buf.resize(size, 0);
     f.read_exact(&mut buf).map_err(|e| {
         format!(
             "读 {} 的 {}B env 区失败：{e}",
@@ -287,8 +297,7 @@ pub fn rr3_env_read(dev: &Rr3EnvDev) -> Result<Rr3BootEnv, String> {
     Rr3BootEnv::rr3_env_parse(&buf)
 }
 
-/// 把已打开的设备档定位到 env 区偏移（读/写两路共用同一报错文案：路径与偏移都点名，
-/// 否则"定位失败"只能靠猜是设备换了还是偏移写错了）。
+/// 把已打开的设备档定位到 env 区偏移（读/写共用；失败点名路径与偏移）。
 #[cfg(unix)]
 fn rr3_env_seek(mut f: std::fs::File, dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
     use std::io::{Seek, SeekFrom};

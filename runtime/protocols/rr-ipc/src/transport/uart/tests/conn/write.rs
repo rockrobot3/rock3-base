@@ -108,6 +108,16 @@ fn write_timeout_off() {
     assert_eq!(one, [b'z']);
 }
 
+/// 超 i32::MAX 的预算钳到 i32::MAX（u32→i32 直接截断会变负，超时语义反转）。
+#[test]
+fn write_timeout_clamps_huge() {
+    let (_master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    conn.rr3_wr_timeout_ms(u32::MAX);
+    assert_eq!(conn.wr_timeout, Some(i32::MAX), "超界预算必须钳到 i32::MAX");
+    conn.rr3_wr_timeout_ms(i32::MAX as u32 + 1);
+    assert_eq!(conn.wr_timeout, Some(i32::MAX));
+}
+
 /// 取消预算后必须回缺省阻塞档（批659）：超时档写入会临时把 fd 切非阻塞、
 /// 写完无条件恢复；取消预算后队列仍满时，写应重新"阻塞等"而不是立刻
 /// `WouldBlock`。若漏恢复，本用例 300ms 内就会收到 `WouldBlock`。
