@@ -37,6 +37,17 @@ pub fn rr3_resp_frame(
     }
 }
 
+/// `result.error` 折形校验：无此键 → `Ok(None)`；字符串 → `Ok(Some)`；
+/// 其余类型一律 Err（类型错不得静默当成功放行）。
+pub(crate) fn rr3_result_err(result: &Value) -> Result<Option<&str>, String> {
+    let Some(err) = result.get("error") else {
+        return Ok(None);
+    };
+    err.as_str()
+        .map(Some)
+        .ok_or_else(|| format!("result.error 类型非法（须字符串，实际 {err}）"))
+}
+
 /// 应答解析（纯函数）：payload 类型必须 Response、`jsonrpc` 必须 2.0、id 必须
 /// 回显一致、result 在位；`result.error`（板侧业务性失败折形状）折 Err 点名。
 pub fn rr3_bridge_decode(
@@ -55,7 +66,7 @@ pub fn rr3_bridge_decode(
         return Err(format!("id 回显不一致（要 {want_id}）"));
     }
     let result = v.get("result").cloned().ok_or("缺 result")?;
-    if let Some(e) = result.get("error").and_then(Value::as_str) {
+    if let Some(e) = rr3_result_err(&result).map_err(|m| format!("板侧业务失败: {m}"))? {
         return Err(format!("板侧业务失败: {e}"));
     }
     Ok(result)
@@ -120,5 +131,10 @@ mod tests {
         let bad_ver = json!({"jsonrpc": "1.0", "id": 3, "result": {}});
         let bv = rr3_body_encode(ty, bad_ver.to_string().as_bytes());
         assert!(rr3_bridge_decode(ty, &bv[2..], 3).is_err());
+        // result.error 类型错不得静默当成功
+        let weird = json!({"jsonrpc": "2.0", "id": 3, "result": {"error": 500}});
+        let wv = rr3_body_encode(ty, weird.to_string().as_bytes());
+        let e = rr3_bridge_decode(ty, &wv[2..], 3).unwrap_err();
+        assert!(e.contains("类型非法"), "{e}");
     }
 }

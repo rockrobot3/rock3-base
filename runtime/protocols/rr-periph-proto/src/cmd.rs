@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::consts::{RR3_SERVO_TOPIC, RR3_TASK_HOST};
 use crate::host_call::rr3_bridge_call;
+use crate::response::rr3_result_err;
 
 /// 板外设语义命令（旁路载荷；帧构造在生产/消费任一侧的单点，id/帧头/信封
 /// 全走桥形状）。
@@ -63,11 +64,11 @@ pub fn rr3_board_classify(hdr: &Rr3Header, payload: &[u8]) -> Result<Rr3BoardFra
     if ty == Rr3PayloadType::Response {
         let v: Value = serde_json::from_slice(&body).map_err(|e| format!("应答体非 JSON: {e}"))?;
         let id = v.get("id").and_then(Value::as_u64).unwrap_or(0);
-        let err = v
-            .get("result")
-            .and_then(|r| r.get("error"))
-            .and_then(Value::as_str)
-            .map(|s| s.to_string());
+        let err = match v.get("result").map(rr3_result_err) {
+            Some(Ok(Some(s))) => Some(s.to_string()),
+            Some(Err(e)) => return Err(e),
+            _ => None,
+        };
         return Ok(Rr3BoardFrame::Reply { id, err });
     }
     Ok(Rr3BoardFrame::Event)
@@ -165,5 +166,10 @@ mod tests {
         let mut other_dst = board_reply_frame(9, None);
         other_dst.header.dst_task = 9;
         assert!(rr3_board_classify(&other_dst.header, &other_dst.payload).is_err());
+        // result.error 类型错不得静默当成功回执
+        let mut weird = board_reply_frame(10, None);
+        let wb = json!({"jsonrpc": "2.0", "id": 10, "result": {"error": 7}});
+        weird.payload = rr3_body_encode(Rr3PayloadType::Response, wb.to_string().as_bytes());
+        assert!(rr3_board_classify(&weird.header, &weird.payload).is_err());
     }
 }

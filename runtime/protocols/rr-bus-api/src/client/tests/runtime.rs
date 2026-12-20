@@ -37,6 +37,19 @@ fn heartbeat_bump() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// 计数饱和：bump 累加溢出不得 debug panic / release 回绕（观测面只增不减）。
+#[test]
+fn counter_saturates() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let (client, path) = connect_on("sat", log.clone());
+    client.rr3_counter_bump("huge", u64::MAX);
+    client.rr3_counter_bump("huge", 1);
+    let c = wait_counters_hb(&log);
+    assert_eq!(c["huge"], u64::MAX, "溢出必须钳在 u64::MAX");
+    drop(client);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// topic 参数的写入形状钉死：rrd 的 rr3.call 解析器按 params.topic/args 取值
 #[test]
 fn call_sends_shape() {

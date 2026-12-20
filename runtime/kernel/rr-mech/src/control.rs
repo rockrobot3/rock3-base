@@ -236,7 +236,7 @@ impl Rr3SaturationDetector {
             self.fired = false;
             return false;
         }
-        self.run += 1;
+        self.run = self.run.saturating_add(1);
         if !self.fired && self.run >= self.need {
             self.fired = true;
             return true;

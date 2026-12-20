@@ -25,8 +25,8 @@ use crate::transport::uart::Rr3UartConn;
 
 /// 开口 settle（CP2102 DTR/RTS 翻转复位板子的既定时序，批C 实锤）。
 pub const SETTLE: Duration = Duration::from_millis(1200);
-/// 应答行逐字节超时（毫秒）：板面应答整行一次写出（write_all + wait_tx_done），
-/// 3s 无字节 = 板面哑了（握手路径点名失败，不再无限等）。
+/// 应答行总预算（毫秒）：板面应答整行一次写出（write_all + wait_tx_done），
+/// 3s 内未收完整行 = 板面哑了（慢滴流同样按总预算封口，不再无限等）。
 pub const REPLY_TIMEOUT_MS: i32 = 3000;
 /// 帧读超时（毫秒，机制面 `rr3_read_timeout`）：单次等就绪时长。正常流分片
 /// 背靠背（1.5M 线速 ~59ms/片；921600 时代 ~89ms/片），200ms 静默 = 此读无数据
@@ -60,19 +60,33 @@ pub const HANDSHAKE_RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// 无限流不能把握手读侧内存顶穿（2026-11-09 静态审计；真板实录见下方日志面）。
 const RR3_REPLY_LINE_CAP: usize = 32 * 1024;
 
-/// 收一行（逐字节超时读 [`REPLY_TIMEOUT_MS`]；'\r' 剥离；换行即返回）。
-/// 超时无字节即 Err（板面哑了——握手路径据此点名，不再无限等）；行超
+/// 收一行（[`REPLY_TIMEOUT_MS`] 总预算内逐字节读；'\r' 剥离；换行即返回）。
+/// 超时未收完整行即 Err（板面哑了——握手路径据此点名，不再无限等）；行超
 /// [`RR3_REPLY_LINE_CAP`] 无换行即 Err（板面残流未停/非行协议数据）。
 pub fn read_reply_line(conn: &mut Rr3UartConn) -> Result<String, std::io::Error> {
+    let deadline = Instant::now() + Duration::from_millis(REPLY_TIMEOUT_MS as u64);
+    rr3_read_line_until(conn, deadline)
+}
+
+/// 截止前收一行：每次等字节不超过剩余预算（慢滴流不能把每字节超时累加成总超时）。
+pub(crate) fn rr3_read_line_until(
+    conn: &mut Rr3UartConn,
+    deadline: Instant,
+) -> Result<String, std::io::Error> {
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     loop {
-        let n = conn.rr3_read_timeout(&mut byte, REPLY_TIMEOUT_MS)?;
-        if n == 0 {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                format!("应答 {REPLY_TIMEOUT_MS}ms 无字节"),
+                format!("应答 {REPLY_TIMEOUT_MS}ms 总预算内未收完整行"),
             ));
+        }
+        let wait = left.as_millis().clamp(1, REPLY_TIMEOUT_MS as u128) as i32;
+        let n = conn.rr3_read_timeout(&mut byte, wait)?;
+        if n == 0 {
+            continue;
         }
         if byte[0] == b'\n' {
             let end = line.iter().rposition(|&b| b != b'\r').map_or(0, |i| i + 1);
@@ -176,7 +190,7 @@ fn rr3_await_ok(conn: &mut Rr3UartConn) -> Result<String, String> {
 
 /// 读一行应答；未见 OK 即留痕，并按总预算判是否继续（`Err` = 预算耗尽）。
 fn rr3_next_line(conn: &mut Rr3UartConn, deadline: Instant) -> Result<String, String> {
-    let line = read_reply_line(conn).map_err(|e| format!("读应答失败: {e}"))?;
+    let line = rr3_read_line_until(conn, deadline).map_err(|e| format!("读应答失败: {e}"))?;
     if ok_reply_at(&line).is_none() {
         eprintln!(
             "[audio] 应答行未见 OK（{}B，继续扫）: {:?}",

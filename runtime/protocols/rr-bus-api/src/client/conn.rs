@@ -145,7 +145,9 @@ impl Rr3Inner {
     /// [`Rr3BusClient::rr3_counter_bump`]，同一张 counters 表、同一条心跳增量）。
     pub(super) fn rr3_counter_add(&self, key: &str, by: u64) {
         let mut t = self.counters.lock().unwrap_or_else(|p| p.into_inner());
-        *t.entry(key.to_string()).or_insert(0) += by;
+        t.entry(key.to_string())
+            .and_modify(|v| *v = v.saturating_add(by))
+            .or_insert(by);
     }
 
     /// 上行 Request 一次一答。先占邮箱再发帧：应答不可能落在邮箱就位前。

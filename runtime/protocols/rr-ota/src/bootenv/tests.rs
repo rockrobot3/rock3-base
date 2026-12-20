@@ -107,6 +107,10 @@ fn rollback_ok_cycle() {
     // 非法 arm：空落点 / 零上限都拒
     assert!(env.rr3_rollback_arm(3, "  ").is_err());
     assert!(env.rr3_rollback_arm(0, "run x").is_err());
+    // 含 NUL 的 altcmd 必须在任何键落笔前就拒（不得留下半上膛状态）
+    let before = env.clone();
+    assert!(env.rr3_rollback_arm(3, "run a\0b").is_err());
+    assert_eq!(env, before);
 }
 
 #[test]

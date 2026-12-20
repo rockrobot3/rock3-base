@@ -259,6 +259,33 @@ fn uart_open_input() {
 }
 
 /// 波特率档位表：三档内放行，档位外拒绝（静默换档是线路事故）。
+/// 音频应答行按总预算封口：板慢滴流（无换行）不得把每字节超时累加成总超时。
+#[test]
+fn audio_line_budget() {
+    use crate::audio_session::rr3_read_line_until;
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+    let (mut master, mut conn) = pty_pair(RR3_UART_BAUD_DEFAULT);
+    let drip = std::thread::spawn(move || {
+        for _ in 0..10 {
+            if master.write_all(b"x").is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    });
+    let started = Instant::now();
+    let err = rr3_read_line_until(&mut conn, started + Duration::from_millis(150))
+        .expect_err("慢滴流必须按总预算超时");
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    assert!(
+        started.elapsed() < Duration::from_millis(900),
+        "耗时 {:?}",
+        started.elapsed()
+    );
+    let _ = drip.join();
+}
+
 #[test]
 fn uart_baud_table() {
     assert!(rr3_uart_baud_speed(115200).is_ok());

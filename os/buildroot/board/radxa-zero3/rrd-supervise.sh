@@ -54,7 +54,7 @@ rr3_sv_log() {
 	# 先判存在再读：`wc < 不存在` 在 dash 下是重定向失败（非致命但每次刷一行
 	# stderr 噪音），首写日志时现场多一条"cannot open"。
 	if [ -f "$log" ]; then
-		sz=$(wc -c <"$log" 2>/dev/null || echo 0)
+		sz=$(wc -c 2>/dev/null <"$log" || echo 0)
 	else
 		sz=0
 	fi
@@ -62,7 +62,7 @@ rr3_sv_log() {
 		rm -f "${log}.1" 2>/dev/null || true
 		mv "$log" "${log}.1" 2>/dev/null || true
 	fi
-	printf 'rrd-supervise: %s\n' "$*" >>"$log" 2>/dev/null || true
+	printf 'rrd-supervise: %s\n' "$*" 2>/dev/null >>"$log" || true
 }
 
 rr3_sv_stop() {
@@ -89,7 +89,7 @@ rr3_sv_console_reset() {
 # 首启，rrd 侧本就不写，但陈旧文件可能残留 0）。时钟跳变（心跳在未来）视作
 # 刚跳过——不因校时回拨误杀。返回 -1 时假死判定退回"只判退出码"原语义。
 rr3_sv_hb_age() {
-	hb=$(tr -d '[:space:]' <"$heartbeat" 2>/dev/null) || {
+	hb=$(tr -d '[:space:]' 2>/dev/null <"$heartbeat") || {
 		echo -1
 		return
 	}
@@ -126,7 +126,7 @@ rr3_sv_persist_probe() {
 	# shell 退出（dash 实测 rc=2）——目录已存在但不可写/探针位被占时，壳会当场
 	# 消失而不是回落（同 rr3_sv_console_reset 批475 根因）。
 	if mkdir -p "$persist_dir" 2>/dev/null \
-		&& printf '' >"$persist_dir/.probe" 2>/dev/null; then
+		&& printf '' 2>/dev/null >"$persist_dir/.probe"; then
 		rm -f "$persist_dir/.probe"
 		log="$persist_dir/rrd-supervise.log"
 		console="$persist_dir/rrd-console.log"
@@ -202,7 +202,7 @@ rr3_sv_main() {
 			"$bin" "$@" &
 		fi
 		child=$!
-		printf '%s\n' "$child" >"$child_pid_file" 2>/dev/null || true
+		printf '%s\n' "$child" 2>/dev/null >"$child_pid_file" || true
 		# 轮询等待（批920）：`wait` 阻塞到子进程退出，判龄没有运行机会——改
 		# 短轮询（kill -0 探活 + 心跳判龄交替）。子进程退出即出环，wait 收尸
 		# 取 rc（被 KILL 的 rc=137，走与崩溃相同的非 0 重启路径）。轮询期间

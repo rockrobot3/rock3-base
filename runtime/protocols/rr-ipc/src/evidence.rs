@@ -48,13 +48,14 @@ fn rr3_ref_num_ok(num: &str) -> bool {
 }
 
 /// 形态段合法：非空、无空白、是证据根下的**单段目录名**——`..`/`.` 不是目录名
-/// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符。
+/// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符，`:` 会带出盘符前缀。
 fn rr3_ref_form_ok(form: &str) -> bool {
     !form.is_empty()
         && form != "."
         && form != ".."
         && !form.chars().any(char::is_whitespace)
         && !form.contains('\\')
+        && !form.contains(':')
 }
 
 /// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `rock3-docs/evidence`），
@@ -178,12 +179,16 @@ fn rr3_ev_close(line: &str) -> bool {
     line == "+++"
 }
 
-/// 非收界行：空行跳过，其余取一条字段（键值形状交给 `rr3_ev_field`）。
+/// 非收界行：空行跳过，其余取一条字段（键值形状交给 `rr3_ev_field`；重复键红）。
 fn rr3_ev_line<'a>(line: &'a str, fields: &mut Vec<(&'a str, &'a str)>) -> Result<(), String> {
     if line.is_empty() {
         return Ok(());
     }
-    fields.push(rr3_ev_field(line)?);
+    let (key, value) = rr3_ev_field(line)?;
+    if fields.iter().any(|(k, _)| *k == key) {
+        return Err(format!("重复键 {key:?}（同键只许声明一次）"));
+    }
+    fields.push((key, value));
     Ok(())
 }
 
@@ -274,6 +279,7 @@ mod tests {
         );
         assert!(!rr3_evidence_ref_ok("./0001"), "形态段 . 红");
         assert!(!rr3_evidence_ref_ok("a\\b/0001"), "形态段含反斜杠红");
+        assert!(!rr3_evidence_ref_ok("C:/0001"), "形态段含盘符冒号红");
         assert!(!rr3_evidence_ref_ok("对拍/"), "编号段空红");
         assert!(!rr3_evidence_ref_ok("对拍"), "整体缺编号红");
     }
@@ -345,6 +351,15 @@ mod tests {
         assert!(rr3_evidence_verify(&root, "对拍/0005")
             .expect_err("值缺引号必须红")
             .contains("双引号"),);
+        // 重复键（同键只许声明一次，首值不得遮蔽重复声明）
+        ut_write(
+            &root,
+            "对拍/0006",
+            &GOOD_FM.replace("date =", "form = \"对拍\"\ndate ="),
+        );
+        assert!(rr3_evidence_verify(&root, "对拍/0006")
+            .expect_err("重复键必须红")
+            .contains("重复键"),);
         let _ = fs::remove_dir_all(&root);
     }
 

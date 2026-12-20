@@ -226,6 +226,8 @@ rr3_sv_st_persist_ok() {
 # 一行后照常起停（不阻断启动），持久位内不落任何文件。
 rr3_sv_st_persist_fb() {
 	mkdir -p "$dir/ro" && chmod 0555 "$dir/ro"
+	# root 无视 0555：用普通文件占住 nest，让 mkdir -p 对 root/非 root 同判不可建
+	[ "$(id -u)" -eq 0 ] && : >"$dir/ro/nest"
 	RR3_SUPERVISE_LOG="$dir/fb8.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8" \
 		RR3_SUPERVISE_PERSIST_DIR="$dir/ro/nest" RR3_SUPERVISE_RESTART_SECS=0 \
 		sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
@@ -236,6 +238,7 @@ rr3_sv_st_persist_fb() {
 		echo "FAIL  self-test/持久位回落（log=$(head -2 "$dir/fb8.log" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 	fi
+	rm -f "$dir/ro/nest"
 	chmod 0755 "$dir/ro"
 }
 

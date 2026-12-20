@@ -267,7 +267,7 @@ fn rr3_env_seg(seg: &[u8], vars: &mut Vec<(String, String)>) -> Result<(), Strin
     Ok(())
 }
 
-/// 上膛前件：altcmd 非空、limit 非 0（否则回滚链落空，假绿不许）。
+/// 上膛前件：altcmd 非空且可写、limit 非 0（否则回滚链落空，假绿不许）。
 fn rr3_arm_chk(limit: u32, altcmd: &str) -> Result<(), String> {
     if altcmd.trim().is_empty() {
         return Err("altbootcmd 不得为空（回滚落点必须可执行，不许假绿）".into());
@@ -275,7 +275,7 @@ fn rr3_arm_chk(limit: u32, altcmd: &str) -> Result<(), String> {
     if limit == 0 {
         return Err("bootlimit 不得为 0（U-Boot 以 0 表示不进回滚链）".into());
     }
-    Ok(())
+    rr3_env_val_ok("altbootcmd", altcmd)
 }
 
 /// 从 config 指明的设备区读出 env（unix：真块设备/普通文件同码）。

@@ -127,7 +127,8 @@ cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 # rockrobot3 守护进程自启（post-build.sh 生成）。最后一位 S99：
 # 等所有内核驱动与基础服务就位后再起 rrd。
 # 批469：起的是 rrd-supervise（Restart=always/RestartSec=2 与发行版同源）——
-# rrd 崩溃/panic 后自动回来；壳不判活，退出码即判据（rrd 自身 watchdog 语义不变）。
+# rrd 崩溃/panic 后自动回来；批920 起壳加心跳判龄（假死 KILL 重启），退出码
+# 判崩溃（rrd 自身 watchdog 语义不变）。
 # PID 身份核对（批724）：/var/run 是 tmpfs，pid 文件只可能来自同一次开机；壳被
 # OOM/kill -9 带走后 pid 号可被无关进程复用，只按 kill -0 认人会在 stop 时误杀、
 # 或让 start 误判"已有守护壳/孤儿"而拒绝启动。按 /proc/<pid>/cmdline 认人：壳的
@@ -136,7 +137,7 @@ cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 rr3_pid_is() { # <pid> <固定子串>
 	[ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
 	[ -r "/proc/$1/cmdline" ] || return 0
-	tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q -- "$2"
+	tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q -- "$2"
 }
 rr3_is_shell() { rr3_pid_is "$1" rrd-supervise; }
 rr3_is_rrd() { rr3_pid_is "$1" "/usr/bin/rrd" && ! rr3_pid_is "$1" rrd-supervise; }
@@ -214,7 +215,7 @@ case "$1" in
 			if rr3_is_rrd "${cpid}"; then
 				echo "S99rrd: rrd 运行中（pid=${cpid}）"
 			else
-				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /var/log/rrd-supervise.log；rrd 控制台见 /var/log/rrd-console.log；手工复现："
+				echo "S99rrd: rrd 未存活——装载门拒起或 socket bind 失败；重启记录见 /data/rr3/logs/rrd-supervise.log（不可写时回落 /var/log/rrd-supervise.log）；rrd 控制台见 /data/rr3/logs/rrd-console.log（同回落）；手工复现："
 				echo "  /usr/bin/rrd-supervise /usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/variants/distro.toml"
 			fi
 		) &

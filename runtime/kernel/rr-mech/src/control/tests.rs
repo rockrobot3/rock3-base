@@ -191,6 +191,18 @@ fn detector_per_episode() {
     assert!(det.rr3_detector_feed(true), "新 episode 再次首报");
 }
 
+/// episode 内饱和窗计数饱和：长跑不得 u32 溢出（debug panic / release 回绕）。
+#[test]
+fn detector_run_saturates() {
+    let mut det = Rr3SaturationDetector {
+        need: 1,
+        run: u32::MAX,
+        fired: true,
+    };
+    assert!(!det.rr3_detector_feed(true));
+    assert_eq!(det.run, u32::MAX);
+}
+
 /// 孤立饱和窗夹恢复窗永不触发——抖动不是饱和
 #[test]
 fn isolated_never_fires() {

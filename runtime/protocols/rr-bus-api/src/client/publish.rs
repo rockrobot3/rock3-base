@@ -21,7 +21,9 @@ impl Rr3BusClient {
             .counters
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        *t.entry(key.to_string()).or_insert(0) += by;
+        t.entry(key.to_string())
+            .and_modify(|v| *v = v.saturating_add(by))
+            .or_insert(by);
     }
 
     /// 上行 RPC 一次一答（rr3.heartbeat 由心跳线程用，模块业务也可用）
