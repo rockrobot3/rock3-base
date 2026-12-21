@@ -7,7 +7,7 @@ use super::*;
 
 pub const RR3_OVERLAY_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../tests/fixtures/sim-topics.toml"
+    "/../../tests/fixtures/sim-topics.toml"
 );
 
 thread_local! {
@@ -55,7 +55,7 @@ pub const E2E_TICK_MS: u64 = 20;
 /// 语义不变：**空 enabled_slots 在 parse 层即拒**、stub manifest 必须真实落盘等约束
 /// 见下方函数文档。
 const RR3_LISTEN_PROFILE: &str = concat!(
-    include_str!("../../src/testdata/profile_host_prefix.toml"),
+    include_str!("../../rrd/src/testdata/profile_host_prefix.toml"),
     r#"
 [slots]
 present = []
@@ -70,7 +70,7 @@ rr3-listenstub = ["act.servo"]
 /// 监听面夹具的接线档底稿（单一真值 `src/testdata/wiring_bottom.toml`，e2e 各装机档
 /// 与 profile.rs 测试区同一底稿）：装载期校验⑦要求装机档必在——vcc/gnd-only 单线组
 ///（net=rail5v 在装配单域在册），对 [[pin]] 增删免疫。
-const RR3_LISTEN_WIRING: &str = include_str!("../../src/testdata/wiring_bottom.toml");
+const RR3_LISTEN_WIRING: &str = include_str!("../../rrd/src/testdata/wiring_bottom.toml");
 
 /// 造一份监听面夹具（`e2e_profile.rs` 的 Root 同一装机布局）：
 /// `<root>/profiles/default.toml`、`<root>/hardware/machines/default.toml`、

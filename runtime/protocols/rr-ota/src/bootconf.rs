@@ -8,10 +8,10 @@
 //! 一切落盘走"读 → 改写 → 同目录临时文件 → rename"（rename 同文件系统原子，
 //! 断电只得到旧文本或新文本——分区布局与OTA槽位.md 断电安全约束的文件系统面）。
 //!
-//! 本版本**明确不做**（不 claim 板上语义）：U-Boot 环境变量写侧
-//!（`fw_setenv` bootcount/bootlimit/altbootcmd/upgrade_available——回滚链的
-//! 一次性兜底）与块设备/挂载探测。这些是板上件，随板上批次过 cfg(linux) 门
-//! 实装；标准语义与板上核对项清单登记在 `rock3-docs/design/分区布局与OTA槽位.md` 增补段。
+//! 本模块**只**做 extlinux.conf 的判定与改写：U-Boot 环境变量写侧（回滚链四变量）
+//! 在 [`crate::bootenv`]，块设备槽位解析与写入在 [`crate::slot`]，不在本模块重复。
+//! 真板上的 U-Boot 加载与回滚链行为仍需板上补证；标准语义与板上核对项清单登记在
+//! `rock3-docs/docs-closed/design/分区布局与OTA槽位.md` 增补段。
 
 use std::path::Path;
 

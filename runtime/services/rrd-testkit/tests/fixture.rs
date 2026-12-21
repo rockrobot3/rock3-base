@@ -5,14 +5,14 @@ use super::*;
 
 // ---------- 真模块夹具（e2e_audio_chain 起，多个真模块 e2e 共用）----------
 
-/// 仓根（CARGO_MANIFEST_DIR = tests/support，批1005 lib crate 化后锚点上溯六级）
+/// 仓根（CARGO_MANIFEST_DIR = runtime/services/rrd-testkit，上溯四级到伞仓根）
 pub fn rr3_repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
 }
 
 /// e2e 装机档共用的接线档底稿（单一真值 `src/testdata/wiring_bottom.toml`）：
 /// vcc/gnd-only 单线组（net=rail5v 在装配单域在册），对 [[pin]] 增删免疫。
-pub const RR3_E2E_WIRING: &str = include_str!("../../src/testdata/wiring_bottom.toml");
+pub const RR3_E2E_WIRING: &str = include_str!("../../rrd/src/testdata/wiring_bottom.toml");
 
 /// 装机布局夹具根（e2e_power / e2e_act / e2e_connect 同款，三处各写一份迟早分叉）：
 /// `<root>/profiles/default.toml` + `<root>/hardware/machines/default.toml`——
@@ -244,14 +244,14 @@ impl Drop for SimManifest {
 /// 读 `tests/fixtures/<dir>/module.toml` → 把 entry 占位符换成 sim_peer 的**真实绝对路径**
 /// → 写到 pid+tag 唯一的 /tmp 路径（Global Constraints 8 的同一套唯一名规则），返回守卫。
 ///
-/// 上溯方式与 `RR3_OVERLAY_PATH` 一致（`CARGO_MANIFEST_DIR` + `../tests/fixtures`）：夹具的
+/// 上溯方式与 `RR3_OVERLAY_PATH` 一致（`CARGO_MANIFEST_DIR` + `../../tests/fixtures`）：夹具的
 /// **数据文件**在 rrd 包外、bin 在 rrd 包内，这两件事各有理由，见 `rrd/src/lib.rs` 文件头。
 ///
 /// 替换发生在这里、发生在交给 rrd 之前：所以"身份来自 manifest 文件"与
 /// "entry 来自构建产物"两件事各归其位，占位符不上线。
 pub fn rr3_fixture_manifest(tag: &str, dir: &str) -> SimManifest {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../tests/fixtures")
+        .join("../../tests/fixtures")
         .join(dir)
         .join("module.toml");
     let text = std::fs::read_to_string(&src)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 后端标识与选择入口（architecture.md §5、ADR-0007）。
 //!
-//! 六个后端：`linux`（ALSA 采集/回放、sysfs PWM、chardev GPIO、MAX7219/SSD1306、
+//! 五个后端：`linux`（ALSA 采集/回放、sysfs PWM、chardev GPIO、MAX7219/SSD1306、
 //! INA219、nmcli，设备路径取描述符）、`sim`（虚拟麦/扬，工具与 CI 无硬件开发）、
 //! `mac`（AudioQueue 真麦/扬，仅显式 `RR3_HAL_BACKEND=mac`，缺省仍 sim）、
 //! `esp32`（外设桥 UART 能力帧 + 音频上行，板不进城、宿主直连、flock 单消费者）、

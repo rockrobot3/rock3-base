@@ -251,25 +251,25 @@ dependencies = [
 
 [[package]]
 name = "rr-audio-mech"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
 ]
 
 [[package]]
 name = "rr-autonomy"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-bus"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-core",
 ]
 
 [[package]]
 name = "rr-bus-api"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-core",
  "rr-ipc",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "rr-cloud-proto"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-audio-mech",
  "serde_json",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "rr-core"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
  "rr-mech",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "rr-hal"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "alsa",
  "libc",
@@ -309,26 +309,26 @@ dependencies = [
 
 [[package]]
 name = "rr-hal-api"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-intent-mech"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-ipc"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "rr-mech"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-ota"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "ed25519-dalek",
  "rr-ipc",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "rr-periph-proto"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
  "serde_json",
@@ -345,14 +345,14 @@ dependencies = [
 
 [[package]]
 name = "rr-registry"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "rr3mod"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-bus-api",
  "rr-core",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "rrd"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "libc",
  "rr-bus",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "rrd-testkit"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-bus",
  "rr-ipc",

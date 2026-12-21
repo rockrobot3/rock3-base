@@ -2,10 +2,12 @@
 //! # rr-registry
 //!
 //! [SC] 契约层的消费方：manifest 字段契约（`module.schema.toml`）与
-//! 主题所有权（`rock3-contracts/messaging/topics.toml`）的校验实现。
-//! v0.0.1 的调用方是 `rock3-tools/cli/rr3-mkmod`（生成自检）与本 crate 的契约测试（`tests/contract.rs`，
-//! 由 `ci/check.sh` ②/③ 点名）；"rrd 在模块注册时调用本 crate 决定放行"属
-//! M1/M2 待落地的运行时环节（architecture.md §6.3、§7）。
+//! 主题所有权（`rock3-contracts/messaging/topics.toml`）的校验实现，以及依赖仲裁
+//! 与装配链契约表（`depends` / `assemble` / `platform` / `devices` / `roles` / `slots`）。
+//! 调用方：`rock3-tools/cli/rr3-mkmod`（生成自检）、本 crate 的契约测试
+//! （`tests/contract.rs`，由 `ci/check.sh` ②/③ 点名）与 rrd 运行时（注册握手
+//! `rr3_manifest_chk`、发布归属 `Rr3TopicSet`、boot 序 `rr3_plan_boot`、装配链契约表装载；
+//! architecture.md §6.3、§7）。
 
 pub mod assemble;
 pub mod atom;

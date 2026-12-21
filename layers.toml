@@ -17,7 +17,7 @@ kernel = ["rr-core", "rr-mech", "rr-bus"]
 mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy"]
 platform = ["rr-hal"]
 sdk = ["rr3mod", "rr-hal-api"]
-services = ["rrd", "rr-registry"]
+services = ["rrd", "rr-registry", "rrd-testkit"]
 
 # 依赖秩（低 → 高）。秩表与 [layers] 分组解耦：目录分组不约束依赖，
 # 本表才是门禁执法面。秩号相同不得互依（rr-cloud-proto→rr-audio-mech
@@ -39,12 +39,11 @@ rr-periph-proto = 1
 rr-bus = 2
 rr-bus-api = 2
 rr-cloud-proto = 2
-# 秩 3：骨架与承载。
+# 秩 3：骨架与承载（含测试支撑件 rrd-testkit：只依秩 0-2，rrd 以
+# dev-dependency 向下消费它，不再作为名册外 crate 绕过依赖秩门）。
 rr3mod = 3
 rr-hal = 3
+rrd-testkit = 3
 # 秩 4：服务总成（rr-registry 本体零依赖，秩 0——目录分组住 services
 # 是管理视图，依赖秩由本表单独定，两表解耦）。
 rrd = 4
-
-# 名册外 crate（rrd-testkit 等测试支持件）不在执法面，由所属 crate 的
-# 测试面纪律自管；门禁遇到名册外依赖跳过并注记，不静默放行向上一侧。

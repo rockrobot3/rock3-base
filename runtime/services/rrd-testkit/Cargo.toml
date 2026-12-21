@@ -10,12 +10,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "rrd 集成测试支撑件（真子进程 + 裸 UDS 客户端夹具）"
+# 源码放 tests/ 以被度量门按测试面截除；关闭自动集成测试发现，避免把子模块当独立测试编译
+autotests = false
 
 [lib]
 name = "rrd_testkit"
-path = "lib.rs"
+path = "tests/lib.rs"
 
 [dependencies]
-rr-ipc = { path = "../../../../protocols/rr-ipc" }
-rr-bus = { path = "../../../../kernel/rr-bus" }
+rr-ipc = { path = "../../protocols/rr-ipc" }
+rr-bus = { path = "../../kernel/rr-bus" }
 serde_json = { workspace = true }

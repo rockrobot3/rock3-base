@@ -387,11 +387,11 @@ dependencies = [
 
 [[package]]
 name = "rr-ipc"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-ota"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "ed25519-dalek",
  "rr-ipc",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "rr3-ota-ctl"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
  "rr-ota",
