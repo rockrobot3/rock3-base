@@ -112,9 +112,14 @@ fn rr3_inbox_push(
     inbox_tx: &mpsc::Sender<Rr3Frame>,
 ) -> bool {
     let droppable = matches!(ty, Rr3PayloadType::Event | Rr3PayloadType::Stream);
-    if droppable && inner.inbox_len.load(Ordering::Relaxed) >= RR3_INBOX_CAP {
-        inner.rr3_counter_add(RR3_COUNTER_INBOX_BACKLOG_DROP, 1);
-        return true;
+    if inner.inbox_len.load(Ordering::Relaxed) >= RR3_INBOX_CAP {
+        if droppable {
+            inner.rr3_counter_add(RR3_COUNTER_INBOX_BACKLOG_DROP, 1);
+            return true;
+        }
+        // 控制面（Request/Notification）不丢也不无界积压：慢消费者越界即断开，
+        // 由客户端收尾重连，内存上界与事件面共用同一常量。
+        return false;
     }
     // 先记水位再入箱：消费侧收到帧时一定已计过账，fetch_sub 不会欠账。
     inner.inbox_len.fetch_add(1, Ordering::Relaxed);

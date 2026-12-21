@@ -128,6 +128,11 @@ fn rr3_notify_dgram(fd: libc::c_int, addr: &[u8], payload: &CString) -> Result<(
     Ok(())
 }
 
+/// 启动就绪通知（Type=notify 要求）：boot 队列已投递、即将进入 accept。
+pub(super) fn rr3_notify_ready() {
+    rr3_notify_send("READY=1");
+}
+
 /// 喂一次 systemd 看门狗（watchdog 线程每 [`NOTIFY_MS`] 调用）；同一节拍顺带
 /// 落出厂轨心跳（见 [`rr3_hb_touch`]）——两个外部判活消费者共用一条
 /// 节拍线，判活语义漂移只可能在这一个函数里发生。

@@ -152,9 +152,22 @@ impl Rr3LinuxPwmServo {
             return Ok(());
         }
         let we_exported = self.rr3_export()?;
-        self.rr3_configure()?;
+        if let Err(e) = self.rr3_configure() {
+            if we_exported {
+                self.rr3_unexport();
+            }
+            return Err(e);
+        }
         *ensured = Some(we_exported);
         Ok(())
+    }
+
+    /// 归还本实例导出的通道（Drop 与配置失败回滚共用）。
+    fn rr3_unexport(&self) {
+        let _ = std::fs::write(
+            self.chip_dir().join("unexport"),
+            format!("{}\n", self.channel),
+        );
     }
 
     /// 按需导出通道（已在位不写 export；等目录出现有超时）。返回是否由本实例
@@ -240,10 +253,7 @@ impl Drop for Rr3LinuxPwmServo {
         // Drop 里的写失败无从上报，真件档验收关注板上实况
         let _ = std::fs::write(self.pwm_dir().join("enable"), "0\n");
         if we_exported {
-            let _ = std::fs::write(
-                self.chip_dir().join("unexport"),
-                format!("{}\n", self.channel),
-            );
+            self.rr3_unexport();
         }
     }
 }

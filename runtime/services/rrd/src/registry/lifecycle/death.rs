@@ -44,6 +44,7 @@ impl RrdRegistry {
         if self.owned.contains(name) {
             return Rr3Death::DeferredToExitStatus;
         }
+        self.rr3_reg_call_gc(src_task);
         self.rr3_death_fail(name, clean_exit)
     }
 
@@ -100,6 +101,7 @@ impl RrdRegistry {
             Some(e) => {
                 self.by_task.remove(&e.src_task);
                 self.rr3_drop_exposes(&e.facts, e.src_task);
+                self.rr3_reg_call_gc(e.src_task);
                 // D-4：显式退场（unregister RPC）记进 stopped——之后这条 name 的子进程退出码
                 // 不得被收尸路当成一次崩溃记账。rr3_reg_add 会把它移回。
                 self.stopped.insert(name.to_string());
@@ -107,6 +109,15 @@ impl RrdRegistry {
             }
             None => false,
         }
+    }
+
+    /// 按实例身份退场：只有 `name` 当前登记的就是 `task` 才摘除。
+    /// 旧连接晚到的 unregister 不得摘掉同名新实例（批616 同口径）。
+    pub fn rr3_reg_remove_task(&mut self, name: &str, task: u64) -> bool {
+        if self.modules.get(name).map(|e| e.src_task) != Some(task) {
+            return false;
+        }
+        self.rr3_reg_remove(name)
     }
 
     /// 所有权标记（D-3）：name ∈ owned ⟺ "这个进程是我起的，它的退出码才是死因的权威"。

@@ -32,7 +32,18 @@ fn rr3_domain_one(dt: &toml::Table, label: &str, errs: &mut Vec<String>) -> Rr3D
         }
     }
     rr3_domain_unknown(dt, label, errs);
+    rr3_domain_order(&d, label, errs);
     d
+}
+
+/// 阈值次序门：`nominal_mv > mild_mv > severe_mv > 0`（写口预核链共用）。
+fn rr3_domain_order(d: &Rr3Domain, label: &str, errs: &mut Vec<String>) {
+    if !(d.nominal_mv > d.mild_mv && d.mild_mv > d.severe_mv && d.severe_mv > 0) {
+        errs.push(format!(
+            "{label} 阈值次序须 nominal_mv > mild_mv > severe_mv > 0（实得 {}/{}/{}）",
+            d.nominal_mv, d.mild_mv, d.severe_mv
+        ));
+    }
 }
 
 /// 域表未知键点名：只认 [`RR3_DOMAIN_KEYS`]。

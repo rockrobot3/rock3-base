@@ -38,7 +38,7 @@ pub(super) fn rr3_route_call(
             return Ok(Rr3Flow::Keep);
         }
     };
-    let outcome = rr3_call_fwd(ctx, me, &topic, body);
+    let outcome = rr3_call_fwd(ctx, me, id, &topic, body);
     rr3_call_reply(out, me, id, &topic, outcome);
     Ok(Rr3Flow::Keep)
 }
@@ -56,9 +56,9 @@ enum Rr3CallEnd {
 /// 构出一帧注定无处投递的转发。锁内 send 与 `rr3_reg_fanout` 同一口径（有界队列
 /// `try_send` 不阻塞）。**点名日志放锁后打**：rr3.call 是模块间热路径，锁内落盘
 /// 会拖住全表（心跳/判死/扇出都等这把锁）。
-fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, topic: &str, body: &[u8]) -> Rr3CallEnd {
+fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8]) -> Rr3CallEnd {
     let (name, task, sent) = {
-        let g = rr3_lock(&ctx.shared);
+        let mut g = rr3_lock(&ctx.shared);
         let (name, task) = match g.rr3_reg_callee_for(topic) {
             None => {
                 return Rr3CallEnd::Deny(format!(
@@ -74,6 +74,9 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, topic: &str, body: &[u8]) -> Rr3
         };
         let frame = rr3_req_frame(me, task, body);
         let sent = g.rr3_reg_send_to(task, frame);
+        if sent.is_ok() {
+            g.rr3_reg_call_bind(me.task, id, task);
+        }
         (name, task, sent)
     };
     // 投递结果如实点名：查表后到投递前被调方退场时，旧写法仍打"→ 被调方"，
@@ -186,6 +189,20 @@ pub(super) fn rr3_route_response(
             rr3_best_effort_id(body),
             Rr3StatusCode::Invalid,
             "上行 Response 缺回路：trace_id 必须为调用方 task（0 = 无从投递）",
+        );
+        return Ok(Rr3Flow::Keep);
+    }
+    let id = rr3_best_effort_id(body);
+    if !rr3_lock(&ctx.shared).rr3_reg_call_take(trace, id, me.task) {
+        rr3_reply_err(
+            out,
+            me,
+            id,
+            Rr3StatusCode::Invalid,
+            &format!(
+                "上行 Response 无对应在途 rr3.call（调用方 task={trace} id={id}，回包者 task={}）",
+                me.task
+            ),
         );
         return Ok(Rr3Flow::Keep);
     }

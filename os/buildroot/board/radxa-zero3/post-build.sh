@@ -120,7 +120,7 @@ install -m 0755 "$SCRIPT_DIR/rrd-supervise.sh" "$TARGET/usr/bin/rrd-supervise"
 # 自检册随壳装机（批921）：--self-test 在板上也能真跑全部用例（出厂前自证重启/
 # 判龄/快照行为），镜像断言（buildroot-image-check-init.sh）按原 basename 抽
 # 两文件同目录跑宿主自检——拆册后 source 路径成立。
-install -m 0755 "$SCRIPT_DIR/rrd-supervise-selftest.sh" "$TARGET/usr/bin/rrd-supervise-selftest"
+install -m 0755 "$SCRIPT_DIR/rrd-supervise-selftest.sh" "$TARGET/usr/bin/rrd-supervise-selftest.sh"
 
 cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 #!/bin/sh

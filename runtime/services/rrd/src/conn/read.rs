@@ -8,6 +8,7 @@
 //! 一拍。健康模块按 heartbeat_ms 喂狗（< watchdog_ms），正常业务永远触不到
 //! 这条界。
 
+use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -102,6 +103,25 @@ pub(super) fn rr3_read_loop(
     }
 }
 
+/// 静默上界读包装：按"上一完整帧 + idle_ms"的累计截止时间拦截慢滴字节流，
+/// 防止每读一次就重置 SO_RCVTIMEO 的慢速半帧无限保活。
+struct Rr3IdleReader<'a> {
+    inner: &'a mut UnixStream,
+    deadline: Option<Instant>,
+}
+
+impl Read for Rr3IdleReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "静默上界到期",
+            ));
+        }
+        self.inner.read(buf)
+    }
+}
+
 /// 读一帧并处理；`Some(结论)` = 收尾，`None` = 本帧已消化、继续读。
 fn rr3_read_step(
     out: &Arc<Mutex<UnixStream>>,
@@ -111,7 +131,12 @@ fn rr3_read_step(
     last_frame: &mut Instant,
     idle_ms: u64,
 ) -> Option<Result<Rr3Flow, String>> {
-    match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
+    let deadline = (idle_ms > 0).then(|| *last_frame + Duration::from_millis(idle_ms));
+    let mut wrapped = Rr3IdleReader {
+        inner: reader,
+        deadline,
+    };
+    match rr3_frame_read_cap(&mut wrapped, RR3_FRAMING_PLEN_CAP_DEFAULT) {
         Ok(frame) => {
             *last_frame = Instant::now();
             // writer 可能在本次阻塞读期间写坏（并发置位）：这一帧不再服务——

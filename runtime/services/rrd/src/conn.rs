@@ -236,7 +236,7 @@ fn rr3_serve_request(
         Rr3RpcMethod::Unregister => {
             // 主动退场 ≠ 崩溃：直接移出在册表，不走 restart_policy。
             // 广播留给收尾处，保证"一次退出只有一条 state"。
-            let removed = rr3_lock(&ctx.shared).rr3_reg_remove(&me.name);
+            let removed = rr3_lock(&ctx.shared).rr3_reg_remove_task(&me.name, me.task);
             rr3_reply_ok(out, me, req.id, &json!({"removed": removed}));
             Ok(Rr3Flow::QuitClean)
         }

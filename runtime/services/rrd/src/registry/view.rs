@@ -236,6 +236,31 @@ impl RrdRegistry {
     /// 失败分两态（批625）：`Gone` = 不在册 / 已判死 / 写线程已亡；`Full` = 连接
     /// **活着但接收队列满**（慢消费者）。路由面据此分开点名——把"忙"报成"退场"
     /// 会让排障去追一个不存在的死亡；两者的处置也不同（继续等 vs 查死亡）。
+    /// 登记一次 rr3.call 在途调用（调用方 task + JSON-RPC id → 被调方 task）。
+    pub fn rr3_reg_call_bind(&mut self, caller: u64, id: u64, callee: u64) {
+        if self.rpc_calls.len() >= 1024 {
+            let first = self.rpc_calls.keys().next().copied();
+            if let Some(k) = first {
+                self.rpc_calls.remove(&k);
+            }
+        }
+        self.rpc_calls.insert((caller, id), callee);
+    }
+
+    /// 应答回程核验并消费在途登记：仅当回包者 task 等于登记的被调方时放行。
+    pub fn rr3_reg_call_take(&mut self, caller: u64, id: u64, callee: u64) -> bool {
+        if self.rpc_calls.get(&(caller, id)) == Some(&callee) {
+            self.rpc_calls.remove(&(caller, id));
+            return true;
+        }
+        false
+    }
+
+    /// 清理某条连接（退场/判死）关联的在途 RPC 登记。
+    pub(super) fn rr3_reg_call_gc(&mut self, task: u64) {
+        self.rpc_calls.retain(|&(caller, _), callee| caller != task && *callee != task);
+    }
+
     pub fn rr3_reg_send_to(&self, task: u64, frame: Rr3Frame) -> Result<(), Rr3SendMiss> {
         let Some(name) = self.by_task.get(&task) else {
             return Err(Rr3SendMiss::Gone);

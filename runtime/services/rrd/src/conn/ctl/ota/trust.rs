@@ -56,7 +56,7 @@ impl Rr3OtaTrust {
             "cmdline" => self.rr3_path_chk(key, val, &self.cmdline).map(|_| ()),
             "pub" | "pub_dir" => self.rr3_key_chk(key, val),
             "slot_dev" | "dev_dir" => self.rr3_path_chk(key, val, &self.slot_dev).map(|_| ()),
-            _ => Ok(()),
+            _ => rr3_text_chk(key, val),
         }
     }
 
@@ -100,6 +100,17 @@ impl Rr3OtaTrust {
             "ota 参数 url host {host} 不在装配数据 host 允许表内"
         )))
     }
+}
+
+/// 自由文本参数（platform/board/version/slot/altcmd 等）：拒控制字符与前导
+/// `-`，防被 ota-ctl 的 `--flag` 扫描误认成开关（如 `--allow-downgrade`）。
+fn rr3_text_chk(key: &str, val: &str) -> Rr3OtaRes<()> {
+    if val.starts_with('-') || val.bytes().any(|b| b.is_ascii_control()) {
+        return Err(rr3_ota_err(format!(
+            "ota 参数 {key} 不得以 '-' 开头或含控制字符（收到 {val:?}）"
+        )));
+    }
+    Ok(())
 }
 
 /// 环境变量路径表（冒号分隔；空项丢弃）。

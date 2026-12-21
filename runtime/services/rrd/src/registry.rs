@@ -128,6 +128,9 @@ pub struct RrdRegistry {
     /// 这些行在持锁方法内只入此列；`rr3_reg_with` 放锁后统一写日志——registry
     /// 锁内零文件 I/O（`rr3_log` 的新实现每行一次 write，慢盘下仍是锁内阻塞）。
     pending_logs: Vec<String>,
+    /// 模块间 RPC 在途登记：`(调用方 task, JSON-RPC id) → 被调方 task`。
+    /// 应答回程据此核验"回包者就是当初的被调方"，防任意在册模块伪造他方 RPC 结果。
+    rpc_calls: BTreeMap<(u64, u64), u64>,
 }
 
 /// 带日志排空的注册表临界区（续轮十七）：锁内只做内存操作与日志收集，放锁后

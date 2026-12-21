@@ -27,6 +27,7 @@ impl RrdRegistry {
             ctr_cap_noted: false,
             fanout_last: BTreeMap::new(),
             pending_logs: Vec::new(),
+            rpc_calls: BTreeMap::new(),
         }
     }
 
