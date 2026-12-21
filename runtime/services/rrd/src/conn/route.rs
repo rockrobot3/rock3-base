@@ -74,9 +74,6 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8
         };
         let frame = rr3_req_frame(me, task, body);
         let sent = g.rr3_reg_send_to(task, frame);
-        if sent.is_ok() {
-            g.rr3_reg_call_bind(me.task, id, task);
-        }
         (name, task, sent)
     };
     // 投递结果如实点名：查表后到投递前被调方退场时，旧写法仍打"→ 被调方"，
@@ -84,6 +81,7 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8
     // 慢消费者不能被报成死亡。
     match sent {
         Ok(()) => {
+            rr3_lock(&ctx.shared).rr3_reg_call_bind(me.task, id, task);
             rr3_log(&format!(
                 "rr3.call {topic}: {}(task={}) → {name}(task={task})",
                 me.name, me.task

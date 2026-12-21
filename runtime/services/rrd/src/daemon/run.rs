@@ -12,9 +12,9 @@ use crate::supervisor::{rr3_spawn_supervisor, Rr3SuperMsg, Rr3Supervisor};
 use crate::{rr3_lock, rr3_log};
 
 use super::boot::{rr3_boot_announce, rr3_daemon_boot, Rr3DaemonBoot};
+use super::notify::rr3_notify_ready;
 use super::runtime::{rr3_ctr_wire, rr3_daemon_bind, rr3_daemon_logs};
 use super::task::{rr3_daemon_accept, rr3_daemon_queue, Rr3AcceptCtx};
-use super::notify::rr3_notify_ready;
 use super::tick::rr3_spawn_watchdog;
 
 /// panic 留痕（可观测性）：线程 panic 默认只到 stderr，不进 rrd 日志环/落盘；

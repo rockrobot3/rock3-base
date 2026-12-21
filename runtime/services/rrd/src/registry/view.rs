@@ -258,7 +258,8 @@ impl RrdRegistry {
 
     /// 清理某条连接（退场/判死）关联的在途 RPC 登记。
     pub(super) fn rr3_reg_call_gc(&mut self, task: u64) {
-        self.rpc_calls.retain(|&(caller, _), callee| caller != task && *callee != task);
+        self.rpc_calls
+            .retain(|&(caller, _), callee| caller != task && *callee != task);
     }
 
     pub fn rr3_reg_send_to(&self, task: u64, frame: Rr3Frame) -> Result<(), Rr3SendMiss> {
