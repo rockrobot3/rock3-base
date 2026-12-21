@@ -20,8 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rr_core::runtime::Rr3ModuleRuntime;
 use rr_core::{rr3_frame_compose, RR3_TASK_RRD, RR3_TRACE_ID_DIRECT};
 use rr_ipc::{
-    opcode, rr3_body_encode, Rr3Frame, Rr3PayloadType, RR3_BUS_PATH_ENV,
-    RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_UDS_PATH_DEFAULT,
+    opcode, rr3_body_encode, Rr3Frame, Rr3PayloadType, RR3_BUS_PATH_ENV, RR3_UDS_PATH_DEFAULT,
 };
 use serde_json::{json, Value};
 
@@ -29,12 +28,17 @@ use super::parse::{rr3_entry_absolutize, rr3_manifest_ident, Rr3BusIdentity};
 use super::sub::rr3_reader_loop;
 
 mod hb;
+mod io;
 mod reg;
 use hb::rr3_spawn_hb;
+use io::rr3_open_sock;
 use reg::{rr3_register, Rr3ReaderGuard};
 
 /// 注册应答等待上界：注册是连接的第一件事，卡死在这里没有观察价值
 const RR3_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 写帧超时（对端不读时 5s 内必须显形）：与 rrd 出向写超时、心跳 RPC 超时同档。
+const RR3_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 心跳**连续失败拍数**上界（超限才退出交给 supervisor 裁定）。
 ///
@@ -96,6 +100,10 @@ pub(super) struct Rr3Inner {
     pub(super) name: String,
     /// 写半边（reader 线程持有读半边的另一个句柄）
     pub(super) sock: Mutex<UnixStream>,
+    /// 独立收尾句柄（shutdown 不需取 `sock` 锁，写阻塞时收尾不被卡住）
+    ctl: UnixStream,
+    /// 本连接写超时（错误点名与超时后收尾共用）
+    wr_timeout: Duration,
     /// JSON-RPC id → 应答邮箱（先注册后写帧，杜绝"应答先到邮箱不存在"的竞态）
     pub(super) pending: Mutex<HashMap<u64, SyncSender<Result<Value, String>>>>,
     /// 非应答帧（Event / Notification / 点名 Request）的去处；`Arc` 使 poll 取 &self
@@ -124,23 +132,6 @@ pub(super) struct Rr3Inner {
 }
 
 impl Rr3Inner {
-    pub(super) fn rr3_write_frame(&self, mut frame: Rr3Frame) -> Result<(), String> {
-        let plen = frame.payload.len();
-        // 总线读侧按 1MiB 策略帽拒收（rr3_frame_read_cap）：超限时若仍把帧写进
-        // socket，对端会直接断开，模块只看到"总线已断开"而不知道根因。写侧
-        // 先 fail-closed，把可诊断的错误留在本进程。
-        if plen > RR3_FRAMING_PLEN_CAP_DEFAULT {
-            return Err(format!(
-                "载荷 {plen}B 超总线帧上界 {RR3_FRAMING_PLEN_CAP_DEFAULT}B（rrd 读侧会拒收并断链）"
-            ));
-        }
-        frame.header.payload_len = plen as u32;
-        // 零拷贝写（头栈缓冲 + payload 切片一次 writev）：上行音频每 128 ms 一帧，
-        // 拼整帧会让每帧多一次整帧复制。帧级原子性由这把 socket 互斥保证。
-        let mut guard = self.sock.lock().unwrap_or_else(|p| p.into_inner());
-        rr_ipc::rr3_frame_write_io(&mut *guard, &frame).map_err(|e| format!("写帧失败: {e:?}"))
-    }
-
     /// 运维计数自增（reader 线程满箱丢流帧时记账；业务侧仍走
     /// [`Rr3BusClient::rr3_counter_bump`]，同一张 counters 表、同一条心跳增量）。
     pub(super) fn rr3_counter_add(&self, key: &str, by: u64) {
@@ -300,15 +291,31 @@ impl Rr3BusClient {
         wire_manifest: &str,
         connect_timeout: Duration,
     ) -> Result<Self, String> {
-        let stream = UnixStream::connect(path).map_err(|e| format!("连总线 {path} 失败: {e}"))?;
-        let writer = stream
-            .try_clone()
-            .map_err(|e| format!("try_clone 失败: {e}"))?;
+        Self::rr3_connect_limits(
+            path,
+            identity,
+            wire_manifest,
+            connect_timeout,
+            RR3_WRITE_TIMEOUT,
+        )
+    }
+
+    /// 连接本体 + 写超时注入口（单测用短档钉"对端不读时写阻塞必须超时收场"）。
+    pub(super) fn rr3_connect_limits(
+        path: &str,
+        identity: Rr3BusIdentity,
+        wire_manifest: &str,
+        connect_timeout: Duration,
+        write_timeout: Duration,
+    ) -> Result<Self, String> {
+        let (stream, writer, ctl) = rr3_open_sock(path, write_timeout)?;
         let (tx, rx) = mpsc::channel::<Rr3Frame>();
         let inner = Arc::new(Rr3Inner {
             task: AtomicCounter::new(0),
             name: identity.name,
             sock: Mutex::new(writer),
+            ctl,
+            wr_timeout: write_timeout,
             pending: Mutex::new(HashMap::new()),
             inbox: Mutex::new(rx),
             inbox_len: AtomicUsize::new(0),
@@ -318,12 +325,10 @@ impl Rr3BusClient {
             next_id: AtomicCounter::new(0),
             stop: AtomicBool::new(false),
         });
-
         // reader 必须先于注册帧上路：注册应答也走 pending 路由
         let mut reader = Rr3ReaderGuard::rr3_start(stream, &inner, tx)?;
         let task = rr3_register(&inner, &mut reader, wire_manifest, connect_timeout)?;
-        // 单调时基（批I A-2）：拍点全链（注册首拍 + 心跳判定）同一 Instant 锚点，
-        // 墙钟回拨不再能扰动心跳节拍
+        // 单调时基（批I A-2）：拍点全链（注册首拍 + 心跳判定）同一 Instant 锚点
         let tb = Rr3TimeBase::rr3_time_base_new();
         // 机制核状态机转移 Registering → Online，首拍 = 此刻 + heartbeat_ms
         inner
@@ -331,10 +336,6 @@ impl Rr3BusClient {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .rr3_mark_registered(task, tb.rr3_now_ms());
-
-        // 心跳线程：拍点真值在机制核状态机（相对节拍，逐拍 +hb）；std 驱动器
-        // 只做平台事——sleep 等拍点、组装/发帧。起不来 = 这半套连接不可用：
-        // 先收 reader（关 socket 解阻塞）再回错，不把调用进程挂在启动路径上。
         if let Err(e) = rr3_spawn_hb(&inner, tb) {
             reader.rr3_abort();
             return Err(format!("起心跳线程失败: {e}"));
@@ -360,14 +361,9 @@ impl Drop for Rr3BusClient {
             return;
         }
         // 停心跳 + 关 socket 解阻塞 reader。不 join：Drop 不该等线程收尾，
-        // reader 看到 EOF 自行退出并唤醒所有 pending。
-        self.inner.stop.store(true, Ordering::Relaxed);
-        let _ = self
-            .inner
-            .sock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .shutdown(std::net::Shutdown::Both);
+        // reader 看到 EOF 自行退出并唤醒所有 pending。不取 `sock` 锁——写线程
+        // 可能正持锁阻塞在对端不读的写里，收尾走独立句柄 shutdown 才能立即生效。
+        self.inner.rr3_shutdown();
     }
 }
 

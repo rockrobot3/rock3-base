@@ -36,6 +36,8 @@ pub enum Rr3FrameError {
     TornPayload { want: usize, got: usize },
     /// 头本身非法（magic / reserved / 超长）
     Header(Rr3HdrError),
+    /// 读侧策略帽：载荷长度超消费方上界 `cap`（分配前拒收，点名 len/cap）
+    PayloadCap { len: u32, cap: usize },
     /// 写侧：头声明的 payload_len 与实际 payload 长度不符
     LengthMismatch { declares: u32, actual: usize },
     /// 缓冲未 seal 就要取整帧字节（头区还是全 0，发出去是对端眼里的坏 magic）

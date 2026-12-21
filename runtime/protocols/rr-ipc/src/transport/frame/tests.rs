@@ -17,7 +17,7 @@ use std::println;
 use std::string::String;
 
 /// B-7（0.0.8b 审计）：策略帽在**分配之前**拒超限 plen——合法头、长度过帽，
-/// 错误形复用 PayloadTooLarge；帽内同帧照常通过。
+/// 错误形 PayloadCap 点名 len/cap；帽内同帧照常通过。
 #[test]
 fn read_rej_cap_alloc() {
     let f = Rr3Frame {
@@ -25,12 +25,13 @@ fn read_rej_cap_alloc() {
         payload: vec![7u8; 1024],
     };
     let buf = rr3_frame_to_bytes(&f).unwrap();
-    assert!(matches!(
+    assert_eq!(
         rr3_frame_read_cap(Cursor::new(&buf), 512),
-        Err(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge {
-            len: 1024
-        }))
-    ));
+        Err(Rr3FrameError::PayloadCap {
+            len: 1024,
+            cap: 512
+        })
+    );
     assert!(rr3_frame_read_cap(Cursor::new(&buf), 1024).is_ok());
     assert!(rr3_frame_read(Cursor::new(&buf)).is_ok());
 }

@@ -70,11 +70,6 @@ pub(super) fn rr3_register(
 }
 
 fn rr3_abort_reader(inner: &Rr3Inner, reader: JoinHandle<()>) {
-    inner.stop.store(true, Ordering::Relaxed);
-    let _ = inner
-        .sock
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .shutdown(std::net::Shutdown::Both);
+    inner.rr3_shutdown();
     let _ = reader.join();
 }

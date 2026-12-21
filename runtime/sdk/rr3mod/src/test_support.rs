@@ -44,6 +44,8 @@ pub enum FakeMode {
     Quiet,
     /// 注册应答后立即关流（死亡探针形状：reader EOF → stop 位 → serve 探针返）
     DropAfterRegister,
+    /// 注册应答后预推一条 Event + 一条 trace_id=0 的 rr3.call（无回路拒收用例）
+    ZeroTrace,
 }
 
 /// 单 log 槽（kind=req/response/event 收帧记账）
@@ -169,6 +171,24 @@ fn rr3_prime_frames(stream: &mut UnixStream) {
     );
 }
 
+/// trace_id=0 的 rr3.call 夹具：先一条正常 Event 证明后续帧照常分发，再一条
+/// 无回路 Request（serve 须在 on_rpc 前拒收，不得应答失败上抛）。
+fn rr3_prime_zero_trace(stream: &mut UnixStream) {
+    rr3_write(
+        stream,
+        Rr3PayloadType::Event,
+        0,
+        json!({ "topic": "rr3mod-t/echo", "n": 1 }),
+    );
+    rr3_write(
+        stream,
+        Rr3PayloadType::Request,
+        0,
+        json!({"jsonrpc": "2.0", "id": 44, "method": "rr3.call",
+               "params": {"topic": REQ_OK_TOPIC, "args": {}}}),
+    );
+}
+
 /// 排空路预推帧（批974 负例夹具）：非 SEND 帧（合法 Event 载荷挂 RECV opcode，
 /// 主循环按 opcode 先行排空）+ SEND 坏 JSON 帧（rr3_frame_body 拒）——两条
 /// 静默排空路径各一例，serve 测试断言 `frame_skip_*` 计数各 1。
@@ -229,6 +249,7 @@ fn fake_on_request(
     drop_after_register: bool,
     primed: bool,
     skip_primed: bool,
+    zero_trace: bool,
 ) -> bool {
     let method = v["method"].as_str().unwrap_or("").to_string();
     let id = v["id"].as_u64().unwrap_or(0);
@@ -250,6 +271,9 @@ fn fake_on_request(
         }
         if skip_primed {
             rr3_prime_skip_frames(stream);
+        }
+        if zero_trace {
+            rr3_prime_zero_trace(stream);
         }
     }
     // 心跳与其他上行方法只记账不应答（heartbeat_ms=50000 测试窗口内不拍）
@@ -274,6 +298,7 @@ fn fake_rrd(listener: UnixListener, log: Arc<Mutex<Vec<Value>>>, mode: FakeMode)
     let drop_after_register = matches!(mode, FakeMode::DropAfterRegister);
     let primed = matches!(mode, FakeMode::Primed);
     let skip_primed = matches!(mode, FakeMode::SkipPrimed);
+    let zero_trace = matches!(mode, FakeMode::ZeroTrace);
     let Some(mut stream) = fake_rrd_stream(listener) else {
         return;
     };
@@ -286,6 +311,7 @@ fn fake_rrd(listener: UnixListener, log: Arc<Mutex<Vec<Value>>>, mode: FakeMode)
                 drop_after_register,
                 primed,
                 skip_primed,
+                zero_trace,
             ),
             Rr3PayloadType::Response => {
                 fake_record_response(&log, &v);

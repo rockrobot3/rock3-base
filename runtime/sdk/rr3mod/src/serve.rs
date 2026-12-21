@@ -86,6 +86,12 @@ fn rr3_handle_rpc(
     let params = body.get("params").cloned().unwrap_or(Value::Null);
     let topic = params.get("topic").and_then(Value::as_str).unwrap_or("");
     let args = params.get("args").cloned().unwrap_or(Value::Null);
+    // trace_id=0（直连/广播）无回路，rr3_reply_call 必回 Err；此前该 Err 经 `?`
+    // 上抛把整个模块退出。无回路请求在 on_rpc 前拒收并留日志，不崩溃。
+    if frame.header.trace_id == 0 {
+        eprintln!("rr3mod: 丢弃 trace_id=0 的 rr3.call（topic={topic:?} id={id}）：无回路无从应答");
+        return Ok(());
+    }
     let reply = dispatcher
         .on_rpc(topic, &args, bus)
         .unwrap_or_else(|e| json!({ "error": e }));
@@ -282,6 +288,53 @@ mod tests {
             err, "总线已断开（reader EOF）：交 supervisor 按 restart_policy 裁定",
             "死亡探针文案逐字（方案 §2.5 步骤 1）"
         );
+    }
+
+    /// 记录型 Dispatcher（trace_id=0 用例）：首条 Event 到达后的下一拍止步。
+    struct ZeroTraceDispatcher {
+        events: usize,
+        rpcs: usize,
+    }
+
+    impl Dispatcher for ZeroTraceDispatcher {
+        fn on_rpc(
+            &mut self,
+            _topic: &str,
+            _args: &Value,
+            _bus: &BusHandle,
+        ) -> Result<Value, String> {
+            self.rpcs += 1;
+            Ok(json!({ "ok": true }))
+        }
+
+        fn on_event(
+            &mut self,
+            _topic: &str,
+            _body: &Value,
+            _bus: &BusHandle,
+        ) -> Result<(), String> {
+            self.events += 1;
+            Ok(())
+        }
+
+        fn on_tick(&mut self, _now: Instant, _bus: &BusHandle) -> Result<(), String> {
+            if self.events >= 1 {
+                return Err("节拍止步".into());
+            }
+            Ok(())
+        }
+    }
+
+    /// trace_id=0 的 rr3.call 无回路：此前 on_rpc 后 rr3_reply_call 回 Err 经 `?`
+    /// 退出模块；现在在 on_rpc 前拒收，主循环继续处理后续帧。
+    #[test]
+    fn serve_skip_zero_trace() {
+        let bus = connect_client("serve-zero", FakeMode::ZeroTrace);
+        let mut d = ZeroTraceDispatcher { events: 0, rpcs: 0 };
+        let err = serve(bus, &mut d, Duration::from_millis(5)).unwrap_err();
+        assert_eq!(err, "节拍止步", "无回路请求不得以应答错误退出进程");
+        assert_eq!(d.rpcs, 0, "trace_id=0 须在 on_rpc 前拒收");
+        assert_eq!(d.events, 1, "同连接后续帧须照常分发");
     }
 
     /// 方案 §2.8-4：BusHandle Clone 冒烟——Clone 后同连接语义（双句柄 publish

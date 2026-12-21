@@ -93,7 +93,7 @@ pub use protocol::header::{
 // 窄缝与帧缓冲（no_std 可达，无条件导出）；帧数据形状（Rr3Frame / 编码）住
 // protocol::wire；io 半边（读写）依赖 std::io，随门控。
 pub use protocol::wire::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
-pub use transport::buf::{rr3_framebuf_read, rr3_verify_crc, Rr3FrameBuf};
+pub use transport::buf::{rr3_fbuf_read_cap, rr3_framebuf_read, rr3_verify_crc, Rr3FrameBuf};
 pub use transport::bytestream::Rr3ByteStream;
 #[cfg(not(target_os = "none"))]
 pub use transport::frame::rr3_frame_write_io;

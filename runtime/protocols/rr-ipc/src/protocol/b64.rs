@@ -24,6 +24,8 @@ pub enum Rr3Base64Error {
     BadChar { at: usize, c: char },
     /// `=` 位置非法（非末组、非尾部，或填充后又接数据字符）
     BadPadding { at: usize },
+    /// 末组填充位非零（RFC 4648 §3.5 要求未用位清零，非规范编码拒收）
+    BadPadBits { at: usize },
 }
 
 /// ASCII → 6bit 反向查表；非字母表字符置 0xFF（哨兵）。
@@ -100,11 +102,26 @@ fn rr3_b64_group(
             vals[i] = v;
         }
     }
+    rr3_b64_pad_bits(&vals, pad, base)?;
     let n = ((vals[0] as u32) << 18)
         | ((vals[1] as u32) << 12)
         | ((vals[2] as u32) << 6)
         | (vals[3] as u32);
     Ok((n, pad))
+}
+
+/// RFC 4648 §3.5：带填充末组未用位必须为 0（`==` 查第 2 字符低 4 位，
+/// `=` 查第 3 字符低 2 位）；非零即非规范编码，fail-closed 拒收。
+fn rr3_b64_pad_bits(vals: &[u8; 4], pad: usize, base: usize) -> Result<(), Rr3Base64Error> {
+    let (idx, mask) = match pad {
+        2 => (1, 0x0F),
+        1 => (2, 0x03),
+        _ => return Ok(()),
+    };
+    if vals[idx] & mask != 0 {
+        return Err(Rr3Base64Error::BadPadBits { at: base + idx });
+    }
+    Ok(())
 }
 
 /// base64 解码（RFC 4648 标准字母表带填充）。非法输入一律 `Err`——
@@ -241,5 +258,25 @@ mod tests {
             rr3_base64_decode("A==="),
             Err(Rr3Base64Error::BadPadding { at: 1 })
         );
+    }
+
+    /// RFC 4648 §3.5 严格化：末组填充位必须全 0；非规范等价编码拒收，
+    /// 规范编码（编码器输出）照常通过。
+    #[test]
+    fn base64_rej_pad_bits() {
+        assert_eq!(
+            rr3_base64_decode("Zh=="),
+            Err(Rr3Base64Error::BadPadBits { at: 1 })
+        );
+        assert_eq!(
+            rr3_base64_decode("Zm9="),
+            Err(Rr3Base64Error::BadPadBits { at: 2 })
+        );
+        assert_eq!(rr3_base64_decode("Zg==").unwrap(), b"f");
+        assert_eq!(rr3_base64_decode("Zm8=").unwrap(), b"fo");
+        for raw in [b"f".as_slice(), b"fo".as_slice(), b"foo".as_slice()] {
+            let enc = rr3_base64_encode(raw);
+            assert_eq!(rr3_base64_decode(&enc).unwrap(), raw, "enc={enc}");
+        }
     }
 }

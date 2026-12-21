@@ -266,4 +266,17 @@ mod tests {
             Err(Rr3FrameError::TornHeader { got: 64 })
         );
     }
+
+    /// 策略帽（UART 桥与所有 conn 读侧共用）：头声明超 1MiB 帽时在分配前
+    /// 拒收，错误点名 len/cap（不再按 64MiB 协议上界直接分配）。
+    #[test]
+    fn fake_recv_rej_cap() {
+        let cap = crate::framing::RR3_FRAMING_PLEN_CAP_DEFAULT;
+        let over = cap as u32 + 1;
+        let mut conn = FakeStream::new(hdr(over).to_bytes().to_vec());
+        assert_eq!(
+            conn.rr3_recv_buf(),
+            Err(Rr3FrameError::PayloadCap { len: over, cap })
+        );
+    }
 }

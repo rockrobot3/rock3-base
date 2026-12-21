@@ -15,7 +15,7 @@ use std::string::ToString;
 use std::vec;
 use std::vec::Vec;
 
-use crate::protocol::header::{Rr3HdrError, Rr3Header, MAX_PAYLOAD_LEN, RR3_IPC_HDR_SIZE};
+use crate::protocol::header::{Rr3Header, MAX_PAYLOAD_LEN, RR3_IPC_HDR_SIZE};
 pub use crate::protocol::wire::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
 
 /// 读满 `buf`。返回 `Ok(Some(已读字节数))`；`Ok(None)` = 第一个字节都没读到（对端关闭）。
@@ -43,8 +43,8 @@ pub fn rr3_frame_read(r: impl Read) -> Result<Rr3Frame, Rr3FrameError> {
     rr3_frame_read_cap(r, MAX_PAYLOAD_LEN as usize)
 }
 
-/// 带策略帽的读帧：`payload_len > cap` 在**分配之前**拒收（复用
-/// `PayloadTooLarge` 错误形——语义同为"plen 超出可接受上界"）。
+/// 带策略帽的读帧：`payload_len > cap` 在**分配之前**拒收（`PayloadCap` 点名
+/// len 与 cap）。
 /// 动机：坏 plen（撕裂帧/模块内存 bug 写错长度）会让读侧按声明值直接
 /// `vec![0u8; want]`，协议规格 64MB 上界对守护进程仍是单连接可打穿的
 /// 分配面；消费方按自身最大合法帧给策略帽（总线/面板 = 1MB 档）。
@@ -58,9 +58,10 @@ pub fn rr3_frame_read_cap(mut r: impl Read, cap: usize) -> Result<Rr3Frame, Rr3F
     let header = rr3_head_read(&mut r)?;
     let want = header.payload_len as usize;
     if want > cap {
-        return Err(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge {
+        return Err(Rr3FrameError::PayloadCap {
             len: header.payload_len,
-        }));
+            cap,
+        });
     }
     let payload = rr3_payload_read(&mut r, want)?;
     crate::transport::buf::rr3_verify_crc(&header, &payload)?;

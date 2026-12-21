@@ -91,14 +91,9 @@ fn rr3_hb_miss(hb_inner: &Rr3Inner, misses: &mut u32) -> bool {
             *misses
         );
         // 库内不 process::exit：设 stop 让宿主 serve 循环的 rr3_connected 死亡探针翻假，
-        // 由宿主自行以 exit code 1 退出（库不得杀宿主进程）。关 socket 解阻塞 reader
-        // 与 pending 等待者，与 Drop 同形。
-        hb_inner.stop.store(true, Ordering::Relaxed);
-        let _ = hb_inner
-            .sock
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .shutdown(std::net::Shutdown::Both);
+        // 由宿主自行以 exit code 1 退出（库不得杀宿主进程）。无锁收尾（独立句柄
+        // shutdown）解阻塞 reader 与 pending 等待者，写阻塞时不卡在 sock 锁上。
+        hb_inner.rr3_shutdown();
         return true;
     }
     eprintln!(

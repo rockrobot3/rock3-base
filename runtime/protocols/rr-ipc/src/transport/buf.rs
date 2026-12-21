@@ -16,6 +16,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::framing::RR3_FRAMING_PLEN_CAP_DEFAULT;
 use crate::protocol::header::{Rr3Header, RR3_IPC_HDR_SIZE};
 use crate::protocol::wire::{Rr3Frame, Rr3FrameError};
 use crate::transport::bytestream::{rr3_stream_read_fill, Rr3ByteStream};
@@ -138,9 +139,27 @@ fn rr3_buf_open(buf: &mut Rr3FrameBuf) -> Result<Rr3Header, Rr3FrameError> {
 /// 单向 adapter 进缝，Cursor 等测试载体照旧）。错误语义与
 /// [`rr3_frame_read`](crate::transport::frame::rr3_frame_read) 完全一致：
 /// `Closed` / `TornHeader` / `TornPayload` / `Header(..)` / `CrcMismatch`。
+/// 缺省策略帽 [`RR3_FRAMING_PLEN_CAP_DEFAULT`]（1MiB）：坏 plen 在分配前拒收。
 pub fn rr3_framebuf_read<S: Rr3ByteStream>(s: &mut S) -> Result<Rr3FrameBuf, Rr3FrameError> {
+    rr3_fbuf_read_cap(s, RR3_FRAMING_PLEN_CAP_DEFAULT)
+}
+
+/// 带策略帽的整帧读：`payload_len > cap` 在**分配之前**拒收（点名 len 与 cap）；
+/// 帽内帧照常读满并校验 CRC。消费方按自身最大合法帧给帽（缺省见
+/// [`rr3_framebuf_read`]）。
+pub fn rr3_fbuf_read_cap<S: Rr3ByteStream>(
+    s: &mut S,
+    cap: usize,
+) -> Result<Rr3FrameBuf, Rr3FrameError> {
     let (hdr, mut bytes) = rr3_buf_head(s)?;
-    rr3_buf_payload(s, &mut bytes, hdr.payload_len as usize)?;
+    let want = hdr.payload_len as usize;
+    if want > cap {
+        return Err(Rr3FrameError::PayloadCap {
+            len: hdr.payload_len,
+            cap,
+        });
+    }
+    rr3_buf_payload(s, &mut bytes, want)?;
     rr3_verify_crc(&hdr, &bytes[RR3_IPC_HDR_SIZE..])?;
     Ok(Rr3FrameBuf {
         hdr,
@@ -211,177 +230,4 @@ pub fn rr3_verify_crc(hdr: &Rr3Header, payload: &[u8]) -> Result<(), Rr3FrameErr
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::header::{rr3_crc32, Rr3HdrError, MAX_PAYLOAD_LEN, OFF_CRC32};
-    use std::io::Cursor;
-
-    fn hdr(payload_len: u32) -> Rr3Header {
-        let mut h =
-            Rr3Header::rr3_hdr_broadcast(crate::protocol::header::opcode::SEND, payload_len);
-        h.trace_id = 0x1234_5678;
-        h
-    }
-
-    /// seal 前头区全 0、payload 可写；seal 后头区与 `to_bytes` 逐字节一致（原地编头）
-    #[test]
-    fn buf_seal_place() {
-        let mut buf = Rr3FrameBuf::rr3_new(hdr(3));
-        assert_eq!(buf.bytes.len(), RR3_IPC_HDR_SIZE + 3);
-        assert!(!buf.rr3_sealed());
-        assert!(
-            buf.rr3_as_sealed_bytes().is_err(),
-            "未 seal 不得给出可发字节"
-        );
-        buf.rr3_payload_mut().copy_from_slice(b"abc");
-        buf.rr3_seal();
-        assert!(buf.rr3_sealed());
-        let bytes = buf.rr3_as_sealed_bytes().unwrap().to_vec();
-        // seal 把 CRC 按载荷算进头：期望头必须是"算过 CRC 的头"
-        let mut want = hdr(3);
-        want.payload_crc32 = rr3_crc32(b"abc");
-        assert_ne!(want.payload_crc32, 0, "带载荷的头 CRC 必须非零");
-        assert_eq!(&bytes[..RR3_IPC_HDR_SIZE], &want.to_bytes()[..]);
-        assert_eq!(buf.rr3_header().payload_crc32, want.payload_crc32);
-        assert_eq!(&bytes[RR3_IPC_HDR_SIZE..], b"abc");
-        // seal 幂等
-        buf.rr3_seal();
-        assert_eq!(buf.rr3_as_sealed_bytes().unwrap(), &bytes[..]);
-    }
-
-    /// 变异即失效（批629）：seal 后拿 `payload_mut` 改动必须回到未 seal——旧实现
-    /// 继续给 Ok，发出去的头 CRC 与载荷不符（对端 CrcMismatch 才发现）。
-    #[test]
-    fn buf_mut_unseals() {
-        let mut buf = Rr3FrameBuf::rr3_new(hdr(3));
-        buf.rr3_payload_mut().copy_from_slice(b"abc");
-        buf.rr3_seal();
-        assert!(buf.rr3_sealed());
-        buf.rr3_payload_mut()[0] = b'x';
-        assert!(!buf.rr3_sealed(), "改动载荷后封签必须失效");
-        assert!(
-            buf.rr3_as_sealed_bytes().is_err(),
-            "未 re-seal 不得给出可发字节"
-        );
-        buf.rr3_seal();
-        assert_eq!(buf.rr3_payload(), b"xbc");
-        assert!(buf.rr3_as_sealed_bytes().is_ok());
-    }
-
-    /// 批647 受检构造：头/实长不一致返回 LengthMismatch（旧 `From` 在此
-    /// `copy_from_slice` panic）。
-    #[test]
-    fn buf_from_rej_mismatch() {
-        let f = Rr3Frame {
-            header: hdr(5),
-            payload: b"ab"[..].to_vec(),
-        };
-        assert_eq!(
-            Rr3FrameBuf::try_from(&f),
-            Err(Rr3FrameError::LengthMismatch {
-                declares: 5,
-                actual: 2
-            })
-        );
-    }
-
-    /// 批647 受检构造：超协议上限在**分配之前**拒（夹具用小实长，不真分配 64 MiB）。
-    #[test]
-    fn buf_new_rej_cap() {
-        let e = Rr3FrameBuf::rr3_try_new(hdr(MAX_PAYLOAD_LEN + 1), 3);
-        assert_eq!(
-            e.err(),
-            Some(Rr3FrameError::Header(Rr3HdrError::PayloadTooLarge {
-                len: MAX_PAYLOAD_LEN + 1
-            }))
-        );
-    }
-
-    /// 值视图 ↔ 缓冲 双向往返不丢字段
-    #[test]
-    fn buf_frame_round_trip() {
-        let mut f = Rr3Frame {
-            header: hdr(5),
-            payload: b"hello"[..].to_vec(),
-        };
-        f.header.payload_crc32 = rr3_crc32(&f.payload);
-        let buf = Rr3FrameBuf::try_from(&f).expect("夹具帧须自洽");
-        assert!(buf.rr3_sealed());
-        let back = Rr3Frame::try_from(buf).unwrap();
-        assert_eq!(back.header.payload_crc32, rr3_crc32(b"hello"));
-        assert_eq!(back, f);
-    }
-
-    /// 未 seal 的缓冲拒转值视图
-    #[test]
-    fn buf_rej_frame_conv() {
-        let buf = Rr3FrameBuf::rr3_new(hdr(0));
-        assert_eq!(Rr3Frame::try_from(buf), Err(Rr3FrameError::Unsealed));
-    }
-
-    /// 读侧：seal 过的缓冲整块发出，读回同一帧（单块提交，读侧不可能看到两半）
-    #[test]
-    fn framebuf_read_trip() {
-        let mut buf = Rr3FrameBuf::rr3_new(hdr(4));
-        buf.rr3_payload_mut().copy_from_slice(b"wxyz");
-        buf.rr3_seal();
-        let sent = buf.rr3_as_sealed_bytes().unwrap().to_vec();
-        // Cursor<Vec<u8>>（Read+Write 双全，经 adapter 进缝；Cursor<&[u8]> 无 Write）
-        let back = rr3_framebuf_read(&mut Cursor::new(sent.clone())).unwrap();
-        assert!(back.rr3_sealed());
-        assert_eq!(back.rr3_payload(), b"wxyz");
-        let mut want = hdr(4);
-        want.payload_crc32 = rr3_crc32(b"wxyz");
-        assert_eq!(*back.rr3_header(), want);
-    }
-
-    /// 读侧 CRC 单点：载荷被改一个字节 → `CrcMismatch { declared, actual }`，帧不得被消费。
-    #[test]
-    fn framebuf_mismatch() {
-        let mut buf = Rr3FrameBuf::rr3_new(hdr(4));
-        buf.rr3_payload_mut().copy_from_slice(b"wxyz");
-        buf.rr3_seal();
-        let mut sent = buf.rr3_as_sealed_bytes().unwrap().to_vec();
-        let declared = u32::from_le_bytes(sent[OFF_CRC32..OFF_CRC32 + 4].try_into().unwrap());
-        sent[RR3_IPC_HDR_SIZE] ^= 0x01; // 载荷首字节翻转，头保持原样
-        let actual = rr3_crc32(&sent[RR3_IPC_HDR_SIZE..]);
-        assert_ne!(declared, actual, "翻转载荷后实算 CRC 必须变");
-        assert_eq!(
-            rr3_framebuf_read(&mut Cursor::new(sent)),
-            Err(Rr3FrameError::CrcMismatch { declared, actual })
-        );
-    }
-
-    /// 读侧错误语义与帧层一致：干净关闭 / 半帧头 / 短 payload
-    #[test]
-    fn framebuf_semantics() {
-        assert_eq!(
-            rr3_framebuf_read(&mut Cursor::new(Vec::new())),
-            Err(Rr3FrameError::Closed)
-        );
-
-        let mut torn = hdr(3).to_bytes().to_vec();
-        torn.truncate(64);
-        assert_eq!(
-            rr3_framebuf_read(&mut Cursor::new(torn.clone())),
-            Err(Rr3FrameError::TornHeader { got: 64 })
-        );
-
-        let mut short = hdr(10).to_bytes().to_vec();
-        short.extend_from_slice(b"abc");
-        assert_eq!(
-            rr3_framebuf_read(&mut Cursor::new(short.clone())),
-            Err(Rr3FrameError::TornPayload { want: 10, got: 3 })
-        );
-    }
-
-    /// payload_len = 0 合法（心跳/应答形状），读回空 payload
-    #[test]
-    fn framebuf_payload() {
-        let mut buf = Rr3FrameBuf::rr3_new(hdr(0));
-        buf.rr3_seal();
-        let sent = buf.rr3_as_sealed_bytes().unwrap().to_vec();
-        let back = rr3_framebuf_read(&mut Cursor::new(sent.clone())).unwrap();
-        assert!(back.rr3_payload().is_empty());
-    }
-}
+mod tests;
