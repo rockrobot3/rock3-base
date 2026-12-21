@@ -58,7 +58,7 @@ enum Rr3CallEnd {
 /// 会拖住全表（心跳/判死/扇出都等这把锁）。
 fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8]) -> Rr3CallEnd {
     let (name, task, sent) = {
-        let mut g = rr3_lock(&ctx.shared);
+        let g = rr3_lock(&ctx.shared);
         let (name, task) = match g.rr3_reg_callee_for(topic) {
             None => {
                 return Rr3CallEnd::Deny(format!(
