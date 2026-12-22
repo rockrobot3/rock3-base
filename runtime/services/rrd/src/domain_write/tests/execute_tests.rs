@@ -189,6 +189,9 @@ fn armed_shape_boot() {
     assert_eq!(v["ok"], true);
     assert_eq!(v["old"], false);
     assert_eq!(v["new"], true);
+    assert_eq!(v["saved"], true, "落盘值 = 新值");
+    assert_eq!(v["active"], false, "运行态未变 = 旧值");
+    assert_eq!(v["pending"], true, "待下次 boot 生效 = 新值");
     assert_eq!(v["effective"], "boot");
     let after = std::fs::read_to_string(&fx.paths.profile).unwrap();
     assert!(after.contains("armed = true"), "{after}");
@@ -331,6 +334,9 @@ fn axis_write_writer() {
     let v = rr3_write_execute(&fx.paths, &p).expect("axis 过写应成功");
     assert_eq!(v["old"], 750);
     assert_eq!(v["new"], 700);
+    assert_eq!(v["saved"], 700);
+    assert_eq!(v["active"], 750);
+    assert_eq!(v["pending"], 700);
     assert_eq!(v["effective"], "boot");
     let after =
         std::fs::read_to_string(fx.dir.join("rock3-hardware/machines/axis/test-pan.toml")).unwrap();
