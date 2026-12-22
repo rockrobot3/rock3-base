@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 轮次状态机：表驱动迁移、预算、取消与重试分类（注入时间）。
+
+use crate::contract::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3TurnErr {
+    IllegalTransition,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3TurnTick {
+    Idle,
+    Retry,
+    Failed(Rr3ErrorCode),
+    Cancelled(Rr3CancelReason),
+}
+
+/// 轮次记录快照（字段名与契约 `record.fields` 对齐）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rr3TurnRecord {
+    pub state: Rr3TurnState,
+    pub stage: Rr3Stage,
+    pub attempts: u8,
+    pub error: Option<Rr3ErrorCode>,
+    pub cancel: Option<Rr3CancelReason>,
+    pub elapsed_ms: u64,
+}
+
+type Rr3Transition = (Rr3TurnState, Rr3TurnEvent, Rr3TurnState, Rr3Stage);
+
+const TRANSITIONS: [Rr3Transition; 9] = [
+    (
+        Rr3TurnState::Idle,
+        Rr3TurnEvent::Wake,
+        Rr3TurnState::Listening,
+        Rr3Stage::Wake,
+    ),
+    (
+        Rr3TurnState::Listening,
+        Rr3TurnEvent::SegmentStart,
+        Rr3TurnState::Segmenting,
+        Rr3Stage::Capture,
+    ),
+    (
+        Rr3TurnState::Segmenting,
+        Rr3TurnEvent::SegmentDone,
+        Rr3TurnState::Recognizing,
+        Rr3Stage::Asr,
+    ),
+    (
+        Rr3TurnState::Recognizing,
+        Rr3TurnEvent::AsrDone,
+        Rr3TurnState::Thinking,
+        Rr3Stage::Intent,
+    ),
+    (
+        Rr3TurnState::Thinking,
+        Rr3TurnEvent::IntentDone,
+        Rr3TurnState::Speaking,
+        Rr3Stage::Tts,
+    ),
+    (
+        Rr3TurnState::Speaking,
+        Rr3TurnEvent::TtsDone,
+        Rr3TurnState::Playing,
+        Rr3Stage::Play,
+    ),
+    (
+        Rr3TurnState::Playing,
+        Rr3TurnEvent::PlayDone,
+        Rr3TurnState::Acting,
+        Rr3Stage::Act,
+    ),
+    (
+        Rr3TurnState::Acting,
+        Rr3TurnEvent::ActDone,
+        Rr3TurnState::VerifyingEffect,
+        Rr3Stage::Complete,
+    ),
+    (
+        Rr3TurnState::VerifyingEffect,
+        Rr3TurnEvent::VerifyOk,
+        Rr3TurnState::Done,
+        Rr3Stage::Complete,
+    ),
+];
+
+/// 单轮次状态机：注入时间，纯状态迁移。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rr3Turn {
+    state: Rr3TurnState,
+    stage: Rr3Stage,
+    started_ms: u64,
+    deadline_ms: u64,
+    stage_deadline_ms: u64,
+    attempts: u8,
+    error: Option<Rr3ErrorCode>,
+    cancel: Option<Rr3CancelReason>,
+}
+
+impl Rr3Turn {
+    pub fn new(now_ms: u64) -> Self {
+        Self {
+            state: Rr3TurnState::Idle,
+            stage: Rr3Stage::Wake,
+            started_ms: now_ms,
+            deadline_ms: now_ms.saturating_add(TURN_DEADLINE_MS),
+            stage_deadline_ms: now_ms.saturating_add(TURN_DEADLINE_MS),
+            attempts: 0,
+            error: None,
+            cancel: None,
+        }
+    }
+
+    pub fn state(&self) -> Rr3TurnState {
+        self.state
+    }
+
+    pub fn stage(&self) -> Rr3Stage {
+        self.stage
+    }
+
+    pub fn attempts(&self) -> u8 {
+        self.attempts
+    }
+
+    pub fn error(&self) -> Option<Rr3ErrorCode> {
+        self.error
+    }
+
+    pub fn cancel_reason(&self) -> Option<Rr3CancelReason> {
+        self.cancel
+    }
+
+    pub fn deadline_ms(&self) -> u64 {
+        self.deadline_ms
+    }
+
+    pub fn on_event(&mut self, ev: Rr3TurnEvent, now_ms: u64) -> Result<Rr3TurnState, Rr3TurnErr> {
+        if self.state.is_terminal() {
+            return Err(Rr3TurnErr::Terminal);
+        }
+        if ev == Rr3TurnEvent::Cancel {
+            self.cancel(Rr3CancelReason::User);
+            return Ok(self.state);
+        }
+        if now_ms >= self.deadline_ms {
+            self.cancel(Rr3CancelReason::Deadline);
+            return Ok(self.state);
+        }
+        let Some(t) = TRANSITIONS
+            .iter()
+            .find(|(from, event, _, _)| *from == self.state && *event == ev)
+        else {
+            return Err(Rr3TurnErr::IllegalTransition);
+        };
+        self.enter(t.2, t.3, now_ms);
+        Ok(self.state)
+    }
+
+    pub fn on_fail(&mut self, code: Rr3ErrorCode, now_ms: u64) -> Result<Rr3TurnState, Rr3TurnErr> {
+        if self.state.is_terminal() {
+            return Err(Rr3TurnErr::Terminal);
+        }
+        if now_ms >= self.deadline_ms {
+            self.cancel(Rr3CancelReason::Deadline);
+            return Ok(self.state);
+        }
+        if self.can_retry(code) {
+            self.retry(now_ms);
+        } else {
+            self.fail(code);
+        }
+        Ok(self.state)
+    }
+
+    pub fn tick(&mut self, now_ms: u64) -> Rr3TurnTick {
+        if self.state.is_terminal() {
+            return Rr3TurnTick::Idle;
+        }
+        if now_ms >= self.deadline_ms {
+            self.cancel(Rr3CancelReason::Deadline);
+            return Rr3TurnTick::Cancelled(Rr3CancelReason::Deadline);
+        }
+        if self.state == Rr3TurnState::Idle || now_ms < self.stage_deadline_ms {
+            return Rr3TurnTick::Idle;
+        }
+        let code = self.stage.timeout_code();
+        if self.can_retry(code) {
+            self.retry(now_ms);
+            return Rr3TurnTick::Retry;
+        }
+        self.fail(code);
+        Rr3TurnTick::Failed(code)
+    }
+
+    pub fn record(&self, now_ms: u64) -> Rr3TurnRecord {
+        Rr3TurnRecord {
+            state: self.state,
+            stage: self.stage,
+            attempts: self.attempts,
+            error: self.error,
+            cancel: self.cancel,
+            elapsed_ms: now_ms.saturating_sub(self.started_ms),
+        }
+    }
+
+    fn enter(&mut self, state: Rr3TurnState, stage: Rr3Stage, now_ms: u64) {
+        self.state = state;
+        self.stage = stage;
+        self.attempts = 0;
+        self.stage_deadline_ms = now_ms.saturating_add(stage.budget_ms());
+    }
+
+    fn retry(&mut self, now_ms: u64) {
+        self.attempts = self.attempts.saturating_add(1);
+        self.stage_deadline_ms = now_ms.saturating_add(self.stage.budget_ms());
+    }
+
+    fn can_retry(&self, code: Rr3ErrorCode) -> bool {
+        code.retryable()
+            && self.stage.retryable()
+            && self.attempts.saturating_add(1) < self.stage.max_attempts()
+    }
+
+    fn fail(&mut self, code: Rr3ErrorCode) {
+        self.state = Rr3TurnState::Failed;
+        self.error = Some(code);
+    }
+
+    fn cancel(&mut self, reason: Rr3CancelReason) {
+        self.state = Rr3TurnState::Cancelled;
+        self.cancel = Some(reason);
+    }
+}
