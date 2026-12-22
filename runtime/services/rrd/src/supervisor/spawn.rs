@@ -240,12 +240,13 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 /// - RR3_*_CONFIG：六模块 config 路径覆盖（部署/演练可把 config 放在 manifest 目录外）；
 /// - RR3_PANEL_ADDR：interact 面板监听地址覆盖（演练并发隔离/现场改口）；
 /// - RR3_BRAIN_CLOUD/RR3_BRAIN_MOCK_ASR_TEXT/RR3_TTS_BACKEND：云档/mock/宿主 TTS 档位；
+/// - RR3_CLOUD_API_KEY：brain 云 ASR/LLM/TTS 密钥（cloud.env 注入；不转发则唤醒/对话不可用）；
 /// - RR3_SECRETS_FILE：secrets 文件路径覆盖（`HOME` 之外的单点注入）；
 /// - RR3_OTA_TRUST_*：ctl.ota 子进程 rr3-ota-ctl 的信任表装配数据（S01：受控目录
 ///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）；
 /// - RR3_PANEL_TOKEN：面板鉴权令牌（S04，rr3-interact 消费；缺省全拒 401，不转发等于
 ///   生产面板不可用。仅转发给同 UID 受信模块面，属最小可用面）。
-const RR3_SPAWN_ENV_ALLOW: [&str; 47] = [
+const RR3_SPAWN_ENV_ALLOW: [&str; 48] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -285,6 +286,7 @@ const RR3_SPAWN_ENV_ALLOW: [&str; 47] = [
     "RR3_BRAIN_CLOUD",
     "RR3_BRAIN_MOCK_ASR_TEXT",
     "RR3_TTS_BACKEND",
+    "RR3_CLOUD_API_KEY",
     "RR3_SECRETS_FILE",
     "RR3_OTA_TRUST_BOOTCONF",
     "RR3_OTA_TRUST_ENV",
