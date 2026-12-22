@@ -235,7 +235,8 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 /// - RR3_HAL_BACKEND：`--manifest` 调试路径无装配单时的后端显式选择（装配单/job
 ///   注入的同名值随后覆盖）；
 /// - RR3_HAL_SIM_*：rr-hal sim 后端现场救场/演练参数（波型、判向、电量、断链）；
-/// - RR3_HAL_PERIPH_*/RR3_HAL_ESP32_TEE：rr-hal 外设应急覆盖（UART/轴/波特率/tee）；
+/// - RR3_HAL_* 设备/外设应急覆盖：rr-hal 描述符为底、env 应急（音频/舵机/GPIO/电源/
+///   链路/显示/外设/tee）；不转发会让 systemd drop-in 的覆盖静默失效（Pi4B 音频回归）；
 /// - RR3_*_CONFIG：六模块 config 路径覆盖（部署/演练可把 config 放在 manifest 目录外）；
 /// - RR3_PANEL_ADDR：interact 面板监听地址覆盖（演练并发隔离/现场改口）；
 /// - RR3_BRAIN_CLOUD/RR3_BRAIN_MOCK_ASR_TEXT/RR3_TTS_BACKEND：云档/mock/宿主 TTS 档位；
@@ -244,11 +245,25 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 ///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）；
 /// - RR3_PANEL_TOKEN：面板鉴权令牌（S04，rr3-interact 消费；缺省全拒 401，不转发等于
 ///   生产面板不可用。仅转发给同 UID 受信模块面，属最小可用面）。
-const RR3_SPAWN_ENV_ALLOW: [&str; 33] = [
+const RR3_SPAWN_ENV_ALLOW: [&str; 47] = [
     "PATH",
     "HOME",
     "TMPDIR",
     "RR3_HAL_BACKEND",
+    "RR3_HAL_ALSA_DEVICE",
+    "RR3_HAL_PWM_CHIP",
+    "RR3_HAL_PWM_CHANNEL",
+    "RR3_HAL_GPIO_CHIP",
+    "RR3_HAL_GPIO_FAN_LINE",
+    "RR3_HAL_GPIO_LED_LINE",
+    "RR3_HAL_GPIO_RELAY_LINE",
+    "RR3_HAL_I2C_BUS",
+    "RR3_HAL_INA219_ADDR",
+    "RR3_HAL_INA219_SHUNT_MOHM",
+    "RR3_HAL_INA219_ILSB_UA",
+    "RR3_HAL_LINK_IFNAME",
+    "RR3_HAL_SPI_DEVICE",
+    "RR3_HAL_OLED_ADDR",
     "RR3_HAL_SIM_WAVE",
     "RR3_HAL_SIM_DOA_DEG",
     "RR3_HAL_SIM_BATTERY_PERCENT",

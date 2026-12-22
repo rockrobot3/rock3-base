@@ -77,6 +77,8 @@ fn spawn_env_whitelist_enforced() {
             ("RR3_SUPER_SECRET", "must-not-leak"),
             ("RR3_HAL_BINDINGS", "[must-not-leak]"),
             ("RR3_ACT_AXIS_STATE", "calibrated=false"),
+            ("RR3_HAL_ALSA_DEVICE", "rr3"),
+            ("RR3_HAL_SPI_DEVICE", "/dev/spidev0.0"),
             ("RR3_HAL_SIM_WAVE", "burst"),
         ],
     );
@@ -96,6 +98,8 @@ fn spawn_env_whitelist_enforced() {
         "RR3_MANIFEST=",
         "RR3_SIM_PEER_ROLE=resident",
         "PATH=",
+        "RR3_HAL_ALSA_DEVICE=rr3",
+        "RR3_HAL_SPI_DEVICE=/dev/spidev0.0",
         "RR3_HAL_SIM_WAVE=burst",
     ] {
         assert!(
