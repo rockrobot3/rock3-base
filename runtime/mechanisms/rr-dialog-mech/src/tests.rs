@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+//! rr-dialog-mech 契约一致性与 FSM 正反例（S38）。
+
+use super::*;
+
+const CONTRACT: &str =
+    include_str!("../../../../../rock3-contracts/capability/chain-contract.toml");
+
+#[test]
+fn contract_matches_constants() {
+    assert!(CONTRACT.contains("contract = \"chain-contract\""));
+    for s in Rr3TurnState::ALL {
+        assert!(CONTRACT.contains(s.name()), "缺状态 {}", s.name());
+    }
+    for st in Rr3Stage::ALL {
+        assert!(CONTRACT.contains(st.name()), "缺阶段 {}", st.name());
+    }
+    for ev in [
+        Rr3TurnEvent::Wake,
+        Rr3TurnEvent::SegmentStart,
+        Rr3TurnEvent::SegmentDone,
+        Rr3TurnEvent::AsrDone,
+        Rr3TurnEvent::IntentDone,
+        Rr3TurnEvent::TtsDone,
+        Rr3TurnEvent::PlayDone,
+        Rr3TurnEvent::ActDone,
+        Rr3TurnEvent::VerifyOk,
+    ] {
+        assert!(CONTRACT.contains(ev.name()), "缺事件 {}", ev.name());
+    }
+    for code in [
+        Rr3ErrorCode::NetworkTimeout,
+        Rr3ErrorCode::Server5xx,
+        Rr3ErrorCode::RateLimited,
+        Rr3ErrorCode::AsrTimeout,
+        Rr3ErrorCode::TtsTimeout,
+        Rr3ErrorCode::LlmTimeout,
+        Rr3ErrorCode::AsrBad,
+        Rr3ErrorCode::ParseError,
+        Rr3ErrorCode::Quota,
+        Rr3ErrorCode::TtsUnsupported,
+        Rr3ErrorCode::NoSpeech,
+        Rr3ErrorCode::TooLong,
+        Rr3ErrorCode::Noise,
+        Rr3ErrorCode::SegmentOverflow,
+        Rr3ErrorCode::PlaybackFail,
+        Rr3ErrorCode::ActuatorRejected,
+        Rr3ErrorCode::ActTimeout,
+        Rr3ErrorCode::LowBattery,
+        Rr3ErrorCode::Deadline,
+    ] {
+        assert!(CONTRACT.contains(code.name()), "缺错误码 {}", code.name());
+    }
+    assert!(CONTRACT.contains("turn_deadline_ms = 15000"));
+    assert!(CONTRACT.contains("cancel_budget_ms = 200"));
+    assert_eq!(TURN_DEADLINE_MS, 15_000);
+    assert_eq!(CANCEL_BUDGET_MS, 200);
+}
+
+#[test]
+fn normal_turn_reaches_done() {
+    let mut t = Rr3Turn::new(0);
+    assert_eq!(t.state(), Rr3TurnState::Idle);
+    let seq = [
+        (Rr3TurnEvent::Wake, Rr3TurnState::Listening, Rr3Stage::Wake),
+        (
+            Rr3TurnEvent::SegmentStart,
+            Rr3TurnState::Segmenting,
+            Rr3Stage::Capture,
+        ),
+        (
+            Rr3TurnEvent::SegmentDone,
+            Rr3TurnState::Recognizing,
+            Rr3Stage::Asr,
+        ),
+        (
+            Rr3TurnEvent::AsrDone,
+            Rr3TurnState::Thinking,
+            Rr3Stage::Intent,
+        ),
+        (
+            Rr3TurnEvent::IntentDone,
+            Rr3TurnState::Speaking,
+            Rr3Stage::Tts,
+        ),
+        (Rr3TurnEvent::TtsDone, Rr3TurnState::Playing, Rr3Stage::Play),
+        (Rr3TurnEvent::PlayDone, Rr3TurnState::Acting, Rr3Stage::Act),
+        (
+            Rr3TurnEvent::ActDone,
+            Rr3TurnState::VerifyingEffect,
+            Rr3Stage::Complete,
+        ),
+        (
+            Rr3TurnEvent::VerifyOk,
+            Rr3TurnState::Done,
+            Rr3Stage::Complete,
+        ),
+    ];
+    let mut now = 100;
+    for (ev, want_state, want_stage) in seq {
+        assert_eq!(t.on_event(ev, now).unwrap(), want_state);
+        assert_eq!(t.stage(), want_stage);
+        now += 10;
+    }
+    let rec = t.record(now);
+    assert_eq!(rec.state, Rr3TurnState::Done);
+    assert_eq!(rec.attempts, 0);
+    assert_eq!(rec.error, None);
+    assert_eq!(rec.elapsed_ms, now);
+    assert_eq!(
+        t.on_event(Rr3TurnEvent::Wake, now),
+        Err(Rr3TurnErr::Terminal)
+    );
+}
+
+#[test]
+fn illegal_transition_rejected() {
+    let mut t = Rr3Turn::new(0);
+    assert_eq!(
+        t.on_event(Rr3TurnEvent::AsrDone, 10),
+        Err(Rr3TurnErr::IllegalTransition)
+    );
+    assert_eq!(t.state(), Rr3TurnState::Idle);
+    t.on_event(Rr3TurnEvent::Wake, 10).unwrap();
+    assert_eq!(
+        t.on_event(Rr3TurnEvent::PlayDone, 20),
+        Err(Rr3TurnErr::IllegalTransition)
+    );
+}
+
+#[test]
+fn deadline_cancels_turn() {
+    let mut t = Rr3Turn::new(0);
+    assert_eq!(t.tick(TURN_DEADLINE_MS - 1), Rr3TurnTick::Idle);
+    assert_eq!(
+        t.tick(TURN_DEADLINE_MS),
+        Rr3TurnTick::Cancelled(Rr3CancelReason::Deadline)
+    );
+    assert_eq!(t.state(), Rr3TurnState::Cancelled);
+    assert_eq!(t.cancel_reason(), Some(Rr3CancelReason::Deadline));
+    let rec = t.record(TURN_DEADLINE_MS);
+    assert_eq!(rec.cancel, Some(Rr3CancelReason::Deadline));
+    assert_eq!(rec.elapsed_ms, TURN_DEADLINE_MS);
+}
+
+#[test]
+fn user_cancel_wins_before_deadline() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 10).unwrap();
+    assert_eq!(
+        t.on_event(Rr3TurnEvent::Cancel, 20).unwrap(),
+        Rr3TurnState::Cancelled
+    );
+    assert_eq!(t.cancel_reason(), Some(Rr3CancelReason::User));
+    assert_eq!(t.tick(30), Rr3TurnTick::Idle);
+}
+
+#[test]
+fn retry_then_fail_on_cloud_stage() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentDone, 0).unwrap();
+    assert_eq!(t.stage(), Rr3Stage::Asr);
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::NetworkTimeout, 100).unwrap(),
+        Rr3TurnState::Recognizing
+    );
+    assert_eq!(t.attempts(), 1);
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::AsrBad, 200).unwrap(),
+        Rr3TurnState::Failed
+    );
+    assert_eq!(t.error(), Some(Rr3ErrorCode::AsrBad));
+}
+
+#[test]
+fn retry_budget_exhausted() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentDone, 0).unwrap();
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::RateLimited, 10).unwrap(),
+        Rr3TurnState::Recognizing
+    );
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::RateLimited, 20).unwrap(),
+        Rr3TurnState::Failed
+    );
+    assert_eq!(t.error(), Some(Rr3ErrorCode::RateLimited));
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::RateLimited, 30),
+        Err(Rr3TurnErr::Terminal)
+    );
+}
+
+#[test]
+fn non_retryable_stage_fails_immediately() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::SegmentOverflow, 10).unwrap(),
+        Rr3TurnState::Failed
+    );
+    assert_eq!(t.error(), Some(Rr3ErrorCode::SegmentOverflow));
+    assert_eq!(t.attempts(), 0);
+}
+
+#[test]
+fn stage_timeout_retries_then_fails() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
+    t.on_event(Rr3TurnEvent::SegmentDone, 0).unwrap();
+    assert_eq!(t.tick(Rr3Stage::Asr.budget_ms()), Rr3TurnTick::Retry);
+    assert_eq!(t.attempts(), 1);
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::AsrTimeout, 9_000).unwrap(),
+        Rr3TurnState::Failed
+    );
+    assert_eq!(t.error(), Some(Rr3ErrorCode::AsrTimeout));
+}
+
+#[test]
+fn non_retryable_stage_timeout_fails() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    assert_eq!(
+        t.tick(Rr3Stage::Wake.budget_ms()),
+        Rr3TurnTick::Failed(Rr3ErrorCode::Deadline)
+    );
+    assert_eq!(t.state(), Rr3TurnState::Failed);
+}
+
+#[test]
+fn error_classification_and_matrix_shape() {
+    assert!(Rr3ErrorCode::NetworkTimeout.retryable());
+    assert!(Rr3ErrorCode::Server5xx.retryable());
+    assert!(Rr3ErrorCode::RateLimited.retryable());
+    assert!(!Rr3ErrorCode::Quota.retryable());
+    assert!(!Rr3ErrorCode::LowBattery.retryable());
+    assert_eq!(
+        Rr3TurnState::ALL.iter().filter(|s| s.is_terminal()).count(),
+        3
+    );
+    assert_eq!(Rr3Stage::ALL.len(), 8);
+    assert!(Rr3Stage::Asr.retryable());
+    assert!(!Rr3Stage::Act.retryable());
+    assert!(CONTRACT.contains("esp32_classic = \"no_go\""));
+    assert!(CONTRACT.contains("k1_k3 = \"pending_hardware\""));
+}

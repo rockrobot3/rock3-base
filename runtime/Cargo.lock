@@ -295,6 +295,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rr-dialog-mech"
+version = "0.0.8"
+
+[[package]]
 name = "rr-hal"
 version = "0.0.8"
 dependencies = [

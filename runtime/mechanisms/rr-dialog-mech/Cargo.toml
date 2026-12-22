@@ -1,0 +1,12 @@
+[package]
+name = "rr-dialog-mech"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "对话轮次机制核：chain-contract FSM、阶段预算、取消/重试/错误分类（no_std，注入时钟）"
+
+[lib]
+name = "rr_dialog_mech"
+path = "src/lib.rs"
