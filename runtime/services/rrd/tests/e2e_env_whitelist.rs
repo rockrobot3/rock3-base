@@ -80,6 +80,7 @@ fn spawn_env_whitelist_enforced() {
             ("RR3_HAL_ALSA_DEVICE", "rr3"),
             ("RR3_HAL_SPI_DEVICE", "/dev/spidev0.0"),
             ("RR3_CLOUD_API_KEY", "test-key"),
+            ("RR3_PANEL_TOKEN_FILE", "/tmp/rr3-panel-token-test"),
             ("RR3_HAL_SIM_WAVE", "burst"),
         ],
     );
@@ -102,6 +103,7 @@ fn spawn_env_whitelist_enforced() {
         "RR3_HAL_ALSA_DEVICE=rr3",
         "RR3_HAL_SPI_DEVICE=/dev/spidev0.0",
         "RR3_CLOUD_API_KEY=test-key",
+        "RR3_PANEL_TOKEN_FILE=/tmp/rr3-panel-token-test",
         "RR3_HAL_SIM_WAVE=burst",
     ] {
         assert!(
