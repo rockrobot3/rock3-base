@@ -68,6 +68,9 @@ fn rr3_axis_swap(
     n: u64,
 ) -> Result<String, (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
+    let old = rr3_text_read(axis_path, RR3_TEXT_FILE_MAX)
+        .map_err(|e| invalid(format!("读轴档 {} 旧值失败: {e}", axis_path.display())))?;
+    super::plan::rr3_backup_file(axis_path, old.as_bytes())?;
     let tmp = rr3_axis_stage(profile, axis_path, n)?;
     let run = crate::axis_write::rr3_axis_write_run(&crate::axis_write::Rr3AxisWriteArgs {
         profile: profile.to_path_buf(),

@@ -335,6 +335,15 @@ fn axis_write_writer() {
     let after =
         std::fs::read_to_string(fx.dir.join("rock3-hardware/machines/axis/test-pan.toml")).unwrap();
     assert!(after.contains("current_ceil_ma = 700"), "{after}");
+    let bak = fx
+        .dir
+        .join("rock3-hardware/machines/axis/test-pan.toml.bak");
+    let old = std::fs::read_to_string(&bak).expect("轴档写前备份必须在");
+    assert!(old.contains("current_ceil_ma = 750"), "备份须为旧值: {old}");
+    assert!(
+        !old.contains("current_ceil_ma = 700"),
+        "备份不得含新值: {old}"
+    );
 }
 
 /// 候选档落位（批623）：住装配单目录的隐藏非 .toml 文件，不住世界可写的

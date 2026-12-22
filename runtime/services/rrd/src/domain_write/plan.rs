@@ -287,7 +287,7 @@ fn rr3_domain_commit(
     rr_ipc::rr3_stage_excl(&tmp, new_text.as_bytes(), 0o644)
         .map_err(|e| invalid(format!("写临时档 {} 失败: {e}", tmp.display())))?;
     let boot = rr3_commit_preboot(paths, &tmp)?;
-    rr3_commit_backup(paths, stem, text)?;
+    rr3_backup_file(&paths.profile, text.as_bytes())?;
     // 原子写回（机制单点 tmp→fsync→rename；失败清 tmp 旧档原封）
     crate::counters::rr3_atomic_store(&paths.profile, &tmp, new_text.as_bytes()).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -299,22 +299,34 @@ fn rr3_domain_commit(
     Ok(boot)
 }
 
-/// 落盘前备份旧档：`<stem>.toml.bak`（独占 tmp 过机制单点原子换），供写后
-/// 装载异常时人工/工具回滚。备份失败即拒写（旧档原封），不留无回滚退路的写。
+/// 落盘前备份旧档：`<name>.bak`（独占 tmp 过机制单点原子换），供写后装载异常
+/// 时人工/工具回滚。备份失败即拒写（旧档原封），不留无回滚退路的写。
 #[cfg(unix)]
-fn rr3_commit_backup(
-    paths: &Rr3DomainWritePaths,
-    stem: &str,
-    old: &str,
-) -> Result<(), (Rr3StatusCode, String)> {
+fn rr3_bak_paths(path: &Path) -> (PathBuf, PathBuf) {
+    (
+        PathBuf::from(format!("{}.bak", path.display())),
+        PathBuf::from(format!("{}.tmp-bak", path.display())),
+    )
+}
+
+#[cfg(unix)]
+pub(super) fn rr3_backup_file(path: &Path, old: &[u8]) -> Result<(), (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
-    let bak = paths.profile.with_file_name(format!("{stem}.toml.bak"));
-    let tmp = paths.profile.with_file_name(format!("{stem}.tmp-bak.toml"));
-    rr_ipc::rr3_stage_excl(&tmp, old.as_bytes(), 0o644)
-        .map_err(|e| invalid(format!("写备份临时档 {} 失败: {e}", tmp.display())))?;
-    crate::counters::rr3_atomic_store(&bak, &tmp, old.as_bytes()).map_err(|e| {
+    let (bak, tmp) = rr3_bak_paths(path);
+    rr3_stage_bak(&tmp, old)?;
+    crate::counters::rr3_atomic_store(&bak, &tmp, old).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         invalid(format!("旧档备份 {} 落盘失败: {e}", bak.display()))
+    })
+}
+
+#[cfg(unix)]
+fn rr3_stage_bak(tmp: &Path, old: &[u8]) -> Result<(), (Rr3StatusCode, String)> {
+    rr_ipc::rr3_stage_excl(tmp, old, 0o600).map_err(|e| {
+        (
+            Rr3StatusCode::Invalid,
+            format!("写备份临时档 {} 失败: {e}", tmp.display()),
+        )
     })
 }
 
