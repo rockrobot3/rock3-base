@@ -1,5 +1,19 @@
 # maskrom 烧录操作序（Radxa ZERO 3 / RK3566）
 
+## 0. 统一入口（rr3-flash）
+
+`rr3-flash` 已提供 RK3566 maskrom 适配（S44-2）；真板实烧与启动回执仍待硬件到货，
+本页保留手工兜底与逐条核对项：
+
+```sh
+rr3-flash plan  --target rk3566 --artifact image-manifest.toml --pubkey <hex>
+rr3-flash flash --target rk3566 --artifact image-manifest.toml --pubkey <hex> --yes
+rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0
+```
+
+清单需含 `loader` 制品（`rk3566_loader.bin`）与 `merged` 整盘镜像；`erase` 模式走
+`ef` + `reset`，`full` 模式走 `db` + `wl 0` + `reset`。
+
 > **档位**：文档本机收口；**每一步都未经实板执行**（硬件未采购，见
 > `rock3-docs/status.md`）。命令与偏移按 RK3566 通用流程书写，实板首次烧录时
 > 逐条回填核对结果。分区标签的唯一事实源：
