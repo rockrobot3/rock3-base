@@ -127,7 +127,7 @@ fn rr3_boot_try(
 }
 
 /// 旧档备份恢复 + 重试：备份缺失如实回原错，恢复失败点名，重试失败带因上抛。
-fn rr3_boot_rollback<T>(
+pub(super) fn rr3_boot_rollback<T>(
     profile: &Path,
     err: &str,
     retry: impl FnOnce() -> Result<T, String>,
@@ -361,28 +361,5 @@ fn rr3_notice_broken(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoo
         out.push(format!(
             "装配缺项 {module}：{msg}（该模块在册即 Degraded，不致命——修数据后重启 rrd 解除）"
         ));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn boot_rollback_restore() {
-        let dir = std::env::temp_dir().join(format!("rr3-boot-rb-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let profile = dir.join("test.toml");
-        std::fs::write(&profile, "bad =").unwrap();
-        std::fs::write(dir.join("test.toml.bak"), "good = 1\n").unwrap();
-        let out: Result<&str, String> = rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
-        assert_eq!(out.expect("备份在册应回滚并重试"), "ok");
-        assert_eq!(
-            std::fs::read_to_string(&profile).unwrap(),
-            "good = 1\n",
-            "旧档备份须原子写回装配单"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

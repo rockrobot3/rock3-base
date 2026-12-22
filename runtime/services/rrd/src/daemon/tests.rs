@@ -290,3 +290,39 @@ fn rr3_dep_facts(name: &str, provides: &[&str], requires: &[&str]) -> Rr3Manifes
         subscribes: Vec::new(),
     }
 }
+
+#[test]
+fn boot_rollback_restore() {
+    let dir = std::env::temp_dir().join(format!("rr3-boot-rb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = dir.join("test.toml");
+    std::fs::write(&profile, "bad =").unwrap();
+    std::fs::write(dir.join("test.toml.bak"), "good = 1\n").unwrap();
+    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+    assert_eq!(out.expect("备份在册应回滚并重试"), "ok");
+    assert_eq!(
+        std::fs::read_to_string(&profile).unwrap(),
+        "good = 1\n",
+        "旧档备份须原子写回装配单"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn boot_rollback_missing() {
+    let dir = std::env::temp_dir().join(format!("rr3-boot-rb-m-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = dir.join("test.toml");
+    std::fs::write(&profile, "bad =").unwrap();
+    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+    let e = out.expect_err("备份缺失必须回原错");
+    assert!(e.contains("无旧档备份可回滚"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(&profile).unwrap(),
+        "bad =",
+        "备份缺失不得改装配单"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
