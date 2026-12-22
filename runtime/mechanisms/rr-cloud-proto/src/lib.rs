@@ -17,6 +17,9 @@ use alloc::vec::Vec;
 
 use serde_json::{json, Value};
 
+pub mod policy;
+pub use policy::*;
+
 /// ASR 应答解析：坏 JSON / 缺 `text` 折 Err。
 pub fn rr3_asr_text(resp: &[u8]) -> Result<String, String> {
     let data: Value = serde_json::from_slice(resp).map_err(|e| format!("识别应答非 JSON: {e}"))?;

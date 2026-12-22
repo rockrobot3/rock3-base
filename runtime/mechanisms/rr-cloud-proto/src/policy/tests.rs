@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 云调用策略契约测试（S39-1）：重试/退避/超时/坏 JSON/取消/幂等正文。
+
+use alloc::collections::VecDeque;
+use alloc::rc::Rc;
+use alloc::vec;
+use core::cell::Cell;
+
+use super::*;
+
+struct MockT {
+    script: VecDeque<Result<Rr3CloudResp, Rr3TransportErr>>,
+    seen: Vec<(u8, Vec<u8>, u32)>,
+    trip: Option<Rc<Cell<bool>>>,
+}
+
+impl MockT {
+    fn new(script: Vec<Result<Rr3CloudResp, Rr3TransportErr>>) -> Self {
+        Self {
+            script: script.into_iter().collect(),
+            seen: Vec::new(),
+            trip: None,
+        }
+    }
+}
+
+impl Rr3Transport for MockT {
+    fn rr3_send(&mut self, req: &Rr3CloudReq) -> Result<Rr3CloudResp, Rr3TransportErr> {
+        self.seen
+            .push((req.attempt, req.body.clone(), req.timeout_ms));
+        if let Some(c) = &self.trip {
+            c.set(true);
+        }
+        self.script
+            .pop_front()
+            .unwrap_or(Err(Rr3TransportErr::Network("脚本耗尽".to_string())))
+    }
+}
+
+struct MockS {
+    slept: Vec<u32>,
+}
+
+impl MockS {
+    fn new() -> Self {
+        Self { slept: Vec::new() }
+    }
+}
+
+impl Rr3Sleeper for MockS {
+    fn rr3_sleep(&mut self, ms: u32) {
+        self.slept.push(ms);
+    }
+}
+
+struct MockC {
+    flag: Rc<Cell<bool>>,
+}
+
+impl MockC {
+    fn new() -> Self {
+        Self {
+            flag: Rc::new(Cell::new(false)),
+        }
+    }
+}
+
+impl Rr3Cancel for MockC {
+    fn rr3_cancelled(&self) -> bool {
+        self.flag.get()
+    }
+}
+
+fn ok(status: i32, body: &str) -> Result<Rr3CloudResp, Rr3TransportErr> {
+    Ok(Rr3CloudResp {
+        status,
+        body: body.as_bytes().to_vec(),
+    })
+}
+
+#[test]
+fn policy_default_and_backoff_cap() {
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    assert_eq!(p.max_attempts, 3);
+    assert_eq!(rr3_backoff_ms(&p, 1), 200);
+    assert_eq!(rr3_backoff_ms(&p, 2), 400);
+    assert_eq!(rr3_backoff_ms(&p, 3), 800);
+    let mut capped = p;
+    capped.max_backoff_ms = 500;
+    assert_eq!(rr3_backoff_ms(&capped, 3), 500);
+    assert_eq!(Rr3CloudPolicy::rr3_policy_new(0, 1234).max_attempts, 1);
+    assert_eq!(Rr3CloudPolicy::rr3_policy_new(0, 1234).timeout_ms, 1234);
+}
+
+#[test]
+fn retry_5xx_then_ok_same_body() {
+    let mut t = MockT::new(vec![ok(503, ""), ok(200, r#"{"ok":true}"#)]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_new(3, 900);
+    let r = rr3_cloud_call(&mut t, &p, "对话接口", b"{\"m\":1}", &c, &mut s).unwrap();
+    assert_eq!(r.status, 200);
+    assert_eq!(t.seen.len(), 2);
+    assert_eq!(t.seen[0].0, 1);
+    assert_eq!(t.seen[1].0, 2);
+    assert_eq!(t.seen[0].1, t.seen[1].1);
+    assert_eq!(t.seen[0].2, 900);
+    assert_eq!(s.slept, vec![200]);
+    assert_eq!(rr3_resp_json(&r).unwrap()["ok"], true);
+}
+
+#[test]
+fn rate_limit_exhausts_with_backoff() {
+    let mut t = MockT::new(vec![ok(429, ""), ok(429, ""), ok(429, "")]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    let e = rr3_cloud_call(&mut t, &p, "识别接口", b"x", &c, &mut s).unwrap_err();
+    assert_eq!(
+        e,
+        Rr3CloudErr::Http {
+            status: 429,
+            class: Rr3HttpClass::RateLimited
+        }
+    );
+    assert_eq!(t.seen.len(), 3);
+    assert_eq!(s.slept, vec![200, 400]);
+    assert!(rr3_err_text(&e).contains("429"));
+    assert!(rr3_err_text(&e).contains("限流"));
+}
+
+#[test]
+fn auth_fails_without_retry() {
+    let mut t = MockT::new(vec![ok(401, ""), ok(200, "")]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    let e = rr3_cloud_call(&mut t, &p, "合成接口", b"x", &c, &mut s).unwrap_err();
+    assert!(matches!(
+        e,
+        Rr3CloudErr::Http {
+            class: Rr3HttpClass::Auth,
+            ..
+        }
+    ));
+    assert_eq!(t.seen.len(), 1);
+    assert!(s.slept.is_empty());
+    assert!(rr3_err_text(&e).contains("鉴权失败"));
+}
+
+#[test]
+fn timeout_and_network_retryable() {
+    let mut t = MockT::new(vec![
+        Err(Rr3TransportErr::Timeout),
+        Err(Rr3TransportErr::Network("reset".to_string())),
+        ok(200, "{}"),
+    ]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    let r = rr3_cloud_call(&mut t, &p, "对话接口", b"x", &c, &mut s).unwrap();
+    assert_eq!(r.status, 200);
+    assert_eq!(s.slept, vec![200, 400]);
+    assert!(rr3_err_text(&Rr3CloudErr::Timeout).contains("超时"));
+    assert!(rr3_err_retryable(&Rr3CloudErr::Transport("e".to_string())));
+}
+
+#[test]
+fn bad_json_non_retryable() {
+    let r = Rr3CloudResp {
+        status: 200,
+        body: b"not json".to_vec(),
+    };
+    let e = rr3_resp_json(&r).unwrap_err();
+    assert!(matches!(e, Rr3CloudErr::BadJson(_)));
+    assert!(!rr3_err_retryable(&e));
+    assert!(rr3_err_text(&e).contains("非 JSON"));
+}
+
+#[test]
+fn cancel_before_start_and_during_retry() {
+    let mut t = MockT::new(vec![ok(200, "{}")]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    c.flag.set(true);
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    let e = rr3_cloud_call(&mut t, &p, "对话接口", b"x", &c, &mut s).unwrap_err();
+    assert_eq!(e, Rr3CloudErr::Cancelled);
+    assert!(t.seen.is_empty());
+
+    let mut t2 = MockT::new(vec![ok(503, ""), ok(200, "{}")]);
+    let c2 = MockC::new();
+    t2.trip = Some(c2.flag.clone());
+    let e2 = rr3_cloud_call(&mut t2, &p, "对话接口", b"x", &c2, &mut s).unwrap_err();
+    assert_eq!(e2, Rr3CloudErr::Cancelled);
+    assert_eq!(t2.seen.len(), 1);
+    assert!(s.slept.is_empty());
+}
+
+#[test]
+fn never_cancel_and_no_sleep_impls() {
+    assert!(!Rr3NeverCancel.rr3_cancelled());
+    Rr3NoSleep.rr3_sleep(10);
+    assert!(rr3_err_retryable(&Rr3CloudErr::Http {
+        status: 503,
+        class: Rr3HttpClass::Server
+    }));
+    assert!(!rr3_err_retryable(&Rr3CloudErr::Http {
+        status: 400,
+        class: Rr3HttpClass::Client
+    }));
+}
