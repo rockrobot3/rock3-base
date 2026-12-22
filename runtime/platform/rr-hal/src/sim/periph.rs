@@ -11,12 +11,14 @@ use crate::{Rr3HalError, Rr3SsidText};
 /// （angle_limit 来自模块 config），HAL 只如实记录。初始角 90°（中位）。
 pub struct Rr3SimServo {
     angle: Mutex<u16>,
+    stopped: std::sync::atomic::AtomicBool,
 }
 
 impl Rr3SimServo {
     pub fn rr3_sim_servo_new(initial_deg: u16) -> Self {
         Self {
             angle: Mutex::new(initial_deg),
+            stopped: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -24,16 +26,29 @@ impl Rr3SimServo {
     pub fn rr3_sim_servo_angle(&self) -> u16 {
         *self.angle.lock().unwrap_or_else(|p| p.into_inner())
     }
+
+    /// 停轴状态（S40-1 超时停轴断言用）
+    pub fn rr3_sim_servo_off(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl crate::Rr3PwmServo for Rr3SimServo {
     fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError> {
         *self.angle.lock().unwrap_or_else(|p| p.into_inner()) = deg;
+        self.stopped
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
     fn angle(&self) -> Result<u16, Rr3HalError> {
         Ok(self.rr3_sim_servo_angle())
+    }
+
+    fn stop(&mut self) -> Result<(), Rr3HalError> {
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 }
 

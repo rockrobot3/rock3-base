@@ -13,6 +13,8 @@ pub trait Rr3GpioOut {
 pub trait Rr3PwmServo {
     fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError>;
     fn angle(&self) -> Result<u16, Rr3HalError>;
+    /// 停轴（S40-1）：撤销 PWM 脉冲/请求释放，避免超时后继续保持力矩。
+    fn stop(&mut self) -> Result<(), Rr3HalError>;
 }
 
 /// 位置读数来源（批N3，全案 §1 坑 11：开环舵机的"位置"不是测量——任何把

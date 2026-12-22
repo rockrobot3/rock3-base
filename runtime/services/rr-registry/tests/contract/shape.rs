@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! append-only 形状守护：47 条主题三元组 pin、退役主题、全量 manifest 过契约。
+//! append-only 形状守护：48 条主题三元组 pin、退役主题、全量 manifest 过契约。
 
 use super::*;
 
 // ---------- 最终整枝评审 C2：append-only 的形状守护 ----------
 
-/// 注册表的全部 47 条 `(name, owner, kind)` 三元组。
+/// 注册表的全部 48 条 `(name, owner, kind)` 三元组。
 /// 顺序即 `rock3-contracts/messaging/topics.toml` 的登记顺序。
-const RR3_PINNED_TOPICS: [(&str, &str, &str); 47] = [
+const RR3_PINNED_TOPICS: [(&str, &str, &str); 48] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
     ("rr3-sense/env/temperature", "rr3-sense", "event"),
     ("rr3-sense/imu/state", "rr3-sense", "stream"),
     ("rr3-act/servo/command", "rr3-act", "request"),
     ("rr3-act/servo/state", "rr3-act", "stream"),
+    ("rr3-act/servo/event", "rr3-act", "event"),
     ("rr3-act/motor/reflex", "rr3-act", "notification"),
     ("rr3-act/led/effect", "rr3-act", "request"),
     ("rr3-interact/face/expression", "rr3-interact", "request"),
@@ -135,8 +136,8 @@ fn pin_kind_shape(topics: &[(String, String, String)]) {
     );
     assert_eq!(
         count("event"),
-        14,
-        "kind=event 的分布漂移（批844 12→14：append tts/start 与 tts/end）"
+        15,
+        "kind=event 的分布漂移（批844 12→14；S40-1 14→15：append servo/event）"
     );
     assert_eq!(count("stream"), 4, "kind=stream 的分布漂移");
     assert_eq!(count("notification"), 4, "kind=notification 的分布漂移");
@@ -148,7 +149,7 @@ fn pin_kind_shape(topics: &[(String, String, String)]) {
 }
 
 fn pin_triples(topics: &[(String, String, String)]) {
-    // 4) 47 条三元组逐条在册；配合下面的等长与唯一性，等价于"不多不少"
+    // 4) 48 条三元组逐条在册；配合下面的等长与唯一性，等价于"不多不少"
     for (name, owner, kind) in RR3_PINNED_TOPICS {
         assert!(
             topics
@@ -172,7 +173,7 @@ fn pin_triples(topics: &[(String, String, String)]) {
 }
 
 /// C2：把 `rock3-contracts/messaging/topics.toml` 的**形状**钉死——owner 数、topic 数、kind 分布，
-/// 以及全部 47 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
+/// 以及全部 48 条 `(name, owner, kind)` 三元组逐条在册（且不多不少）。
 ///
 /// 计数做成硬 pin 是**故意**的，不是"禁止 append"：契约只增不改，新增主题合法，
 /// 但必须是一次**有意识的编辑**——同一次改动里既要改 `rock3-contracts/messaging/topics.toml`，

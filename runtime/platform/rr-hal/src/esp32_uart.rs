@@ -120,6 +120,23 @@ impl Rr3PwmServo for Rr3Esp32UartServo {
         conn.rr3_ok();
         Ok(deg)
     }
+
+    fn stop(&mut self) -> Result<(), Rr3HalError> {
+        let mut conn = lock(&self.conn);
+        let result = conn.rr3_call(
+            RR3_SERVO_TOPIC,
+            &json!({ "axis": self.axis, "release": true }),
+        )?;
+        let released = result
+            .get("released")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !released {
+            return Err(Rr3HalError::Unsupported("外设桥未确认舵机释放"));
+        }
+        conn.rr3_ok();
+        Ok(())
+    }
 }
 
 /// 回显一致性：板侧生效角必须与设定角逐度一致（round-trip 判据的协议面）。

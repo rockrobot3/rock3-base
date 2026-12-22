@@ -32,6 +32,9 @@ impl Rr3PwmServo for Rr3UnavailableSource {
     fn angle(&self) -> Result<u16, Rr3HalError> {
         Err(Rr3HalError::Unsupported("placeholder/pwm"))
     }
+    fn stop(&mut self) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("placeholder/pwm/stop"))
+    }
 }
 
 impl Rr3AudioSource for Rr3UnavailableSource {
