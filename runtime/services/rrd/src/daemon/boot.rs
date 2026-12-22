@@ -3,7 +3,7 @@
 //! 独占绑定、计数持久化）在 [`super::runtime`]（批894 按职责拆出）。
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
@@ -74,8 +74,7 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
     let platform = crate::profile::rr3_platform_dir(&contracts);
     let machine_override = cfg.machine.as_deref();
     let (wiring, machine) = crate::wiring::rr3_wiring_locate(profile, machine_override)?;
-    let boot =
-        crate::profile::rr3_boot_inputs(profile, &slots, &roles, &devices, &wiring, &platform)?;
+    let boot = rr3_boot_try(profile, &slots, &roles, &devices, &wiring, &platform)?;
     // 日志环容量一次定格（批N5 件二 F-30）：装配单 [runtime].log_ring_cap；首份胜出。
     // 定格必须先于落盘通道开启（回填行数按真容量收），播报行随 notices 一起延后。
     let cap_set = crate::rr3_log_ring_cap_set(boot.log_ring_cap);
@@ -105,6 +104,55 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
         display_backend: boot.display_backend,
         tier: boot.platform_tier,
         chip: boot.platform_chip,
+    })
+}
+
+/// 装载失败自动回滚：首次装载失败且 `<装配单>.bak` 在册时原子恢复旧档并重试一次。
+fn rr3_boot_try(
+    profile: &Path,
+    slots: &Path,
+    roles: &Path,
+    devices: &Path,
+    wiring: &Path,
+    platform: &Path,
+) -> Result<crate::profile::Rr3ProfileBoot, String> {
+    let first = crate::profile::rr3_boot_inputs(profile, slots, roles, devices, wiring, platform);
+    if first.is_ok() {
+        return first;
+    }
+    let err = first.err().unwrap_or_default();
+    rr3_boot_rollback(profile, &err, || {
+        crate::profile::rr3_boot_inputs(profile, slots, roles, devices, wiring, platform)
+    })
+}
+
+/// 旧档备份恢复 + 重试：备份缺失如实回原错，恢复失败点名，重试失败带因上抛。
+fn rr3_boot_rollback<T>(
+    profile: &Path,
+    err: &str,
+    retry: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let bak = PathBuf::from(format!("{}.bak", profile.display()));
+    let Ok(old) = crate::read::rr3_text_read(&bak, crate::read::RR3_TEXT_FILE_MAX) else {
+        return Err(format!("{err}（无旧档备份可回滚: {}）", bak.display()));
+    };
+    rr3_boot_restore(profile, old.as_bytes())?;
+    crate::rr3_log(&format!(
+        "启动回滚：{} 装载失败（{err}），已恢复旧档备份 {} 并重试",
+        profile.display(),
+        bak.display()
+    ));
+    retry().map_err(|e| format!("启动回滚后仍装载失败: {e}"))
+}
+
+/// 旧档备份原子写回装配单（独占临时档 + 机制单点原子换）。
+fn rr3_boot_restore(profile: &Path, body: &[u8]) -> Result<(), String> {
+    let tmp = PathBuf::from(format!("{}.tmp-rollback", profile.display()));
+    rr_ipc::rr3_stage_excl(&tmp, body, 0o600)
+        .map_err(|e| format!("写回滚临时档 {} 失败: {e}", tmp.display()))?;
+    rr_ipc::persist::rr3_atomic_store(profile, &tmp, body).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("旧档备份写回 {} 失败: {e}", profile.display())
     })
 }
 
@@ -313,5 +361,28 @@ fn rr3_notice_broken(out: &mut Vec<String>, boot: &crate::profile::Rr3ProfileBoo
         out.push(format!(
             "装配缺项 {module}：{msg}（该模块在册即 Degraded，不致命——修数据后重启 rrd 解除）"
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_rollback_restore() {
+        let dir = std::env::temp_dir().join(format!("rr3-boot-rb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let profile = dir.join("test.toml");
+        std::fs::write(&profile, "bad =").unwrap();
+        std::fs::write(dir.join("test.toml.bak"), "good = 1\n").unwrap();
+        let out: Result<&str, String> = rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+        assert_eq!(out.expect("备份在册应回滚并重试"), "ok");
+        assert_eq!(
+            std::fs::read_to_string(&profile).unwrap(),
+            "good = 1\n",
+            "旧档备份须原子写回装配单"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
