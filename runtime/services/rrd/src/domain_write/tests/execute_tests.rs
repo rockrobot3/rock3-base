@@ -192,6 +192,10 @@ fn armed_shape_boot() {
     assert_eq!(v["effective"], "boot");
     let after = std::fs::read_to_string(&fx.paths.profile).unwrap();
     assert!(after.contains("armed = true"), "{after}");
+    let bak = fx.paths.profile.with_file_name("test.toml.bak");
+    let old = std::fs::read_to_string(&bak).expect("写前旧档备份必须在");
+    assert!(old.contains("armed = false"), "备份须为写前旧档: {old}");
+    assert!(!old.contains("armed = true"), "备份不得含新值: {old}");
     assert!(after.contains("evidence = \"实测/0001\""), "{after}");
 }
 
