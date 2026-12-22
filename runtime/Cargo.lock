@@ -297,6 +297,9 @@ dependencies = [
 [[package]]
 name = "rr-dialog-mech"
 version = "0.0.8"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "rr-hal"

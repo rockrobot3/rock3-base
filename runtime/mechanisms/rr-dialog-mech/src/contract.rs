@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! chain-contract 的常量投影：状态/阶段/事件/错误码与预算表（表驱动，零分支）。
 
-/// 轮次级整体 deadline（ms，契约 `limits.turn_deadline_ms`）。
-pub const TURN_DEADLINE_MS: u64 = 15_000;
-/// 取消传播预算（ms，契约 `limits.cancel_budget_ms`）。
-pub const CANCEL_BUDGET_MS: u64 = 200;
+include!("generated.rs");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -22,21 +19,6 @@ pub enum Rr3TurnState {
     Failed = 10,
     Cancelled = 11,
 }
-
-const STATE_NAMES: [&str; 12] = [
-    "Idle",
-    "Listening",
-    "Segmenting",
-    "Recognizing",
-    "Thinking",
-    "Speaking",
-    "Playing",
-    "Acting",
-    "VerifyingEffect",
-    "Done",
-    "Failed",
-    "Cancelled",
-];
 
 impl Rr3TurnState {
     pub const ALL: [Self; 12] = [
@@ -76,22 +58,6 @@ pub enum Rr3Stage {
     Complete = 7,
 }
 
-const STAGE_NAMES: [&str; 8] = [
-    "wake", "capture", "asr", "intent", "tts", "play", "act", "complete",
-];
-const STAGE_BUDGET_MS: [u64; 8] = [
-    2_000,
-    6_000,
-    8_000,
-    8_000,
-    8_000,
-    30_000,
-    5_000,
-    TURN_DEADLINE_MS,
-];
-const STAGE_ATTEMPTS: [u8; 8] = [1, 1, 2, 2, 2, 1, 1, 1];
-const STAGE_RETRY: [bool; 8] = [false, false, true, true, true, false, false, false];
-
 impl Rr3Stage {
     pub const ALL: [Self; 8] = [
         Self::Wake,
@@ -121,19 +87,31 @@ impl Rr3Stage {
     }
 
     pub fn timeout_code(self) -> Rr3ErrorCode {
-        const CODES: [Rr3ErrorCode; 8] = [
-            Rr3ErrorCode::Deadline,
-            Rr3ErrorCode::Deadline,
-            Rr3ErrorCode::AsrTimeout,
-            Rr3ErrorCode::LlmTimeout,
-            Rr3ErrorCode::TtsTimeout,
-            Rr3ErrorCode::Deadline,
-            Rr3ErrorCode::ActTimeout,
-            Rr3ErrorCode::Deadline,
-        ];
-        CODES[self as usize]
+        ALL_ERRORS[STAGE_TIMEOUT_IDX[self as usize] as usize]
     }
 }
+
+pub const ALL_ERRORS: [Rr3ErrorCode; 19] = [
+    Rr3ErrorCode::NetworkTimeout,
+    Rr3ErrorCode::Server5xx,
+    Rr3ErrorCode::RateLimited,
+    Rr3ErrorCode::AsrTimeout,
+    Rr3ErrorCode::TtsTimeout,
+    Rr3ErrorCode::LlmTimeout,
+    Rr3ErrorCode::AsrBad,
+    Rr3ErrorCode::ParseError,
+    Rr3ErrorCode::Quota,
+    Rr3ErrorCode::TtsUnsupported,
+    Rr3ErrorCode::NoSpeech,
+    Rr3ErrorCode::TooLong,
+    Rr3ErrorCode::Noise,
+    Rr3ErrorCode::SegmentOverflow,
+    Rr3ErrorCode::PlaybackFail,
+    Rr3ErrorCode::ActuatorRejected,
+    Rr3ErrorCode::ActTimeout,
+    Rr3ErrorCode::LowBattery,
+    Rr3ErrorCode::Deadline,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -150,22 +128,26 @@ pub enum Rr3TurnEvent {
     Cancel = 9,
 }
 
-const EVENT_NAMES: [&str; 10] = [
-    "wake",
-    "segment_start",
-    "segment_done",
-    "asr_done",
-    "intent_done",
-    "tts_done",
-    "play_done",
-    "act_done",
-    "verify_ok",
-    "cancel",
-];
-
 impl Rr3TurnEvent {
+    pub const ALL: [Self; 10] = [
+        Self::Wake,
+        Self::SegmentStart,
+        Self::SegmentDone,
+        Self::AsrDone,
+        Self::IntentDone,
+        Self::TtsDone,
+        Self::PlayDone,
+        Self::ActDone,
+        Self::VerifyOk,
+        Self::Cancel,
+    ];
+
     pub fn name(self) -> &'static str {
         EVENT_NAMES[self as usize]
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|e| e.name() == name)
     }
 }
 
@@ -193,32 +175,6 @@ pub enum Rr3ErrorCode {
     Deadline = 18,
 }
 
-const ERROR_NAMES: [&str; 19] = [
-    "network_timeout",
-    "server_5xx",
-    "rate_limited",
-    "asr_timeout",
-    "tts_timeout",
-    "llm_timeout",
-    "asr_bad",
-    "parse_error",
-    "quota",
-    "tts_unsupported",
-    "no_speech",
-    "too_long",
-    "noise",
-    "segment_overflow",
-    "playback_fail",
-    "actuator_rejected",
-    "act_timeout",
-    "low_battery",
-    "deadline",
-];
-const ERROR_RETRY: [bool; 19] = [
-    true, true, true, true, true, true, false, false, false, false, false, false, false, false,
-    false, false, false, false, false,
-];
-
 impl Rr3ErrorCode {
     pub fn name(self) -> &'static str {
         ERROR_NAMES[self as usize]
@@ -226,6 +182,10 @@ impl Rr3ErrorCode {
 
     pub fn retryable(self) -> bool {
         ERROR_RETRY[self as usize]
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        ALL_ERRORS.iter().copied().find(|e| e.name() == name)
     }
 }
 
@@ -236,8 +196,6 @@ pub enum Rr3CancelReason {
     Deadline = 1,
     Shutdown = 2,
 }
-
-const CANCEL_NAMES: [&str; 3] = ["user", "deadline", "shutdown"];
 
 impl Rr3CancelReason {
     pub fn name(self) -> &'static str {

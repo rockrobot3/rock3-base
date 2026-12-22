@@ -10,3 +10,6 @@ description = "对话轮次机制核：chain-contract FSM、阶段预算、取�
 [lib]
 name = "rr_dialog_mech"
 path = "src/lib.rs"
+
+[dev-dependencies]
+serde_json = "1"
