@@ -62,6 +62,7 @@ fn plan_rej_axis_key() {
         value: Rr3WriteValue::Num(1),
         evidence: Some("对拍/0001".to_string()),
         confirm: Some(true),
+        expected: None,
     };
     let (code, msg) = rr3_write_execute(&fx.paths, &p).expect_err("axis 键不配必须拒");
     assert_eq!(code, Rr3StatusCode::Invalid);
@@ -87,6 +88,7 @@ fn plan_rej_key_panic() {
         value: Rr3WriteValue::Num(1),
         evidence: None,
         confirm: Some(true),
+        expected: None,
     };
     let (code, msg) = rr3_domain_plan(&fx.paths, &p, &dom).expect_err("白名单外组合必须拒");
     assert_eq!(code, Rr3StatusCode::Invalid);

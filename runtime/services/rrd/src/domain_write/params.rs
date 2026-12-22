@@ -37,6 +37,8 @@ pub struct Rr3DomainWriteParams {
     /// 二次确认位（execute ①的门参数；parse 层不裁门——形状归 parse、门归门序）。
     /// 由 [`Rr3DomainWriteParams::confirm_from`] 从原始 params 提取。
     pub confirm: Option<bool>,
+    /// CAS 期望旧值（可选；给定时须与当前旧值相等，否则 Busy 冲突拒写）。
+    pub expected: Option<Value>,
 }
 
 /// params 拆包＋形状核（跨平台纯函数）。confirm 门不在本层（它是权限语义，
@@ -44,6 +46,7 @@ pub struct Rr3DomainWriteParams {
 pub fn rr3_write_parse(params: &Value) -> Result<Rr3DomainWriteParams, (Rr3StatusCode, String)> {
     let (target, name, key) = rr3_write_head(params)?;
     let value = rr3_write_value(params, target, &key)?;
+    let expected = rr3_write_expected(params, &value, &key)?;
     let evidence = params
         .get("evidence")
         .and_then(Value::as_str)
@@ -56,7 +59,47 @@ pub fn rr3_write_parse(params: &Value) -> Result<Rr3DomainWriteParams, (Rr3Statu
         value,
         evidence,
         confirm: None,
+        expected,
     })
+}
+
+/// CAS 期望旧值形状核（可选）：给定时须与目标键值型一致；缺省 = 不做版本比较。
+fn rr3_write_expected(
+    params: &Value,
+    value: &Rr3WriteValue,
+    key: &str,
+) -> Result<Option<Value>, (Rr3StatusCode, String)> {
+    let Some(v) = params.get("expected") else {
+        return Ok(None);
+    };
+    let ok = match value {
+        Rr3WriteValue::Bool(_) => v.is_boolean(),
+        Rr3WriteValue::Num(_) => v.as_u64().is_some_and(|n| n > 0),
+    };
+    if ok {
+        return Ok(Some(v.clone()));
+    }
+    Err((
+        Rr3StatusCode::Invalid,
+        format!("params.expected 形状不合（须为 {key} 旧值同型）"),
+    ))
+}
+
+/// CAS 版本比较：给定期望旧值时与当前旧值逐值相等，不符以 Busy 拒（并发冲突）。
+pub fn rr3_write_cas(
+    params: &Rr3DomainWriteParams,
+    old: &Value,
+) -> Result<(), (Rr3StatusCode, String)> {
+    let Some(exp) = &params.expected else {
+        return Ok(());
+    };
+    if exp != old {
+        return Err((
+            Rr3StatusCode::Busy,
+            format!("CAS 版本冲突：expected={exp} 与当前旧值 {old} 不符，请重读后再写"),
+        ));
+    }
+    Ok(())
 }
 
 /// params 三段拆包（target / name / key）：逐段形状核与文案归各自的取值函数。

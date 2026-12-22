@@ -122,6 +122,7 @@ fn rr3_write_domain(
 ) -> Result<Value, (Rr3StatusCode, String)> {
     let (text, dom) = rr3_domain_read(paths, params)?;
     let (old_value, updates, evidence) = rr3_domain_plan(paths, params, &dom)?;
+    rr3_write_cas(params, &old_value)?;
     let boot = rr3_domain_commit(paths, &text, params, &updates)?;
     let relogged = rr3_domain_relog(paths, &boot);
     let new_value = rr3_json_value(&params.value);

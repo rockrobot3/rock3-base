@@ -40,6 +40,7 @@ pub(super) fn rr3_write_axis(
         return Err(invalid("current_ceil_ma 要求正整数".to_string()));
     };
     let (axis_path, old, ev) = rr3_axis_write_prep(paths, params)?;
+    rr3_write_cas(params, &old)?;
     // 单键手术 → tmp 候选档 → 复用产线写入面（全判据＋原子落盘＋副本拒单点）
     let echo = rr3_axis_swap(&paths.profile, &axis_path, n)?;
     crate::rr3_log(&format!(

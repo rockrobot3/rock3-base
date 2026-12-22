@@ -241,6 +241,36 @@ fn armed_false_echo_none() {
     assert!(after.contains("evidence = \"none\""), "{after}");
 }
 
+/// S40-3b：CAS 期望旧值不符以 Busy 拒且旧档原封；匹配后放行。
+#[test]
+fn cas_expected_old() {
+    let fx = fixture();
+    write_evidence(&fx.dir, "实测", 1);
+    let before = std::fs::read_to_string(&fx.paths.profile).unwrap();
+    let mut p = rr3_write_parse(&json!({
+        "target": "domain", "name": "rail5v", "key": "severe_mv",
+        "value": 4300, "expected": 4300, "evidence": "实测/0001"
+    }))
+    .unwrap();
+    p.confirm = Some(true);
+    let (code, msg) = rr3_write_execute(&fx.paths, &p).expect_err("旧值不符必须冲突拒");
+    assert_eq!(code, Rr3StatusCode::Busy, "{msg}");
+    assert!(msg.contains("CAS 版本冲突"), "{msg}");
+    assert_eq!(
+        std::fs::read_to_string(&fx.paths.profile).unwrap(),
+        before,
+        "冲突不得改档"
+    );
+    let mut ok = rr3_write_parse(&json!({
+        "target": "domain", "name": "rail5v", "key": "severe_mv",
+        "value": 4300, "expected": 4400, "evidence": "实测/0001"
+    }))
+    .unwrap();
+    ok.confirm = Some(true);
+    let v = rr3_write_execute(&fx.paths, &ok).expect("旧值匹配应放行");
+    assert_eq!(v["new"], 4300);
+}
+
 /// 并发串行化（B38 审计）：两个不同键的写并发——执行段锁下两改都在，
 /// 无丢写、无候选 tmp 互踩（不加锁时候选档被对方先清后建，预核与提交
 /// 各读一份文本，偶发丢写）。窗口极窄，本用例是串行化回归钉不是竞态证明。
