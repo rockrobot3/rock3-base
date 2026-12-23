@@ -39,6 +39,8 @@ pub mod bindings;
 // Windows target 编不过（⑨-y 红根因）；audio_session/persist 无跨平台消费面，
 // 维持原门不动。
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub mod audit;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod evidence;
 pub mod framing;
 pub mod protocol;
