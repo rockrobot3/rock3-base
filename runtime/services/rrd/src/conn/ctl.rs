@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 
 // 执行面按职责拆出（批1212，守 ⑯ 的 400 行管理档）：接线住本册、执行住子模块。
+mod logs;
 mod ota;
 mod reboot;
 
@@ -29,7 +30,7 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
     [
         (Rr3RpcMethod::CtlStatus, |ctx, _| rr3_ctl_status(ctx)),
         (Rr3RpcMethod::CtlHealth, |ctx, _| rr3_ctl_health(ctx)),
-        (Rr3RpcMethod::CtlLogs, |_, p| rr3_ctl_logs(p)),
+        (Rr3RpcMethod::CtlLogs, |_, p| logs::rr3_ctl_logs(p)),
         // 运维计数读面（0.0.4 批B，Q1 裁定）：与 CtlHealth 分开——health 是心跳健康
         // 语义（watchdog 判活的输入），counters 是业务运维账（"机器慢先看数字"）。
         // 键 = `模块名/键`（模块自报归并）或 rrd 自有键（`boots` / `conn_refused`）；
@@ -258,98 +259,9 @@ fn rr3_ctl_health(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
 
 /// JSON-RPC 结果信封的最大字节数（id 取 `u64::MAX`、result 取 `{}` 的实测上界）。
 /// `ctl.logs` 的产侧上限检查必须把它一起扣掉（批618）：只量 `lines` 的值，会在
-/// 贴线时让信封把整帧顶过 1MiB——写侧回的是通用"超单帧上界"，读者看不到这里
-/// 给的缩小手段（`tail`/`prefix`）。本常量由 `result_env_fits` 用例对真实构造器钉住。
-const RR3_RPC_RESULT_MAX: usize = 64;
-
-/// ctl.logs 的应答臂：查询 + **单帧上限检查**。
-///
-/// 读侧有 1MiB 载荷帽（`RR3_FRAMING_PLEN_CAP_DEFAULT`），写侧原先不检查——而环容量
-/// 是装配单数据（`[runtime].log_ring_cap` 可调大），`tail=0`（不限）时一次查询就可能
-/// 拼出超帽应答：客户端只看到"帧太长"，查不出是该缩小范围。这里在产侧当场拒并点名
-/// 两条缩小手段，口径与参数坏形一致（fail-closed + 说清怎么做）。
-fn rr3_ctl_logs(params: &Value) -> Result<Value, (Rr3StatusCode, String)> {
-    let (prefix, tail) = rr3_log_args(params)?;
-    let v = json!({ "lines": rr3_log_query(&prefix, tail) });
-    let limit = rr_ipc::RR3_FRAMING_PLEN_CAP_DEFAULT
-        - rr_ipc::RR3_BODY_TYPE_PREFIX_LEN
-        - RR3_RPC_RESULT_MAX;
-    let bytes = v.to_string().len();
-    if bytes > limit {
-        return Err((
-            Rr3StatusCode::Invalid,
-            format!(
-                "ctl.logs 应答 {bytes}B 超出单帧上限（{limit}B，已扣类型前缀与 JSON-RPC 信封）：用 tail=<n> 或 prefix=<子串> 缩小范围"
-            ),
-        ));
-    }
-    Ok(v)
-}
-
-/// ctl.logs 参数（均可选）：`prefix` 子串过滤（空 = 不过滤），`tail` 尾行数
-/// （0 = 不限）。坏形 fail-closed 拒——把输错的过滤条件静默折默认，会把
-/// "参数写错"伪装成"没有匹配行"，排障时最贵的一类假象。
-fn rr3_log_args(params: &Value) -> Result<(String, usize), (Rr3StatusCode, String)> {
-    let prefix = match params.get("prefix") {
-        None => String::new(),
-        Some(v) => {
-            let Some(s) = v.as_str() else {
-                return Err((
-                    Rr3StatusCode::Invalid,
-                    format!("ctl.logs prefix 应为字符串，收到 {v}"),
-                ));
-            };
-            s.to_string()
-        }
-    };
-    let tail = match params.get("tail") {
-        None => 0,
-        Some(v) => {
-            let Some(n) = v.as_u64() else {
-                return Err((
-                    Rr3StatusCode::Invalid,
-                    format!("ctl.logs tail 应为非负整数，收到 {v}"),
-                ));
-            };
-            usize::try_from(n).unwrap_or(usize::MAX)
-        }
-    };
-    Ok((prefix, tail))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// ctl.logs 参数：缺省合法；坏形 fail-closed 拒（不静默折默认）。
-    #[test]
-    fn log_def_bad_shapes() {
-        let (p, t) = rr3_log_args(&json!({})).expect("全缺省合法");
-        assert!(p.is_empty() && t == 0);
-        let (p, t) = rr3_log_args(&json!({"prefix": "启动摘要", "tail": 3})).expect("正例");
-        assert_eq!((p.as_str(), t), ("启动摘要", 3));
-        assert!(
-            rr3_log_args(&json!({"prefix": 1})).is_err(),
-            "prefix 非串须拒"
-        );
-        assert!(rr3_log_args(&json!({"tail": -1})).is_err(), "tail 负数须拒");
-        assert!(
-            rr3_log_args(&json!({"tail": "x"})).is_err(),
-            "tail 非数须拒"
-        );
-    }
-
-    /// 信封预留不得低估真实构造（id 取最大、result 取空对象）：低估会让贴线应答
-    /// 绕过 ctl.logs 的缩小提示，落到写侧的通用超帽错误。
-    #[test]
-    fn result_env_fits() {
-        let env = rr3_rpc_build_result(u64::MAX, &json!({}));
-        assert!(
-            env.len() <= RR3_RPC_RESULT_MAX,
-            "信封 {}B 超过预留 {RR3_RPC_RESULT_MAX}B",
-            env.len()
-        );
-    }
 
     /// 分派表与 ctl 白名单同集：表键全是 ctl、白名单每条都在表里、无重复键。
     /// 只加白名单而忘了表时，运行期会落到 None 臂并回"只接受 rr3.ctl.*"——对真正的

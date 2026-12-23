@@ -15,9 +15,13 @@ use crate::rr3_lock;
 #[cfg(unix)]
 mod sink;
 #[cfg(unix)]
+mod unit;
+#[cfg(unix)]
 pub(crate) use sink::{rr3_log_dir_ensure, rr3_log_rotate};
 #[cfg(unix)]
 pub use sink::{rr3_log_sink_info, rr3_log_sink_set, rr3_unit_log_dir};
+#[cfg(unix)]
+pub use unit::rr3_unit_log_read;
 
 /// 行字节（单点）：文本 + 换行一次成片。**分行两次 write 会在多线程日志下交错**
 /// （A 行头 + B 行头 + 两个换行 ⇒ 排障看到被吞并的半行），且每次 write 各自
