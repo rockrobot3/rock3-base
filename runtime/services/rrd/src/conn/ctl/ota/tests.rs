@@ -162,7 +162,7 @@ fn ota_args_assembly() {
 
 /// 路径穿越：含 `..` 分量直接 Invalid 拒（不交给规范化兜底）。
 #[test]
-fn ota_reject_path_traversal() {
+fn ota_bad_path() {
     let f = TrustFix::new("traversal");
     let mut bad = f.base();
     bad["bootconf"] = json!(format!("{}/../etc/extlinux.conf", f.p("boot")));
@@ -177,7 +177,7 @@ fn ota_reject_path_traversal() {
 /// 符号链接逃逸：受控目录内软链指向目录外 → resolve 后前缀不符即拒。
 #[cfg(unix)]
 #[test]
-fn ota_reject_symlink_escape() {
+fn ota_bad_link() {
     let f = TrustFix::new("symlink");
     let outside = f.root.join("outside.pub");
     fs::write(&outside, b"self-signed").unwrap();
@@ -195,7 +195,7 @@ fn ota_reject_symlink_escape() {
 
 /// 自签公钥：客户端可写目录不在受控密钥表 / 受控目录可被组其他写 → 拒。
 #[test]
-fn ota_reject_self_signed_pub() {
+fn ota_bad_pub() {
     let f = TrustFix::new("pub");
     let outside = f.root.join("client-writable.pub");
     fs::write(&outside, b"self-signed").unwrap();
@@ -229,7 +229,7 @@ fn ota_reject_self_signed_pub() {
 
 /// URL：scheme 只收 https，host 必须在装配数据允许表内。
 #[test]
-fn ota_reject_bad_url() {
+fn ota_bad_url() {
     let f = TrustFix::new("url");
     for (url, needle) in [
         ("http://example.test/ota", "https://"),
@@ -249,7 +249,7 @@ fn ota_reject_bad_url() {
 
 /// 伪造 cmdline 与任意普通文件槽位：均 Invalid 拒，目标文件零字节改动。
 #[test]
-fn ota_reject_fake_cmdline_and_slot_file() {
+fn ota_fake_slot() {
     let f = TrustFix::new("cmdline-slot");
     let fake = f.root.join("fake.cmdline");
     fs::write(&fake, b"root=LABEL=rr_a rootwait\n").unwrap();
@@ -278,7 +278,7 @@ fn ota_reject_fake_cmdline_and_slot_file() {
 
 /// 空信任表（装配数据未注入）一律 fail-closed 拒，不以默认值放行。
 #[test]
-fn ota_empty_trust_fail_closed() {
+fn ota_no_trust() {
     let f = TrustFix::new("empty");
     let (code, msg) = rr3_ota_args_with(&f.base(), &Rr3OtaTrust::default()).unwrap_err();
     assert_eq!(code, Rr3StatusCode::Invalid);
