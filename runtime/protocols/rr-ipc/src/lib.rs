@@ -42,6 +42,7 @@ pub mod bindings;
 pub mod evidence;
 pub mod framing;
 pub mod protocol;
+pub mod redact;
 pub mod url;
 // 板面音频会话握手（A 批 c2 上提单点）：Rr3UartConn 同径 cfg 门（linux/macos）。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -90,6 +91,7 @@ pub use protocol::header::{
     Rr3HdrError, Rr3Header, Rr3PayloadType, Rr3StatusCode, MAGIC, MAX_PAYLOAD_LEN,
     RR3_IPC_HDR_SIZE,
 };
+pub use redact::rr3_redact_secrets;
 // 窄缝与帧缓冲（no_std 可达，无条件导出）；帧数据形状（Rr3Frame / 编码）住
 // protocol::wire；io 半边（读写）依赖 std::io，随门控。
 pub use protocol::wire::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
