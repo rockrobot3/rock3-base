@@ -78,12 +78,15 @@ pub fn rr3_spawn_supervisor(
         );
         loop {
             let at = Instant::now();
-            let keep = rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due);
+            let (keep, booted) =
+                rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due);
             // 现行欠账三格（批1212）：摘要行与 ctl.status 同一份事实——摘要给人翻日志，
             // status 给手上有总线的人，两边不许各数各的。
             let sizes = (jobs.len(), children.len(), due.len());
             counts::rr3_sup_counts_set(sizes);
-            note.rr3_note_feed(at, at.elapsed(), sizes, &shared, t0);
+            // boot 拍含六模块进程创建，不计入稳态最慢一拍（boot 延迟另有 boot_spawn6_ms）
+            let spent = if booted { Duration::ZERO } else { at.elapsed() };
+            note.rr3_note_feed(at, spent, sizes, &shared, t0);
             if !keep {
                 break;
             }
@@ -105,7 +108,7 @@ fn rr3_sweep_wait(due: &[(Instant, Rr3RestartPlan)], sweep: Duration) -> Duratio
     sweep.min(at.saturating_duration_since(Instant::now()))
 }
 
-/// supervisor 一拍：收件 → 扫尸 → 到期执行。返回 false = 投递方已断，收摊退出。
+/// supervisor 一拍：收件 → 扫尸 → 到期执行。返回 `(继续运行, 本拍含 boot 投递)`。
 fn rr3_super_tick(
     rx: &Receiver<Rr3SuperMsg>,
     sweep: Duration,
@@ -113,12 +116,14 @@ fn rr3_super_tick(
     jobs: &mut BTreeMap<String, Rr3SpawnJob>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
-) -> bool {
+) -> (bool, bool) {
     let wait = rr3_sweep_wait(due, sweep);
     // 一次收件即一拍：`Timeout` 就是"这一拍没信"（节拍本身）。
     let mut keep_running = true;
+    let mut booted = false;
     match rx.recv_timeout(wait) {
         Ok(Rr3SuperMsg::Boot(job)) => {
+            booted = true;
             // 先登记"我能起谁"再起第一世：`rr3_reap` 假定"children 有句柄时 jobs 必已有
             // 记录"就建立在这个顺序上（`children` 的键只可能来自这里）；万一不一致，
             // 收尸只点名跳过、不 panic（reap.rs 的防御分支，`reap_orphan_handle` 钉住）。
@@ -146,7 +151,7 @@ fn rr3_super_tick(
     }
     rr3_reap(ctx.shared, ctx.t0, jobs, children, due);
     rr3_fire_due(ctx, jobs, children, due);
-    keep_running
+    (keep_running, booted)
 }
 
 #[cfg(test)]
