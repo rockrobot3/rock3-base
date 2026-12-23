@@ -79,7 +79,7 @@ fn ok(status: i32, body: &str) -> Result<Rr3CloudResp, Rr3TransportErr> {
 }
 
 #[test]
-fn policy_default_and_backoff_cap() {
+fn policy_default_cap() {
     let p = Rr3CloudPolicy::rr3_policy_default();
     assert_eq!(p.max_attempts, 3);
     assert_eq!(rr3_backoff_ms(&p, 1), 200);
@@ -93,7 +93,7 @@ fn policy_default_and_backoff_cap() {
 }
 
 #[test]
-fn retry_5xx_then_ok_same_body() {
+fn retry_5xx_same_body() {
     let mut t = MockT::new(vec![ok(503, ""), ok(200, r#"{"ok":true}"#)]);
     let mut s = MockS::new();
     let c = MockC::new();
@@ -110,7 +110,7 @@ fn retry_5xx_then_ok_same_body() {
 }
 
 #[test]
-fn rate_limit_exhausts_with_backoff() {
+fn rate_limit_backoff() {
     let mut t = MockT::new(vec![ok(429, ""), ok(429, ""), ok(429, "")]);
     let mut s = MockS::new();
     let c = MockC::new();
@@ -130,7 +130,7 @@ fn rate_limit_exhausts_with_backoff() {
 }
 
 #[test]
-fn auth_fails_without_retry() {
+fn auth_fail_no_retry() {
     let mut t = MockT::new(vec![ok(401, ""), ok(200, "")]);
     let mut s = MockS::new();
     let c = MockC::new();
@@ -149,7 +149,7 @@ fn auth_fails_without_retry() {
 }
 
 #[test]
-fn timeout_and_network_retryable() {
+fn timeout_net_retry() {
     let mut t = MockT::new(vec![
         Err(Rr3TransportErr::Timeout),
         Err(Rr3TransportErr::Network("reset".to_string())),
@@ -166,7 +166,7 @@ fn timeout_and_network_retryable() {
 }
 
 #[test]
-fn bad_json_non_retryable() {
+fn bad_json_nonretry() {
     let r = Rr3CloudResp {
         status: 200,
         body: b"not json".to_vec(),
@@ -178,7 +178,7 @@ fn bad_json_non_retryable() {
 }
 
 #[test]
-fn cancel_before_start_and_during_retry() {
+fn cancel_start_retry() {
     let mut t = MockT::new(vec![ok(200, "{}")]);
     let mut s = MockS::new();
     let c = MockC::new();
@@ -198,7 +198,7 @@ fn cancel_before_start_and_during_retry() {
 }
 
 #[test]
-fn never_cancel_and_no_sleep_impls() {
+fn never_cancel_impl() {
     assert!(!Rr3NeverCancel.rr3_cancelled());
     Rr3NoSleep.rr3_sleep(10);
     assert!(rr3_err_retryable(&Rr3CloudErr::Http {
