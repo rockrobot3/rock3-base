@@ -39,7 +39,7 @@ fn rr3_line_bytes(line: &str) -> Vec<u8> {
 /// 批N5 件二笔2（§17 运维留痕）：sink 已定格时同一行再同步 append 进
 /// `<socket>.log/rrd.log`——stdout/环/文件三面同源，重启回填见 [`rr3_log_backfill`]。
 pub fn rr3_log(msg: &str) {
-    let line = format!("rrd: {msg}");
+    let line = format!("rrd: {}", rr3_log_redact(msg));
     // **落盘先于 stdout**：stdout 是可观察面，文件是崩溃后的取证面——若先打 stdout，
     // "看到了这行"不等于"这行已在文件里"，关停/崩溃窗口会把已打过的行从取证面丢掉
     // （2026-11-17 macOS 腿实证：收尸行先到 stdout，紧随的 SIGTERM 让第二世回填缺行）。
@@ -52,6 +52,52 @@ pub fn rr3_log(msg: &str) {
     let _ = rr3_log_emit(&mut std::io::stdout(), &line);
     let mut ring = rr3_lock(rr3_log_ring());
     rr3_ring_push(&mut ring, line, rr3_log_ring_cap());
+}
+
+fn rr3_log_tok(tok: &str) -> String {
+    let lower = tok.to_ascii_lowercase();
+    for k in ["token", "password", "secret", "api_key"] {
+        let Some(pos) = lower.find(k) else {
+            continue;
+        };
+        let after = &tok[pos + k.len()..];
+        let trimmed = after.strip_prefix('"').unwrap_or(after);
+        let Some(rest) = trimmed
+            .strip_prefix('=')
+            .or_else(|| trimmed.strip_prefix(':'))
+        else {
+            continue;
+        };
+        let sep_end = tok.len() - rest.len();
+        return format!("{}***", &tok[..sep_end]);
+    }
+    tok.to_string()
+}
+
+const RR3_LOG_KEY: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+
+fn rr3_log_sk(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    let mut rest = msg;
+    while let Some(pos) = rest.find("sk-") {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos + 3..];
+        let n = tail.bytes().take_while(|b| RR3_LOG_KEY.contains(b)).count();
+        let (keep, cut) = if n < 6 { ("sk-", 0) } else { ("sk-***", n) };
+        out.push_str(keep);
+        rest = &tail[cut..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn rr3_log_redact(msg: &str) -> String {
+    let masked = rr3_log_sk(msg);
+    masked
+        .split(' ')
+        .map(rr3_log_tok)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// 打点限流判据（批679）：连续前 3 次全打，其后每 30 次留一条摘要。

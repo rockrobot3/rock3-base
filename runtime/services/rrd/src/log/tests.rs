@@ -7,6 +7,24 @@ use super::*;
 /// 打点限流判据（批679）：前 3 次全打、第 30/60… 次留摘要，其余静默——
 /// 低电期"拒绝 spawn"每 5s 一拍，没有这条时每个被扣模块 3.5 万行/天。
 #[test]
+fn log_redact_secrets() {
+    assert_eq!(
+        rr3_log_redact("key sk-abcdef123456 done"),
+        "key sk-*** done"
+    );
+    assert_eq!(
+        rr3_log_redact("token=abc password:xyz"),
+        "token=*** password:***"
+    );
+    assert_eq!(rr3_log_redact("\"secret\":\"v1\" ok"), "\"secret\":*** ok");
+    assert_eq!(
+        rr3_log_redact("sk-short token=***"),
+        "sk-short token=***",
+        "短串与已脱敏值幂等"
+    );
+}
+
+#[test]
 fn log_gate() {
     assert!(rr3_log_gate(0) && rr3_log_gate(1) && rr3_log_gate(2));
     assert!(!rr3_log_gate(3) && !rr3_log_gate(28));
