@@ -168,6 +168,15 @@ fn health_json_stable() {
 }
 
 #[test]
+fn health_json_sntp_unsynced() {
+    let mut sup = Rr3Supervisor::rr3_sup_new(cfg(), 0);
+    beat_all(&mut sup, 0);
+    let j = rr3_health_json(&sup.rr3_sup_health(), "unsynced");
+    assert!(j.contains("\"sntp\":\"unsynced\""), "{j}");
+    assert!(j.contains("\"shell\":\"on\""), "{j}");
+}
+
+#[test]
 fn state_cover_variants() {
     assert_eq!(rr3_state_word(Rr3TaskState::Starting), "starting");
     assert_eq!(rr3_state_word(Rr3TaskState::Running), "running");
