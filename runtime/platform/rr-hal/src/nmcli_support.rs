@@ -219,6 +219,29 @@ fn rr3_nm_pipes(
     }
 }
 
+/// 起 nmcli 子进程：ETXTBSY（26）为瞬态（测试刚写假脚本/并行负载），有界重试 2 次
+fn rr3_nm_spawn(nmcli: &Path, args: &[&str]) -> Result<std::process::Child, Rr3HalError> {
+    for tries in 0..3 {
+        let spawned = Command::new(nmcli)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        match spawned {
+            Ok(c) => return Ok(c),
+            Err(e) if tries < 2 && e.raw_os_error() == Some(26) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => {
+                return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
+                    &format!("起 nmcli 失败: {e}（NetworkManager/nmcli 不在位？）"),
+                )))
+            }
+        }
+    }
+    unreachable!()
+}
+
 /// 起一次 nmcli 子进程（terse 模式由调用方的 args 自带），带超时守护：
 /// spawn 后立即起两条读线程并发排空管道，再轮询 `try_wait`；到点 kill 并
 /// 显式回错（0.0.5 批I N-2）。超时分支回错即走，读线程按 deadline 自收敛
@@ -229,16 +252,7 @@ pub(crate) fn rr3_nm_run(
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, Rr3HalError> {
-    let mut child = Command::new(nmcli)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "起 nmcli 失败: {e}（NetworkManager/nmcli 不在位？）"
-            )))
-        })?;
+    let mut child = rr3_nm_spawn(nmcli, args)?;
     let deadline = Instant::now() + timeout;
     let drain_end = deadline.checked_add(timeout).unwrap_or(deadline);
     let (out_rx, err_rx) = rr3_nm_pipes(&mut child, drain_end)?;
