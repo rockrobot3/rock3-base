@@ -20,18 +20,16 @@ pub fn rr3_audit_dir_env() -> Option<PathBuf> {
     Some(PathBuf::from(format!("{bus}.log")))
 }
 
+const RR3_AUDIT_ESC: [(char, &str); 4] =
+    [('"', "\\\""), ('\\', "\\\\"), ('\n', "\\n"), ('\r', "\\r")];
+
 fn rr3_audit_escape(s: &str) -> String {
     let mut out = alloc::string::String::with_capacity(s.len() + 8);
     for c in s.chars() {
-        if c == '"' || c == '\\' {
-            out.push('\\');
-            out.push(c);
-        } else if c == '\n' {
-            out.push_str("\\n");
-        } else if c == '\r' {
-            out.push_str("\\r");
-        } else if c == '\t' {
+        if c == '\t' {
             out.push_str("\\t");
+        } else if let Some((_, rep)) = RR3_AUDIT_ESC.iter().find(|(k, _)| *k == c) {
+            out.push_str(rep);
         } else if c.is_control() {
             out.push(' ');
         } else {
@@ -100,6 +98,13 @@ pub fn rr3_audit_note(method: &str, ok: bool, code: i32, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_keeps_json() {
+        let line = rr3_audit_line("m", None, 8, true, 0, "a\"b\\c\nd\te\u{1}");
+        let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(v["detail"], "a\"b\\c\nd\te ");
+    }
 
     #[test]
     fn line_is_valid_json_and_redacted() {
