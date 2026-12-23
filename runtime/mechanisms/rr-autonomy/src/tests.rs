@@ -168,7 +168,7 @@ fn health_json_stable() {
 }
 
 #[test]
-fn health_json_sntp_unsynced() {
+fn sntp_unsynced_health() {
     let mut sup = Rr3Supervisor::rr3_sup_new(cfg(), 0);
     beat_all(&mut sup, 0);
     let j = rr3_health_json(&sup.rr3_sup_health(), "unsynced");
