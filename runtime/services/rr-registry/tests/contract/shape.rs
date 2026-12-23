@@ -7,7 +7,7 @@ use super::*;
 
 /// 注册表的全部 48 条 `(name, owner, kind)` 三元组。
 /// 顺序即 `rock3-contracts/messaging/topics.toml` 的登记顺序。
-const RR3_PINNED_TOPICS: [(&str, &str, &str); 48] = [
+const RR3_PINNED_TOPICS: [(&str, &str, &str); 49] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
     ("rr3-sense/env/temperature", "rr3-sense", "event"),
@@ -58,6 +58,7 @@ const RR3_PINNED_TOPICS: [(&str, &str, &str); 48] = [
     ("rr3-brain/model/list", "rr3-brain", "request"),
     ("rr3-brain/model/set", "rr3-brain", "request"),
     ("rr3-brain/model/test", "rr3-brain", "request"),
+    ("rr3-brain/turn/history", "rr3-brain", "request"),
     ("rr3-sense/ops/list", "rr3-sense", "request"),
     ("rr3-sentinel/diag/parity", "rr3-sentinel", "request"),
     // 批844 异步播放契约（2026-12-10）：起播回执 / 收口 / 停播三主题
