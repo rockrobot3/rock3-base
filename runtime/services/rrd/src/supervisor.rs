@@ -78,14 +78,18 @@ pub fn rr3_spawn_supervisor(
         );
         loop {
             let at = Instant::now();
-            let (keep, booted) =
+            let (keep, spawned, work) =
                 rr3_super_tick(&rx, sweep, &ctx, &mut jobs, &mut children, &mut due);
             // 现行欠账三格（批1212）：摘要行与 ctl.status 同一份事实——摘要给人翻日志，
             // status 给手上有总线的人，两边不许各数各的。
             let sizes = (jobs.len(), children.len(), due.len());
             counts::rr3_sup_counts_set(sizes);
-            // 含进程创建（boot/崩溃重启）的拍不计入稳态最慢一拍，另有 boot/restart 指标
-            let spent = if booted { Duration::ZERO } else { at.elapsed() };
+            // 含进程创建的拍不计入稳态最慢一拍；稳态拍只算处理耗时（不含 recv_timeout 等待）
+            let spent = if spawned {
+                Duration::ZERO
+            } else {
+                sweep + work
+            };
             note.rr3_note_feed(at, spent, sizes, &shared, t0);
             if !keep {
                 break;
@@ -116,7 +120,7 @@ fn rr3_super_tick(
     jobs: &mut BTreeMap<String, Rr3SpawnJob>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
-) -> (bool, bool) {
+) -> (bool, bool, Duration) {
     let wait = rr3_sweep_wait(due, sweep);
     // 一次收件即一拍：`Timeout` 就是"这一拍没信"（节拍本身）。
     let mut keep_running = true;
@@ -149,9 +153,10 @@ fn rr3_super_tick(
             keep_running = false;
         }
     }
+    let work_at = Instant::now();
     rr3_reap(ctx.shared, ctx.t0, jobs, children, due);
     let spawned = rr3_fire_due(ctx, jobs, children, due);
-    (keep_running, booted || spawned)
+    (keep_running, booted || spawned, work_at.elapsed())
 }
 
 #[cfg(test)]
