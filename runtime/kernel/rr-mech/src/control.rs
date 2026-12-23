@@ -163,6 +163,10 @@ impl Rr3LowGate {
         flip
     }
 
+    pub fn rr3_low_gate_armed(&self) -> bool {
+        self.armed
+    }
+
     pub fn rr3_low_gate_blocked(&self) -> bool {
         self.blocked
     }
