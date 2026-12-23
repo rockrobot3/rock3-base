@@ -152,7 +152,7 @@ fn v(items: &[&str]) -> Vec<String> {
 
 /// 正例：下载三件套并验签落盘，落盘内容逐字节一致。
 #[test]
-fn fetch_ok_lands_verified_files() {
+fn fetch_ok_lands() {
     let fx = rr3_fixture("ok", "0.0.9", false);
     let srv = Rr3Srv::rr3_new(fx.files.clone());
     let out = fx.dir.join("out");
@@ -187,7 +187,7 @@ fn fetch_ok_lands_verified_files() {
 
 /// 版本错配：URL 按 0.0.9 取文件，但 manifest 签的是 0.0.8 → 拒。
 #[test]
-fn fetch_rejects_version_mismatch() {
+fn fetch_bad_ver() {
     let fx = rr3_fixture("vmis", "0.0.8", false);
     // 把 0.0.8 的制品文件改名成 0.0.9 的 URL 名（内容仍是 0.0.8 签名）
     let renamed: Vec<(String, Vec<u8>)> = fx
@@ -221,7 +221,7 @@ fn fetch_rejects_version_mismatch() {
 
 /// 镜像篡改：签名/ manifest 都真，但镜像多一字节 → 摘要核对拒。
 #[test]
-fn fetch_rejects_tampered_image() {
+fn fetch_tampered() {
     let fx = rr3_fixture("tamper", "0.0.9", true);
     let srv = Rr3Srv::rr3_new(fx.files.clone());
     let out = fx.dir.join("out");
@@ -246,7 +246,7 @@ fn fetch_rejects_tampered_image() {
 
 /// URL 形制：只收 http/https（用法错 exit 2，不发网络）。
 #[test]
-fn fetch_rejects_bad_scheme() {
+fn fetch_bad_scheme() {
     let args = v(&[
         "--url",
         "ftp://example.invalid/x",
@@ -271,7 +271,7 @@ fn fetch_rejects_bad_scheme() {
 
 /// 404：服务端缺文件即拒并点名 HTTP 状态。
 #[test]
-fn fetch_rejects_http_404() {
+fn fetch_http_404() {
     let fx = rr3_fixture("404", "0.0.9", false);
     let srv = Rr3Srv::rr3_new(Vec::new());
     let out = fx.dir.join("out");
@@ -296,7 +296,7 @@ fn fetch_rejects_http_404() {
 
 /// 字节上限：流式读到超限即断并清 `.part`，不留半截文件。
 #[test]
-fn download_rejects_over_cap() {
+fn dl_over_cap() {
     let fx = rr3_fixture("cap", "0.0.9", false);
     let srv = Rr3Srv::rr3_new(fx.files.clone());
     let a = Rr3OnlineArgs {
@@ -326,7 +326,7 @@ fn download_rejects_over_cap() {
 
 /// online-upgrade 缺 --confirm：在碰网络前以用法错拒（exit 2）。
 #[test]
-fn online_upgrade_requires_confirm() {
+fn upgrade_confirm() {
     let args = v(&[
         "--url",
         "http://127.0.0.1:1",
@@ -360,7 +360,7 @@ fn online_upgrade_requires_confirm() {
 
 /// 生产信任面负例：http 拒、未知 host 拒、客户端可写目录公钥拒；受控 host 正例过。
 #[test]
-fn trust_rejects_prod_scheme_host_and_pub() {
+fn trust_bad_prod() {
     let trust = Rr3FetchTrust {
         hosts: vec!["ghcr.io".into()],
         allow_http: false,
@@ -378,7 +378,7 @@ fn trust_rejects_prod_scheme_host_and_pub() {
 
 /// online-upgrade 拒 --out-dir（临时目录由工具独占管理）。
 #[test]
-fn online_upgrade_rejects_out_dir() {
+fn upgrade_bad_dir() {
     let args = v(&["--out-dir", "/tmp/x"]);
     let (msg, code) = rr3_cmd_online(&args).expect_err("--out-dir 必须拒");
     assert_eq!(code, ExitCode::from(2));
