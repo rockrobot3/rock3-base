@@ -17,7 +17,7 @@
 use std::format;
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::string::String;
 
 /// 原子写序：tmp 写全量 → fsync → rename（同目录原子覆盖）。任何一步失败都
@@ -112,6 +112,38 @@ fn rr3_store_full(tmp: &Path, body: &[u8], mode: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// 路径字面追加后缀（`config.toml` → `config.toml.bak`；不用 with_extension）。
+fn rr3_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_os_string();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// 配置安全换写（S40-3g 通用入口）：旧新相同即 no-op（不动文件、不产 `.bak`）；
+/// 否则先原子写 `.bak` 旧全量，再原子换新，最后回读核对——回读不符或失败立即
+/// 原子恢复旧档并点名，不留半态。CAS 由调用方按各自键语义先核。
+pub fn rr3_cfg_swap(path: &Path, old_text: &str, new_text: &str) -> Result<(), String> {
+    if old_text == new_text {
+        return Ok(());
+    }
+    let bak = rr3_suffix(path, ".bak");
+    rr3_atomic_store(&bak, &rr3_suffix(path, ".bak.tmp"), old_text.as_bytes())
+        .map_err(|e| format!("写备份 {} 失败: {e}", bak.display()))?;
+    rr3_atomic_store(path, &rr3_suffix(path, ".tmp"), new_text.as_bytes())?;
+    match crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX) {
+        Ok(t) if t == new_text => Ok(()),
+        Ok(_) => rr3_swap_fail(path, old_text, "回读内容不符"),
+        Err(e) => rr3_swap_fail(path, old_text, &format!("回读失败: {e}")),
+    }
+}
+
+/// 换写回读失败面：原子恢复旧全量并带因点名（恢复本身失败也如实转达）。
+fn rr3_swap_fail(path: &Path, old_text: &str, reason: &str) -> Result<(), String> {
+    rr3_atomic_store(path, &rr3_suffix(path, ".tmp"), old_text.as_bytes())
+        .map_err(|e| format!("{reason}，且恢复旧档失败: {e}"))?;
+    Err(format!("{reason}，已原子恢复旧档"))
+}
+
 /// 父目录 fsync（机制）：rename 的目录项要在掉电后仍然成立，必须刷父目录。
 ///
 /// 错误交回调用方——**策略分属两侧**：通用落盘（[`rr3_store_perm`]）忽略它
@@ -128,6 +160,31 @@ pub fn rr3_sync_dir(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cfg_swap_keeps_bak() {
+        let dir = std::env::temp_dir().join(format!("rr3-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "v=1\n").unwrap();
+        rr3_cfg_swap(&path, "v=1\n", "v=2\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "v=2\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("config.toml.bak")).unwrap(),
+            "v=1\n"
+        );
+        rr3_cfg_swap(&path, "v=2\n", "v=2\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("config.toml.bak")).unwrap(),
+            "v=1\n",
+            "no-op 不得改写备份"
+        );
+        assert!(!dir.join("config.toml.tmp").exists());
+        let missing = dir.join("no-such").join("c.toml");
+        assert!(rr3_cfg_swap(&missing, "a", "b").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn store_cleans_tmp_ok() {
