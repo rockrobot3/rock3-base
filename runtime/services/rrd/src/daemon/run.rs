@@ -135,6 +135,7 @@ fn rr3_accept_ready(
         sup,
         ctr_store,
         counters_gate,
+        log_dir: crate::rr3_unit_log_dir(&cfg.socket),
     };
     // E-7 启动序：先全部装载，再交 rr-registry 仲裁，最后按裁定投递；边界日志与
     // boot 核对线程同段（`rr3_boot_start`），fatal 裁定直接向上抛（尚未进入 accept）。

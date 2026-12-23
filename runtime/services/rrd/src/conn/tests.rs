@@ -177,5 +177,6 @@ fn rr3_test_ctx() -> Rr3ConnCtx {
         counters_gate: Arc::new(Mutex::new(crate::counters::Rr3CountersGate::rr3_new(
             1000, 8,
         ))),
+        log_dir: std::env::temp_dir().join(format!("rr3-conn-test-{}", std::process::id())),
     }
 }

@@ -176,7 +176,6 @@ fn rr3_jobs_load(boot: &Rr3DaemonBoot) -> Vec<Rr3SpawnJob> {
     }
     jobs
 }
-
 /// accept 循环的共享面（一次构造，逐连接 clone）
 pub(super) struct Rr3AcceptCtx {
     pub(super) shared: Arc<Mutex<RrdRegistry>>,
@@ -186,8 +185,8 @@ pub(super) struct Rr3AcceptCtx {
     pub(super) sup: Rr3Supervisor,
     pub(super) ctr_store: Option<std::sync::mpsc::SyncSender<()>>,
     pub(super) counters_gate: Arc<Mutex<crate::counters::Rr3CountersGate>>,
+    pub(super) log_dir: std::path::PathBuf,
 }
-
 /// accept 主循环（永不返回）：持续性错误退避 200ms，满员退避 50ms，并发上限 64。
 pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> ! {
     const RR3_MAX_CONNS: usize = 64;
@@ -334,6 +333,7 @@ impl Rr3AcceptCtx {
             sup: self.sup.clone(),
             ctr_store: self.ctr_store.clone(),
             counters_gate: self.counters_gate.clone(),
+            log_dir: self.log_dir.clone(),
         }
     }
 }

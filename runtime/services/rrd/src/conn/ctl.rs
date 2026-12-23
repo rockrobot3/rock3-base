@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 
 // 执行面按职责拆出（批1212，守 ⑯ 的 400 行管理档）：接线住本册、执行住子模块。
+mod audit;
 mod logs;
 mod ota;
 mod reboot;
@@ -89,7 +90,9 @@ pub(super) fn rr3_serve_ctl(
     // 分派表键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
     let allowed = crate::supervisor::rr3_allowed_uids();
     let write_allowed = crate::supervisor::rr3_ctl_write_uids();
-    let result = match rr3_ctl_auth_check(&req.method, cred, allowed, &write_allowed) {
+    let auth = rr3_ctl_auth_check(&req.method, cred, allowed, &write_allowed);
+    let denied = auth.is_err();
+    let result = match auth {
         Ok(()) => rr3_ctl_call(ctx, &req),
         Err(e) => {
             rr3_log(&format!(
@@ -99,6 +102,15 @@ pub(super) fn rr3_serve_ctl(
             Err(e)
         }
     };
+    if rr3_ctl_is_write(&req.method) || denied {
+        audit::rr3_audit_write(
+            &ctx.log_dir,
+            req.method.as_str(),
+            cred.uid,
+            cred.pid,
+            &result,
+        );
+    }
     let payload = rr3_ctl_payload(req.id, &result);
     let sent = rr3_write(
         out,

@@ -85,6 +85,8 @@ pub struct Rr3ConnCtx {
     /// 运维计数合并写闸门（R26，批W3）：daemon 造一份、全连接共享（`Arc`）——
     /// 每条连接各持一份等于把 M 窗口放大 N 连接倍。
     pub counters_gate: Arc<Mutex<crate::counters::Rr3CountersGate>>,
+    /// 日志与审计目录（`<socket>.log`）：控制写操作审计尾落盘处（S37/S41-2）。
+    pub log_dir: std::path::PathBuf,
 }
 
 impl Rr3ConnCtx {
