@@ -14,7 +14,7 @@
 //! 对账不是安全面，不需要引入一个 crate 来证明 64 轮压缩写对了。实现住
 //! [`sha256`] 子模块，本文件只留记账/自检/应答与再导出。
 
-mod sha256;
+pub(crate) mod sha256;
 
 pub use sha256::{rr3_sha256, rr3_sha256_hex};
 
