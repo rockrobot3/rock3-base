@@ -136,11 +136,7 @@ fn rr3_wake_edit_dist(a: &str, b: &str) -> usize {
 /// 唤醒短语的前缀容错阈值（2026-10-31）：短语 ≤4 字容 1 字（ASR 同音/近音误识），
 /// 更长短语容 2 字。过松会把 "你好老师"（距离 2）之类日常短语误唤醒，故不全局放宽。
 fn rr3_wake_max_edits(phrase_chars: usize) -> usize {
-    if phrase_chars >= 6 {
-        2
-    } else {
-        1
-    }
+    1 + usize::from(phrase_chars >= 6)
 }
 
 /// 短语表逐条匹配，未中再走"你好"兜底（2026-10-31 用户裁定：云端 ASR 对"洛克"

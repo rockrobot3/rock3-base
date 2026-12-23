@@ -17,7 +17,7 @@ impl Rr3DoaTrack {
     /// `need` = 连续同档次数（0 按 1 处理）。
     pub const fn rr3_new(need: u8) -> Self {
         Self {
-            need: if need == 0 { 1 } else { need },
+            need: need | ((need == 0) as u8),
             bin: None,
             count: 0,
             fired: false,
