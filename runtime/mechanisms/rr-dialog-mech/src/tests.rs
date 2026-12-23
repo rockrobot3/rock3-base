@@ -21,7 +21,7 @@ const GOLDEN_QUOTA: &str =
     include_str!("../../../../../rock3-contracts/wire/golden/dialog-turn/quota.json");
 
 #[test]
-fn contract_matches_constants() {
+fn contract_constants() {
     assert!(CONTRACT.contains("contract = \"chain-contract\""));
     for s in Rr3TurnState::ALL {
         assert!(CONTRACT.contains(s.name()), "缺状态 {}", s.name());
@@ -72,7 +72,7 @@ fn contract_matches_constants() {
 }
 
 #[test]
-fn normal_turn_reaches_done() {
+fn turn_reaches_done() {
     let mut t = Rr3Turn::new(0);
     assert_eq!(t.state(), Rr3TurnState::Idle);
     let seq = [
@@ -128,7 +128,7 @@ fn normal_turn_reaches_done() {
 }
 
 #[test]
-fn illegal_transition_rejected() {
+fn illegal_transition() {
     let mut t = Rr3Turn::new(0);
     assert_eq!(
         t.on_event(Rr3TurnEvent::AsrDone, 10),
@@ -143,7 +143,7 @@ fn illegal_transition_rejected() {
 }
 
 #[test]
-fn deadline_cancels_turn() {
+fn deadline_cancels() {
     let mut t = Rr3Turn::new(0);
     assert_eq!(t.tick(TURN_DEADLINE_MS - 1), Rr3TurnTick::Idle);
     assert_eq!(
@@ -158,7 +158,7 @@ fn deadline_cancels_turn() {
 }
 
 #[test]
-fn user_cancel_wins_before_deadline() {
+fn cancel_wins_before() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 10).unwrap();
     assert_eq!(
@@ -170,7 +170,7 @@ fn user_cancel_wins_before_deadline() {
 }
 
 #[test]
-fn retry_then_fail_on_cloud_stage() {
+fn retry_fail_cloud() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
@@ -189,7 +189,7 @@ fn retry_then_fail_on_cloud_stage() {
 }
 
 #[test]
-fn retry_budget_exhausted() {
+fn retry_budget_out() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
@@ -210,7 +210,7 @@ fn retry_budget_exhausted() {
 }
 
 #[test]
-fn non_retryable_stage_fails_immediately() {
+fn nonretry_stage_fail() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
@@ -223,7 +223,7 @@ fn non_retryable_stage_fails_immediately() {
 }
 
 #[test]
-fn stage_timeout_retries_then_fails() {
+fn stage_timeout_retry() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
@@ -238,7 +238,7 @@ fn stage_timeout_retries_then_fails() {
 }
 
 #[test]
-fn non_retryable_stage_timeout_fails() {
+fn nonretry_timeout_fail() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     assert_eq!(
@@ -316,7 +316,7 @@ fn golden_run(raw: &str) -> Result<(), String> {
 }
 
 #[test]
-fn golden_vectors_match_fsm() {
+fn golden_fsm_match() {
     for (name, raw) in [
         ("normal", GOLDEN_NORMAL),
         ("failure", GOLDEN_FAILURE),
@@ -330,7 +330,7 @@ fn golden_vectors_match_fsm() {
 }
 
 #[test]
-fn error_classification_and_matrix_shape() {
+fn error_matrix_shape() {
     assert!(Rr3ErrorCode::NetworkTimeout.retryable());
     assert!(Rr3ErrorCode::Server5xx.retryable());
     assert!(Rr3ErrorCode::RateLimited.retryable());

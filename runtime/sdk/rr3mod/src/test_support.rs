@@ -192,7 +192,7 @@ fn rr3_prime_zero_trace(stream: &mut UnixStream) {
 /// 排空路预推帧（批974 负例夹具）：非 SEND 帧（合法 Event 载荷挂 RECV opcode，
 /// 主循环按 opcode 先行排空）+ SEND 坏 JSON 帧（rr3_frame_body 拒）——两条
 /// 静默排空路径各一例，serve 测试断言 `frame_skip_*` 计数各 1。
-fn rr3_prime_skip_frames(stream: &mut UnixStream) {
+fn rr3_prime_skip(stream: &mut UnixStream) {
     for (op, payload) in [
         (
             opcode::RECV,
@@ -270,7 +270,7 @@ fn fake_on_request(
             rr3_prime_frames(stream);
         }
         if skip_primed {
-            rr3_prime_skip_frames(stream);
+            rr3_prime_skip(stream);
         }
         if zero_trace {
             rr3_prime_zero_trace(stream);
