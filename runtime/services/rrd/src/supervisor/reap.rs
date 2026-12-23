@@ -79,10 +79,11 @@ pub(super) fn rr3_fire_due(
     jobs: &BTreeMap<String, Rr3SpawnJob>,
     children: &mut BTreeMap<String, Child>,
     due: &mut Vec<(Instant, Rr3RestartPlan)>,
-) {
+) -> bool {
     if due.is_empty() {
-        return;
+        return false;
     }
+    let mut spawned = false;
     let ready = rr3_due_ready(due);
     for plan in ready {
         // 硬规矩：`rr3_reg_live` 先 `let` 绑，绝不写进被匹配表达式/守卫（文件头那段）。
@@ -107,7 +108,9 @@ pub(super) fn rr3_fire_due(
             continue;
         };
         rr3_boot_spawn(ctx, children, due, &job, plan.attempt, plan.holds);
+        spawned = true;
     }
+    spawned
 }
 
 #[cfg(test)]

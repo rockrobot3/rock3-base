@@ -84,7 +84,7 @@ pub fn rr3_spawn_supervisor(
             // status 给手上有总线的人，两边不许各数各的。
             let sizes = (jobs.len(), children.len(), due.len());
             counts::rr3_sup_counts_set(sizes);
-            // boot 拍含六模块进程创建，不计入稳态最慢一拍（boot 延迟另有 boot_spawn6_ms）
+            // 含进程创建（boot/崩溃重启）的拍不计入稳态最慢一拍，另有 boot/restart 指标
             let spent = if booted { Duration::ZERO } else { at.elapsed() };
             note.rr3_note_feed(at, spent, sizes, &shared, t0);
             if !keep {
@@ -150,8 +150,8 @@ fn rr3_super_tick(
         }
     }
     rr3_reap(ctx.shared, ctx.t0, jobs, children, due);
-    rr3_fire_due(ctx, jobs, children, due);
-    (keep_running, booted)
+    let spawned = rr3_fire_due(ctx, jobs, children, due);
+    (keep_running, booted || spawned)
 }
 
 #[cfg(test)]
