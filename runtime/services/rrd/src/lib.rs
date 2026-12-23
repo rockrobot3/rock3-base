@@ -12,6 +12,7 @@ pub mod assembly;
 pub mod axis;
 pub mod axis_write;
 pub mod cfg_bak;
+pub mod cfg_read;
 pub mod cli;
 pub mod contracts;
 pub mod counters;

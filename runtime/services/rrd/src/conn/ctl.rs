@@ -23,8 +23,8 @@ mod reboot;
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
-/// 分派表的表型：方法变体 → 臂（九条 ctl 方法）。
-type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 9];
+/// 分派表的表型：方法变体 → 臂（十条 ctl 方法）。
+type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 10];
 
 /// ctl 分派表：键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
 fn rr3_ctl_arms() -> Rr3CtlTable {
@@ -68,6 +68,9 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         // 快照未在册由 run 薄壳如实拒（--manifest 调试路径无装配单可写）。
         (Rr3RpcMethod::CtlDomainSet, |_, p| {
             crate::domain_write::rr3_domain_write_run(p)
+        }),
+        (Rr3RpcMethod::CtlCfg, |_, _| {
+            Ok(crate::cfg_read::rr3_cfg_read_json())
         }),
     ]
 }
