@@ -72,9 +72,14 @@ pub fn rr3_audit_append(dir: &Path, line: &str) {
         .map(|m| m.len() >= RR3_AUDIT_MAX)
         .unwrap_or(false);
     if full {
+        let rot = dir.join(".audit.jsonl.rot");
         let old = dir.join("audit.jsonl.1");
-        let _ = std::fs::remove_file(&old);
-        let _ = std::fs::rename(&path, &old);
+        // 先原子认领（rename 源唯一成功）再归档：多进程同见"已满"时只有一个轮转者，
+        // 旧序"先删 .1 再改名"在认领失败时会先删掉上代归档，且并发删彼此的 .1。
+        if std::fs::rename(&path, &rot).is_ok() {
+            let _ = std::fs::remove_file(&old);
+            let _ = std::fs::rename(&rot, &old);
+        }
     }
     let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
@@ -125,5 +130,50 @@ mod tests {
         let mv: serde_json::Value = serde_json::from_str(module.trim()).unwrap();
         assert!(mv["uid"].is_null());
         assert_eq!(mv["ok"], true);
+    }
+
+    /// 满档轮转：旧代归档到 .1，新行落新档（先认领后归档，不删有效归档）。
+    #[test]
+    fn rotate_archives_generation() {
+        let dir = std::env::temp_dir().join(format!("rr3-audit-rot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = "a".repeat(RR3_AUDIT_MAX as usize);
+        std::fs::write(dir.join("audit.jsonl"), &body).unwrap();
+        rr3_audit_append(&dir, "fresh\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("audit.jsonl.1"))
+                .unwrap()
+                .len(),
+            RR3_AUDIT_MAX as usize,
+            "旧代完整归档"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("audit.jsonl")).unwrap(),
+            "fresh\n",
+            "新行落新档"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 认领失败（rot 路径被占）时不得动上代归档——旧序先删 .1 会直接丢一代审计。
+    #[test]
+    fn rotate_keeps_archive_on_claim_fail() {
+        let dir = std::env::temp_dir().join(format!("rr3-audit-rotc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("audit.jsonl.1"), "keep\n").unwrap();
+        std::fs::write(dir.join("audit.jsonl"), "x".repeat(RR3_AUDIT_MAX as usize)).unwrap();
+        std::fs::create_dir_all(dir.join(".audit.jsonl.rot")).unwrap();
+        rr3_audit_append(&dir, "new\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("audit.jsonl.1")).unwrap(),
+            "keep\n",
+            "认领失败不得删上代归档"
+        );
+        assert!(std::fs::read_to_string(dir.join("audit.jsonl"))
+            .unwrap()
+            .ends_with("new\n"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
