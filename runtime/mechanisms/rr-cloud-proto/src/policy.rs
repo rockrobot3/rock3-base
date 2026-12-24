@@ -16,6 +16,8 @@ pub const RR3_CLOUD_TIMEOUT_MS_DEFAULT: u32 = 15_000;
 pub const RR3_CLOUD_BACKOFF_MS_DEFAULT: u32 = 200;
 /// 默认退避上限（毫秒）。
 pub const RR3_CLOUD_BACKOFF_MAX_MS: u32 = 5_000;
+/// 退避分片粒度（毫秒）：长退避窗按片睡，片间查取消，急停不必等满窗。
+pub const RR3_SLEEP_STEP_MS: u32 = 50;
 
 /// HTTP 失败分类（决定是否可重试与提示口径）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,10 +247,15 @@ fn rr3_wait_retry(
     if attempt >= attempts {
         return Ok(());
     }
-    if cancel.rr3_cancelled() {
-        return Err(Rr3CloudErr::Cancelled);
+    let mut left = rr3_backoff_ms(policy, attempt);
+    while left > 0 {
+        if cancel.rr3_cancelled() {
+            return Err(Rr3CloudErr::Cancelled);
+        }
+        let step = left.min(RR3_SLEEP_STEP_MS);
+        sleeper.rr3_sleep(step);
+        left -= step;
     }
-    sleeper.rr3_sleep(rr3_backoff_ms(policy, attempt));
     Ok(())
 }
 

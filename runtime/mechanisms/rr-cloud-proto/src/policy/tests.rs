@@ -39,17 +39,24 @@ impl Rr3Transport for MockT {
 
 struct MockS {
     slept: Vec<u32>,
+    trip: Option<Rc<Cell<bool>>>,
 }
 
 impl MockS {
     fn new() -> Self {
-        Self { slept: Vec::new() }
+        Self {
+            slept: Vec::new(),
+            trip: None,
+        }
     }
 }
 
 impl Rr3Sleeper for MockS {
     fn rr3_sleep(&mut self, ms: u32) {
         self.slept.push(ms);
+        if let Some(c) = &self.trip {
+            c.set(true);
+        }
     }
 }
 
@@ -105,7 +112,7 @@ fn retry_5xx_same_body() {
     assert_eq!(t.seen[1].0, 2);
     assert_eq!(t.seen[0].1, t.seen[1].1);
     assert_eq!(t.seen[0].2, 900);
-    assert_eq!(s.slept, vec![200]);
+    assert_eq!(s.slept.iter().sum::<u32>(), 200, "退避总量守恒（分片睡）");
     assert_eq!(rr3_resp_json(&r).unwrap()["ok"], true);
 }
 
@@ -124,7 +131,7 @@ fn rate_limit_backoff() {
         }
     );
     assert_eq!(t.seen.len(), 3);
-    assert_eq!(s.slept, vec![200, 400]);
+    assert_eq!(s.slept.iter().sum::<u32>(), 600, "两次退避总量 200+400");
     assert!(rr3_err_text(&e).contains("429"));
     assert!(rr3_err_text(&e).contains("限流"));
 }
@@ -160,7 +167,7 @@ fn timeout_net_retry() {
     let p = Rr3CloudPolicy::rr3_policy_default();
     let r = rr3_cloud_call(&mut t, &p, "对话接口", b"x", &c, &mut s).unwrap();
     assert_eq!(r.status, 200);
-    assert_eq!(s.slept, vec![200, 400]);
+    assert_eq!(s.slept.iter().sum::<u32>(), 600, "两次退避总量 200+400");
     assert!(rr3_err_text(&Rr3CloudErr::Timeout).contains("超时"));
     assert!(rr3_err_retryable(&Rr3CloudErr::Transport("e".to_string())));
 }
@@ -195,6 +202,28 @@ fn cancel_start_retry() {
     assert_eq!(e2, Rr3CloudErr::Cancelled);
     assert_eq!(t2.seen.len(), 1);
     assert!(s.slept.is_empty());
+}
+
+/// 退避期间取消：分片休眠片间查取消，急停不必等满长退避窗。
+#[test]
+fn cancel_mid_backoff() {
+    let mut t = MockT::new(vec![ok(503, ""), ok(200, "{}")]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    s.trip = Some(c.flag.clone());
+    let p = Rr3CloudPolicy {
+        base_backoff_ms: 4_000,
+        max_backoff_ms: 5_000,
+        ..Rr3CloudPolicy::rr3_policy_default()
+    };
+    let e = rr3_cloud_call(&mut t, &p, "对话接口", b"x", &c, &mut s).unwrap_err();
+    assert_eq!(e, Rr3CloudErr::Cancelled);
+    assert_eq!(t.seen.len(), 1, "取消后不得再发起下一尝试");
+    let total: u32 = s.slept.iter().sum();
+    assert!(
+        total <= RR3_SLEEP_STEP_MS,
+        "退避首片后即响应取消，不等满 4000ms: slept={total}"
+    );
 }
 
 #[test]
