@@ -270,6 +270,33 @@ fn image_bound_mft() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 镜像路径为非普通文件（FIFO）时须立即拒，不得阻塞验签/升级链。
+#[cfg(unix)]
+#[test]
+fn image_fifo_rejected() {
+    let dir = tmp("fifo");
+    let img = dir.join("rr3-rootfs-rk3566-0.0.8.img");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&img)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p = img.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_image_digest(&p));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 镜像不得阻塞摘要扫描");
+    let e = got.expect_err("FIFO 必须拒读");
+    assert!(e.contains("不是普通文件"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn key_id_stable() {
     assert_eq!(rr3_key_id(&pubkey()), key_id());
