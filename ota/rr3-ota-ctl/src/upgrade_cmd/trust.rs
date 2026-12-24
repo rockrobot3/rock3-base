@@ -94,15 +94,17 @@ fn rr3_up_prefix(key: &str, resolved: &Path, dirs: &[PathBuf]) -> Result<(), (St
     )))
 }
 
-/// 槽位路径完整校验：词法 → 解析符号链接 → 验受控前缀。
+/// 槽位路径完整校验：词法 → 解析符号链接 → 验受控前缀；返回解析后的真实路径
+/// （调用方须按它打开设备——校验与打开同对象，防校验后链接重指向）。
 pub(super) fn rr3_up_dev_chk(
     key: &str,
     raw: &str,
     dirs: &[PathBuf],
-) -> Result<(), (String, ExitCode)> {
+) -> Result<PathBuf, (String, ExitCode)> {
     let p = rr3_up_lex(key, raw)?;
     let resolved = rr3_up_resolve(&p)?;
-    rr3_up_prefix(key, &resolved, dirs)
+    rr3_up_prefix(key, &resolved, dirs)?;
+    Ok(resolved)
 }
 
 /// 槽位设备来源：`--slot-dev <路径>` 与 `--dev-dir <目录>` 二选一（不缺省）。
@@ -115,11 +117,11 @@ pub(super) fn rr3_up_dev(
     let dev_dir = rr3_opt_arg(args, "--dev-dir").map_err(rr3_use)?;
     let dirs = rr3_up_dev_trust();
     match (&dev_path, &dev_dir) {
-        (Some(p), None) => rr3_up_dev_chk("slot_dev", p, &dirs).and_then(|()| {
-            slot::rr3_slot_dev_at_test(slot, Path::new(p), allow_regular).map_err(rr3_up_deny)
+        (Some(p), None) => rr3_up_dev_chk("slot_dev", p, &dirs).and_then(|resolved| {
+            slot::rr3_slot_dev_at_test(slot, &resolved, allow_regular).map_err(rr3_up_deny)
         }),
-        (None, Some(d)) => rr3_up_dev_chk("dev_dir", d, &dirs).and_then(|()| {
-            slot::rr3_slot_res_test(slot, Path::new(d), allow_regular).map_err(rr3_up_deny)
+        (None, Some(d)) => rr3_up_dev_chk("dev_dir", d, &dirs).and_then(|resolved| {
+            slot::rr3_slot_res_test(slot, &resolved, allow_regular).map_err(rr3_up_deny)
         }),
         _ => Err(rr3_use(
             "upgrade 的 --slot-dev 与 --dev-dir 必须二选一（显式设备路径，或按标签查目录）".into(),

@@ -308,6 +308,20 @@ fn upgrade_rejects_untrusted_dev_dir() {
     untouched(&f);
 }
 
+/// 槽位路径为符号链接时按解析目标验受控前缀（目标出受控目录即拒，不按链接位置放行）。
+#[cfg(unix)]
+#[test]
+fn upgrade_slot_link_outside_rej() {
+    let f = UpFix::new("dev-link");
+    let link = f.dir.join("link-b");
+    std::os::unix::fs::symlink("/etc/passwd", &link).unwrap();
+    let mut args = f.args();
+    let i = args.iter().position(|a| a == "--slot-dev").unwrap();
+    args[i + 1] = link.to_string_lossy().into_owned();
+    expect_rej(&args, "受控目录", 1);
+    untouched(&f);
+}
+
 /// 活动槽真值来源：客户端任意 cmdline 文件拒且点名来源校验；/proc/cmdline 放行。
 #[test]
 fn upgrade_cmdline_source_chk() {
