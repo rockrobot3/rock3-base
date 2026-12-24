@@ -16,14 +16,11 @@ use std::time::{Duration, Instant};
 /// 噪声，而出事时这行正是"距上次摘要多久没动静"的时间锚。
 pub const RR3_NOTE_MS_DEFAULT: u64 = 600_000;
 
-/// 窗口毫秒数（env `RR3_NOTE_MS`，非法值/未设回缺省，0 = 关闭）。
+/// 窗口毫秒数（env `RR3_NOTE_MS`，未设回缺省，非法值回落缺省并留痕，0 = 关闭）。
 /// 批715 起由 `RR3_SUPER_NOTE_MS` 改名：同一窗口口径扩到 watchdog，名字不再限定
 /// supervisor（旧名无外部使用者，改名不保留别名）。
 pub fn rr3_note_ms() -> u64 {
-    std::env::var("RR3_NOTE_MS")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(RR3_NOTE_MS_DEFAULT)
+    crate::envnum::rr3_env_num("RR3_NOTE_MS", RR3_NOTE_MS_DEFAULT)
 }
 
 /// 窗口计时器：`last` = 上次落行时刻；到期判定只读调用方给的 `now`。

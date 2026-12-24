@@ -17,6 +17,7 @@ pub mod cli;
 pub mod contracts;
 pub mod counters;
 pub mod domain_write;
+mod envnum;
 pub mod manifest;
 pub mod probe;
 pub mod profile;

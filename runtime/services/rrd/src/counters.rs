@@ -143,20 +143,14 @@ const RR3_COUNTERS_FLUSH_MS_DEFAULT: u64 = 10_000;
 /// 拍数兜底缺省 64（高频心跳下 M 窗口拦不住，按拍数强制透一次）
 const RR3_COUNTERS_FLUSH_MAX_DEFAULT: u32 = 64;
 
-/// 合并写窗口毫秒数（env `RR3_COUNTERS_FLUSH_MS`，非法值/未设回缺省）
+/// 合并写窗口毫秒数（env `RR3_COUNTERS_FLUSH_MS`，未设回缺省，非法值回落并留痕）
 pub fn rr3_flush_ms() -> u64 {
-    std::env::var("RR3_COUNTERS_FLUSH_MS")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(RR3_COUNTERS_FLUSH_MS_DEFAULT)
+    crate::envnum::rr3_env_num("RR3_COUNTERS_FLUSH_MS", RR3_COUNTERS_FLUSH_MS_DEFAULT)
 }
 
-/// 拍数兜底（env `RR3_COUNTERS_FLUSH_MAX`，非法值/未设回缺省）
+/// 拍数兜底（env `RR3_COUNTERS_FLUSH_MAX`，未设回缺省，非法值回落并留痕）
 pub fn rr3_flush_max() -> u32 {
-    std::env::var("RR3_COUNTERS_FLUSH_MAX")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(RR3_COUNTERS_FLUSH_MAX_DEFAULT)
+    crate::envnum::rr3_env_num("RR3_COUNTERS_FLUSH_MAX", RR3_COUNTERS_FLUSH_MAX_DEFAULT)
 }
 
 /// 合并写节流闸门（R26）：只裁"何时落盘"，不动数据面（归并/快照仍在
