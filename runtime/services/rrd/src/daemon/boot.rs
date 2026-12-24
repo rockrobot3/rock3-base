@@ -153,15 +153,12 @@ fn rr3_boot_bak_read(bak: &Path) -> Result<String, String> {
         .map_err(|_| format!("无旧档备份可回滚: {}", bak.display()))
 }
 
-/// 旧档备份原子写回装配单（独占临时档 + 机制单点原子换）。
+/// 旧档备份原子写回装配单（独占临时档 + 机制单点原子换：独占建、写全、fsync、
+/// 换名、清残留全在 rr3_atomic_store 一条写序里；预建再写会白写一遍并白 fsync 一次）。
 fn rr3_boot_restore(profile: &Path, body: &[u8]) -> Result<(), String> {
     let tmp = PathBuf::from(format!("{}.tmp-rollback", profile.display()));
-    rr_ipc::rr3_stage_excl(&tmp, body, 0o600)
-        .map_err(|e| format!("写回滚临时档 {} 失败: {e}", tmp.display()))?;
-    rr_ipc::persist::rr3_atomic_store(profile, &tmp, body).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("旧档备份写回 {} 失败: {e}", profile.display())
-    })
+    rr_ipc::persist::rr3_atomic_store(profile, &tmp, body)
+        .map_err(|e| format!("旧档备份写回 {} 失败: {e}", profile.display()))
 }
 
 /// 降级派生面：原因表（单源）+ 缺格/装配缺项两集合的投影。
