@@ -20,4 +20,5 @@ rr-ipc = { path = "../rr-ipc" }
 # 不另引 hash crate。3.0 起依赖 curve25519-dalek 5.x——RUSTSEC-2026-0620
 # （AVX-512 后端标量乘缺陷）的 patched 线；3.0 无 `std` feature，只开 zeroize。
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+libc = "0.2"
 sha2 = "0.10"

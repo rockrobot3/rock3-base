@@ -338,6 +338,7 @@ name = "rr-ota"
 version = "0.0.8"
 dependencies = [
  "ed25519-dalek",
+ "libc",
  "rr-ipc",
  "sha2 0.10.9",
 ]

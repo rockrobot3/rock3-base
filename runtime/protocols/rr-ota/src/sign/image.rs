@@ -60,13 +60,31 @@ fn sha_file_chunks(
     Ok((hasher.finalize().into(), total))
 }
 
+/// 打开镜像并核形制：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open
+/// 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件——形制校验与读取
+/// 共用一个 fd，无「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1106
+/// 同族；镜像摘要核对面被换链即读穿/验签对象漂移）。
 fn rr3_image_scan(path: &Path, cap: Option<u64>) -> Result<([u8; 32], u64), String> {
-    let md = std::fs::symlink_metadata(path).map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::File::open(path);
+    let mut file = opened.map_err(|e| {
+        format!("打开镜像 {path:?} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）")
+    })?;
+    let md = file
+        .metadata()
+        .map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
     if !md.is_file() {
         return Err(format!(
             "镜像 {path:?} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）"
         ));
     }
-    let mut file = std::fs::File::open(path).map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
     sha_file_chunks(path, &mut file, cap)
 }
