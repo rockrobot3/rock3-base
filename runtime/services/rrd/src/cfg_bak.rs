@@ -91,11 +91,31 @@ fn rr3_bak_reply(mode: &str, sha: &str, axes: usize) -> Value {
     json!({ "ok": true, "mode": mode, "profile_sha256": sha, "axes": axes })
 }
 
+fn rr3_bak_chk(dir: &Path) -> Result<(), String> {
+    let md = std::fs::symlink_metadata(dir);
+    if md
+        .as_ref()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(());
+    }
+    let ft = md
+        .map_err(|e| format!("目录 {} 不可访问: {e}", dir.display()))?
+        .file_type();
+    if ft.is_symlink() {
+        return Err(format!("目录 {} 是符号链接（拒绝跟随）", dir.display()));
+    }
+    ft.is_dir()
+        .then_some(())
+        .ok_or_else(|| format!("路径 {} 不是目录", dir.display()))
+}
+
 #[cfg(unix)]
 fn rr3_bak_write(path: &Path, body: &str) -> Result<(), String> {
-    path.parent().map_or(Ok(()), |d| {
-        std::fs::create_dir_all(d).map_err(|e| format!("建目录失败: {e}"))
-    })?;
+    if let Some(d) = path.parent() {
+        rr3_bak_chk(d)?;
+        std::fs::create_dir_all(d).map_err(|e| format!("建目录 {} 失败: {e}", d.display()))?;
+    }
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(".tmp");
     rr_ipc::persist::rr3_atomic_store(path, &PathBuf::from(tmp), body.as_bytes())
@@ -108,7 +128,7 @@ fn rr3_bak_write(_path: &Path, _body: &str) -> Result<(), String> {
 }
 
 fn rr3_bak_name_ok(name: &str) -> bool {
-    name.ends_with(".toml") && !name.is_empty() && !name.contains(['/', '\\'])
+    name.ends_with(".toml") & !name.is_empty() & !name.contains(['/', '\\'])
 }
 
 fn rr3_bak_manifest(profile_sha: &str, axes: &[(String, String)]) -> String {
@@ -143,14 +163,31 @@ fn rr3_bak_man_parse(text: &str) -> Result<(String, Vec<(String, String)>), Stri
 }
 
 fn rr3_bak_axis_names(dir: &Path) -> Result<Vec<String>, String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .map_err(|e| format!("读目录 {} 失败: {e}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| rr3_bak_name_ok(n))
-        .collect();
+    let rd = std::fs::read_dir(dir).map_err(|e| format!("读目录 {} 失败: {e}", dir.display()))?;
+    let mut names: Vec<String> = Vec::new();
+    for entry in rd.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !rr3_bak_name_ok(&name) {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
+            return Err(format!(
+                "轴档案 {} 是符号链接（拒绝跟随）",
+                entry.path().display()
+            ));
+        }
+        names.push(name);
+    }
     names.sort();
     Ok(names)
+}
+
+fn rr3_bak_one(a: &Rr3BakArgs, name: &str) -> Result<(String, String), String> {
+    let text = rr3_bak_read(&rr3_bak_axis_join(a, name))?;
+    rr3_bak_write(&rr3_bak_bundle_join(a, &format!("axis/{name}")), &text)?;
+    Ok((name.to_string(), rr3_bak_sha(&text)))
 }
 
 pub fn rr3_bak_backup(a: &Rr3BakArgs) -> Result<Value, String> {
@@ -158,11 +195,7 @@ pub fn rr3_bak_backup(a: &Rr3BakArgs) -> Result<Value, String> {
     let names = rr3_bak_axis_names(&a.axis_dir)?;
     let axes = names
         .iter()
-        .map(|name| {
-            let text = rr3_bak_read(&rr3_bak_axis_join(a, name))?;
-            rr3_bak_write(&rr3_bak_bundle_join(a, &format!("axis/{name}")), &text)?;
-            Ok((name.clone(), rr3_bak_sha(&text)))
-        })
+        .map(|name| rr3_bak_one(a, name))
         .collect::<Result<Vec<_>, String>>()?;
     let psha = rr3_bak_sha(&ptext);
     let man = rr3_bak_manifest(&psha, &axes);
@@ -192,9 +225,14 @@ fn rr3_bak_load_axes(
         .collect()
 }
 
+fn rr3_bak_man_load(bundle: &Path) -> Result<(String, Vec<(String, String)>), String> {
+    rr3_bak_chk(bundle)?;
+    let text = rr3_bak_read(&bundle.join("manifest.json"))?;
+    rr3_bak_man_parse(&text)
+}
+
 pub fn rr3_bak_restore(a: &Rr3BakArgs) -> Result<Value, String> {
-    let man = rr3_bak_read(&a.bundle.join("manifest.json"))?;
-    let (psha, axes) = rr3_bak_man_parse(&man)?;
+    let (psha, axes) = rr3_bak_man_load(&a.bundle)?;
     let ptext = rr3_bak_read(&rr3_bak_bundle_join(a, "profile.toml"))?;
     if rr3_bak_sha(&ptext) != psha {
         return Err("备份 profile.toml sha256 不符".into());
@@ -282,5 +320,46 @@ mod tests {
     fn parse_rejects_bad_args() {
         assert!(rr3_bak_parse(&["backup".into()]).is_err());
         assert!(rr3_bak_parse(&["backup".into(), "--profile".into(), "-x".into()]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_axis_symlink_rej() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("rr3-cfgbak-l-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("axis")).unwrap();
+        std::fs::write(root.join("profile.toml"), "v = 1\n").unwrap();
+        std::fs::write(root.join("secret.toml"), "token = 1\n").unwrap();
+        symlink(root.join("secret.toml"), root.join("axis/m1-servo.toml")).unwrap();
+        let e = run(&args("backup", &root)).unwrap_err();
+        assert!(e.contains("符号链接"), "{e}");
+        assert!(!root.join("bundle/axis/m1-servo.toml").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_dir_symlink_rej() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("rr3-cfgbak-d-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("axis")).unwrap();
+        std::fs::create_dir_all(root.join("bundle")).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        std::fs::write(root.join("profile.toml"), "v = 1\n").unwrap();
+        std::fs::write(root.join("axis/m1-servo.toml"), "center = 90\n").unwrap();
+        symlink(root.join("elsewhere"), root.join("bundle/axis")).unwrap();
+        let e = run(&args("backup", &root)).unwrap_err();
+        assert!(e.contains("符号链接"), "{e}");
+        assert!(!root.join("elsewhere/m1-servo.toml").exists());
+        let real = root.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("manifest.json"), "{}").unwrap();
+        std::fs::remove_dir_all(root.join("bundle")).unwrap();
+        symlink(&real, root.join("bundle")).unwrap();
+        let e = run(&args("restore", &root)).unwrap_err();
+        assert!(e.contains("符号链接"), "{e}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
