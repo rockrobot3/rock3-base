@@ -150,6 +150,11 @@ fn store_names_bad_dir() {
     let err = rr3_counters_store(&blocker.join(COUNTERS_FILE), &BTreeMap::new())
         .expect_err("父路径是文件必败");
     assert!(err.contains("建数据目录"), "错误须点名目录面: {err}");
+    std::os::unix::fs::symlink(&dir, dir.join("link")).unwrap();
+    let err = rr3_counters_store(&dir.join("link").join(COUNTERS_FILE), &BTreeMap::new())
+        .expect_err("符号链接目录必拒");
+    assert!(err.contains("符号链接"), "{err}");
+    assert!(!dir.join(COUNTERS_FILE).exists(), "链接目标不得被写");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

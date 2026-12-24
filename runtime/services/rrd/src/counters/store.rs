@@ -55,7 +55,22 @@ pub fn rr3_ctr_dir_ensure(path: &Path) -> Result<(), String> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| format!("计数档路径无父目录: {}", path.display()))?;
+    rr3_ctr_dir_chk(dir)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("建数据目录 {} 失败: {e}", dir.display()))
+}
+
+/// 数据目录形制门：已存在须为真目录且非符号链接（不跟链把计数账写进目标目录）。
+fn rr3_ctr_dir_chk(dir: &Path) -> Result<(), String> {
+    let Ok(md) = std::fs::symlink_metadata(dir) else {
+        return Ok(());
+    };
+    let ft = md.file_type();
+    if ft.is_symlink() {
+        return Err(format!("数据目录 {} 是符号链接（拒绝跟随）", dir.display()));
+    }
+    ft.is_dir()
+        .then_some(())
+        .ok_or_else(|| format!("建数据目录失败：{} 不是目录", dir.display()))
 }
 
 /// 启动加载：读全表。文件不存在 = 首启（空表）；坏文件按空表处理并回显原因

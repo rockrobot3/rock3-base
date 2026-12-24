@@ -173,6 +173,31 @@ pub(super) fn rr3_hb_touch() {
     rr3_hb_write(path, SystemTime::now());
 }
 
+/// 心跳写面形制门：已存在须为普通文件且非符号链接（不跟链写穿、不碰 FIFO/设备）。
+fn rr3_hb_chk(path: &Path) -> Result<(), String> {
+    let Ok(md) = fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    let ft = md.file_type();
+    if ft.is_symlink() {
+        return Err(format!(
+            "心跳文件 {} 是符号链接（拒绝跟随）",
+            path.display()
+        ));
+    }
+    ft.is_file()
+        .then_some(())
+        .ok_or_else(|| format!("心跳路径 {} 不是普通文件（拒绝写）", path.display()))
+}
+
+static HB_WARNED: AtomicBool = AtomicBool::new(false);
+
+fn rr3_hb_warn(e: &str) {
+    if !HB_WARNED.swap(true, Ordering::Relaxed) {
+        crate::rr3_log(&format!("出厂轨心跳写面拒绝：{e}——判活退回退出码"));
+    }
+}
+
 /// 心跳落盘本体（测试友好版）：epoch 越界即跳过，返回是否真的写了。
 fn rr3_hb_write(path: &Path, now: SystemTime) -> bool {
     let Ok(d) = now.duration_since(UNIX_EPOCH) else {
@@ -180,6 +205,10 @@ fn rr3_hb_write(path: &Path, now: SystemTime) -> bool {
     };
     let secs = d.as_secs();
     if secs < 1_000_000_000 {
+        return false;
+    }
+    if let Err(e) = rr3_hb_chk(path) {
+        rr3_hb_warn(&e);
         return false;
     }
     fs::write(path, format!("{secs}\n")).is_ok()
@@ -250,6 +279,27 @@ mod tests {
         assert!(rr3_hb_write(&p, valid), "合法 epoch 必须落盘");
         let text = fs::read_to_string(&p).expect("读心跳");
         assert_eq!(text.trim(), "1700000000", "心跳内容 = epoch 秒文本");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 心跳写面拒符号链接/非普通文件：不跟链写穿、不碰目录/FIFO。
+    #[cfg(unix)]
+    #[test]
+    fn heartbeat_rejects_symlink() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("rr3-hb-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        fs::write(&victim, "untouched").unwrap();
+        let link = dir.join("hb");
+        symlink(&victim, &link).unwrap();
+        let valid = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert!(!rr3_hb_write(&link, valid), "符号链接心跳必须拒写");
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        assert!(!rr3_hb_write(&sub, valid), "目录路径必须拒写");
         let _ = fs::remove_dir_all(&dir);
     }
 
