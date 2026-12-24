@@ -63,12 +63,13 @@ pub fn rr3_audit_line(
 }
 
 /// 追加一行审计到 `dir/audit.jsonl`；满 64 KiB 先轮转到 `.1`。失败静默不阻断业务。
+/// 形制门用 `symlink_metadata`：符号链接按非普通文件弃写，防写穿到链接目标。
 pub fn rr3_audit_append(dir: &Path, line: &str) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
     let path = dir.join("audit.jsonl");
-    let meta = std::fs::metadata(&path);
+    let meta = std::fs::symlink_metadata(&path);
     if meta.as_ref().is_ok_and(|m| !m.is_file()) {
         return;
     }
@@ -205,6 +206,27 @@ mod tests {
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .expect("FIFO 审计档不得阻塞追加");
         assert!(fifo.exists(), "非普通文件不得被打开改写");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// audit.jsonl 是符号链接时不得写穿到链接目标（形制门按非普通文件弃写）。
+    #[cfg(unix)]
+    #[test]
+    fn append_symlink_rejected() {
+        let dir = std::env::temp_dir().join(format!("rr3-audit-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("victim.txt");
+        std::fs::write(&target, "keep\n").unwrap();
+        let link = dir.join("audit.jsonl");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        rr3_audit_append(&dir, "line\n");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "keep\n",
+            "链接目标不得被追加"
+        );
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
