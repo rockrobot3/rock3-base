@@ -89,7 +89,12 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
         );
     }
     let d = rr3_boot_degrade(&boot);
-    rr3_boot_freeze(profile, &contracts, &wiring, &machine, &boot)?;
+    if rr3_boot_freeze(profile, &contracts, &wiring, &machine, &boot)? {
+        notices.push(
+            "真值集记账定格：契约四册 Z-4 账＋真值集七成员基-40 账（rr3.ctl.contracts 自检判据锚）"
+                .to_string(),
+        );
+    }
     Ok(Rr3DaemonBoot {
         manifests: boot.manifests,
         degraded: d.missing_slots,
@@ -203,14 +208,15 @@ fn rr3_boot_degrade(boot: &crate::profile::Rr3ProfileBoot) -> Rr3BootDegrade {
 
 /// 装配快照与契约记账定格（`ctl.wiring`/`ctl.contracts` 读面源；首份胜出）：
 /// boot 链验收通过的底账一次 set 进 OnceLock；契约记账重读失败是文件系统级异常，
-/// fail-closed 带因拒 boot。
+/// fail-closed 带因拒 boot。返回是否首份定格（播报行交 notices 延后——装配期落盘
+/// 通道尚未开启，此刻直接 rr3_log 只进内存环、不进 rrd.log，且抢在「监听」横幅前）。
 fn rr3_boot_freeze(
     profile: &std::path::Path,
     contracts: &std::path::Path,
     wiring: &std::path::Path,
     machine: &str,
     boot: &crate::profile::Rr3ProfileBoot,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if let Some(s) = boot.snapshot.clone() {
         crate::assembly::rr3_assembly_set(s);
     }
@@ -221,12 +227,7 @@ fn rr3_boot_freeze(
         &boot.platform_chip,
         machine,
     )?;
-    if crate::contracts::rr3_contracts_set(cs) {
-        rr3_log(
-            "真值集记账定格：契约四册 Z-4 账＋真值集七成员基-40 账（rr3.ctl.contracts 自检判据锚）",
-        );
-    }
-    Ok(())
+    Ok(crate::contracts::rr3_contracts_set(cs))
 }
 
 /// 启动摘要（一行钉住本次装配的输入面与规模，排障先看这一行）。
