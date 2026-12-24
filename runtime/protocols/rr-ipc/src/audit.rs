@@ -68,9 +68,11 @@ pub fn rr3_audit_append(dir: &Path, line: &str) {
         return;
     }
     let path = dir.join("audit.jsonl");
-    let full = std::fs::metadata(&path)
-        .map(|m| m.len() >= RR3_AUDIT_MAX)
-        .unwrap_or(false);
+    let meta = std::fs::metadata(&path);
+    if meta.as_ref().is_ok_and(|m| !m.is_file()) {
+        return;
+    }
+    let full = meta.is_ok_and(|m| m.len() >= RR3_AUDIT_MAX);
     if full {
         let rot = dir.join(".audit.jsonl.rot");
         let old = dir.join("audit.jsonl.1");
@@ -174,6 +176,35 @@ mod tests {
         assert!(std::fs::read_to_string(dir.join("audit.jsonl"))
             .unwrap()
             .ends_with("new\n"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// audit.jsonl 被占为 FIFO 时追加不得阻塞（append open 无读者会永久挂死）。
+    #[cfg(unix)]
+    #[test]
+    fn append_fifo_not_blocking() {
+        let dir = std::env::temp_dir().join(format!("rr3-audit-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("audit.jsonl");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || {
+            rr3_audit_append(&d, "line\n");
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("FIFO 审计档不得阻塞追加");
+        assert!(fifo.exists(), "非普通文件不得被打开改写");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
