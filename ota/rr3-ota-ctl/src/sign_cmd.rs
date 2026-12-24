@@ -307,11 +307,11 @@ fn rr3_install_precheck(src: &Path, target: &Path) -> Result<(), (String, ExitCo
     if src == target {
         return Err(("拒绝安装：源镜像与目标路径相同".into(), ExitCode::from(1)));
     }
-    if let Ok(md) = target.metadata() {
+    if let Ok(md) = std::fs::symlink_metadata(target) {
         if !md.file_type().is_file() {
             return Err((
                 format!(
-                    "拒绝安装：目标 {} 不是普通文件（块设备/槽位写入走 upgrade）",
+                    "拒绝安装：目标 {} 不是普通文件或为符号链接（块设备/槽位写入走 upgrade）",
                     target.display()
                 ),
                 ExitCode::from(1),

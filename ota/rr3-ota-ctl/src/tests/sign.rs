@@ -245,6 +245,37 @@ fn install_writes_file() {
     assert!(e.0.contains("镜像校验失败"), "{:?}", e.0);
     assert!(!bad_target.exists(), "验签失败不得落目标");
 }
+
+/// 私钥与安装目标为符号链接须当场拒：权限门/目标门不跟链（与条目1084 同口径）。
+#[cfg(unix)]
+#[test]
+fn symlink_key_and_target_rejected() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = OtaFixture::new("link");
+    f.prepare();
+    let real_key = f.dir.join("real.key");
+    std::fs::write(&real_key, std::fs::read(&f.key).unwrap()).unwrap();
+    std::fs::set_permissions(&real_key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let key_link = f.dir.join("link.key");
+    std::os::unix::fs::symlink(&real_key, &key_link).unwrap();
+    let e = rr3_cmd_keypub(&["--key-file".into(), key_link.to_string_lossy().into_owned()])
+        .unwrap_err();
+    assert_eq!(e.1, ExitCode::from(1));
+    assert!(e.0.contains("符号链接"), "{:?}", e.0);
+    let victim = f.dir.join("victim.txt");
+    std::fs::write(&victim, "untouched").unwrap();
+    let link_target = f.dir.join("link-target.img");
+    std::os::unix::fs::symlink(&victim, &link_target).unwrap();
+    let e = rr3_cmd_install(&f.install_args(&link_target)).unwrap_err();
+    assert_eq!(e.1, ExitCode::from(1));
+    assert!(e.0.contains("不是普通文件"), "{:?}", e.0);
+    assert!(e.0.contains("符号链接"), "{:?}", e.0);
+    assert_eq!(
+        std::fs::read_to_string(&victim).unwrap(),
+        "untouched",
+        "链接目标不得被写"
+    );
+}
 /// 文本输入有上界：超大私钥/manifest 在读取前拒，不把内存读穿。
 #[test]
 fn oversized_text_rej() {

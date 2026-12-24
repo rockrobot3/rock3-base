@@ -26,16 +26,22 @@ pub(super) fn rr3_read_seed(path: &Path) -> Result<[u8; 32], (String, ExitCode)>
 #[cfg(unix)]
 pub(super) fn rr3_key_perm_check(path: &Path) -> Result<(), (String, ExitCode)> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)
-        .map_err(|e| {
-            (
-                format!("读私钥权限 {} 失败：{e}", path.display()),
-                ExitCode::from(1),
-            )
-        })?
-        .permissions()
-        .mode()
-        & 0o777;
+    let md = std::fs::symlink_metadata(path).map_err(|e| {
+        (
+            format!("读私钥权限 {} 失败：{e}", path.display()),
+            ExitCode::from(1),
+        )
+    })?;
+    if !md.file_type().is_file() {
+        return Err((
+            format!(
+                "拒绝私钥 {}：不是普通文件或为符号链接（权限门只认 0600 普通文件）",
+                path.display()
+            ),
+            ExitCode::from(1),
+        ));
+    }
+    let mode = md.permissions().mode() & 0o777;
     if mode & 0o077 != 0 {
         return Err((
             format!(
