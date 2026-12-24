@@ -74,27 +74,28 @@ fn rr3_log_gid() -> Option<libc::gid_t> {
     })
 }
 
-/// 日志文件统一打开口（per-unit 与 rrd 自身落盘共用）：已存在须为普通文件且非
-/// 符号链接（不跟链写穿、不碰 FIFO/设备），不存在则 create+append 新建。
+/// 日志文件统一打开口（per-unit 与 rrd 自身落盘共用）：`O_NOFOLLOW|O_NONBLOCK`
+/// 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），形制校验与写入共用同一
+/// fd `fstat` 判普通文件——无「先 symlink_metadata 再按路径 open」的 TOCTOU
+/// 窗（条目1105 同族；不跟链写穿、不碰 FIFO/设备），不存在则 create+append 新建。
 pub(crate) fn rr3_log_open(path: &Path) -> std::io::Result<std::fs::File> {
-    if let Ok(md) = std::fs::symlink_metadata(path) {
-        if md.file_type().is_symlink() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!("日志文件 {} 是符号链接（拒绝跟随）", path.display()),
-            ));
-        }
-        if !md.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!("日志路径 {} 不是普通文件", path.display()),
-            ));
-        }
-    }
-    std::fs::OpenOptions::new()
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
+        .map_err(|e| {
+            std::io::Error::new(e.kind(), format!("开日志文件 {} 失败: {e}", path.display()))
+        })?;
+    let md = f.metadata()?;
+    if !md.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("日志路径 {} 不是普通文件", path.display()),
+        ));
+    }
+    Ok(f)
 }
 
 /// 日志目录属组对齐运维组（与 socket ACL 同款机制）：失败只留痕，不挡起跑。
