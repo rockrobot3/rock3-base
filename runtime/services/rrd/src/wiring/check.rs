@@ -11,7 +11,8 @@ impl Rr3Wiring {
     /// 装载期校验⑦ 的跨档判据（⑦-a/b/d，后果 = 拒）：pin_id 集来自 [pins]、
     /// 域名集来自 [[supplies.domain]]、mate 集来自 rock3-contracts/capability/devices.toml——
     /// 三份真值各归其主，由调用方（boot 装配链）携带进来，本函数不读盘。
-    /// ⑦-c（额定加总）待件 demands 数据面（批N2）同链补。
+    /// ⑦-c1（额定加总）不在本层：由自检时点 `assembly::rr3_cross_checks` 的 rated 族
+    /// 按 feeds 闭包与件峰值表判（本文件只做 ⑦-a/b/d 三份真值对账）。
     pub fn rr3_wiring_check(
         &self,
         pin_ids: &BTreeSet<String>,

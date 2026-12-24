@@ -9,7 +9,8 @@
 //! 装载期判据（后果=拒）：⑦-a `signal ⊆ pin_id ∪ {vcc,gnd}`（除供电/地一律写 `[pins]`
 //! 的 pin_id）；⑦-b `net ⊆ domains`（`"none"` = 纯信号/地）；⑦-d `mate ∈ devices.toml`；
 //! 闭合面：`feeds` 指向同档其他线组的 `connector`，位号闭合、不得自环、重复声明即红。
-//! ⑦-c 额定加总不在装载期预支（器件侧与件侧各自随链）。
+//! ⑦-c1 额定加总不在装载期判：由自检时点 `assembly::rr3_cross_checks` 的 rated 族按
+//! `feeds` 闭包加总（一般环/悬空在那里判 FAIL，装载期只拒自环/悬空在册）。
 //! `hdr_pin[k] ↔ signal[k]` 按位序对应（丝印序即信号序）；同一 pin_id 占多导体（如 I2C
 //! SDA/SCL）按导体数重复写。路径推导 [`rr3_wiring_path`]：由 `--profile` 上两级得
 //! modules-root，接线档在 `<root>/hardware/machines/<机>.toml`（ADR-0033 扁平机型册）。
@@ -60,7 +61,8 @@ pub fn rr3_wiring_from_text(text: &str) -> Result<Rr3Wiring, Vec<String>> {
         return Err(errs);
     }
     // 闭合面：feeds 指向同文件其他线组的位号（位号集在本档内闭合），自环即红。
-    // 一般环（A→B→A）的检测随批N2 ⑦-c 的闭包计算同链落，本批不预支。
+    // 一般环（A→B→A）归自检时点 rated 族的闭包计算判（环→rated 项 FAIL，见
+    // assembly.rs::rated_closure），装载期只拒自环与悬空位号。
     rr3_wire_close(&wires, &mut errs);
     if !errs.is_empty() {
         return Err(errs);
