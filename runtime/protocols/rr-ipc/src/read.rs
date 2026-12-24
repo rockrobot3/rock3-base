@@ -53,7 +53,7 @@ pub fn rr3_head_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
 /// rr-ipc 是零依赖 no_std 公共层不引 libc，故按目标架构列值；非 Linux 分支
 /// 保留 `symlink_metadata` 形制门（`RR3_ELOOP = -1` 永不命中 raw_os_error）。
 #[cfg(target_os = "linux")]
-mod fl {
+pub(crate) mod fl {
     #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
     pub const NOFOLLOW: i32 = 0o100000;
     #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]

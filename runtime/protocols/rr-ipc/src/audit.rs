@@ -62,18 +62,34 @@ pub fn rr3_audit_line(
     )
 }
 
+/// 审计档打开（单 fd 形制门）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号
+/// 链接 open 即 ELOOP、FIFO 写开无读者即 ENXIO），随后同句柄 `fstat` 判普通
+/// 文件——形制校验与追加共用一个 fd，无「先 symlink_metadata 再按路径 open」的
+/// TOCTOU 窗（条目1115 同族）；非 Linux 仅留同句柄 `fstat` 形制门。
+fn rr3_audit_open(path: &Path) -> Option<std::fs::File> {
+    let mut opt = std::fs::OpenOptions::new();
+    opt.create(true).append(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(crate::read::fl::NOFOLLOW | crate::read::fl::NONBLOCK);
+    }
+    let f = opt.open(path).ok()?;
+    f.metadata().is_ok_and(|m| m.is_file()).then_some(f)
+}
+
 /// 追加一行审计到 `dir/audit.jsonl`；满 64 KiB 先轮转到 `.1`。失败静默不阻断业务。
-/// 形制门用 `symlink_metadata`：符号链接按非普通文件弃写，防写穿到链接目标。
+/// 形制门与打开同 fd（[`rr3_audit_open`]）：符号链接/FIFO 均弃写，防写穿链接目标
+/// 或阻塞追加。
 pub fn rr3_audit_append(dir: &Path, line: &str) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
     let path = dir.join("audit.jsonl");
-    let meta = std::fs::symlink_metadata(&path);
-    if meta.as_ref().is_ok_and(|m| !m.is_file()) {
+    let Some(mut f) = rr3_audit_open(&path) else {
         return;
-    }
-    let full = meta.is_ok_and(|m| m.len() >= RR3_AUDIT_MAX);
+    };
+    let full = f.metadata().is_ok_and(|m| m.len() >= RR3_AUDIT_MAX);
     if full {
         let rot = dir.join(".audit.jsonl.rot");
         let old = dir.join("audit.jsonl.1");
@@ -82,15 +98,12 @@ pub fn rr3_audit_append(dir: &Path, line: &str) {
         if std::fs::rename(&path, &rot).is_ok() {
             let _ = std::fs::remove_file(&old);
             let _ = std::fs::rename(&rot, &old);
+            let Some(nf) = rr3_audit_open(&path) else {
+                return;
+            };
+            f = nf;
         }
     }
-    let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    else {
-        return;
-    };
     let _ = f.write_all(line.as_bytes());
 }
 
