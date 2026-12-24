@@ -203,3 +203,17 @@ fn cmdline_form_gap() {
     let e = rr3_cmdline_slot("quiet\n").unwrap_err();
     assert!(e.contains("板上核对项"), "无 token 同样不覆盖: {e}");
 }
+
+/// 词元锚定：非词元子串（`xroot=LABEL=…`）不得被当根定位，也不得被改写。
+#[test]
+fn token_anchor() {
+    let text = "label rockrobot3\n    append xroot=LABEL=rr_a root=LABEL=rr_b rootwait\n";
+    assert_eq!(rr3_bootconf_slot(text).unwrap(), Rr3Slot::SlotB);
+    let got = rr3_bootconf_factory(text).unwrap();
+    assert!(
+        got.contains("xroot=LABEL=rr_a root=LABEL=rr_factory"),
+        "只改词元根定位: {got}"
+    );
+    let e = rr3_bootconf_switch("append xroot=LABEL=rr_a\n", Rr3Slot::SlotB).unwrap_err();
+    assert!(e.contains("没有 root=LABEL"), "子串不算根 token: {e}");
+}

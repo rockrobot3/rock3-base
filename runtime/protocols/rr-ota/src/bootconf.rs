@@ -50,20 +50,22 @@ fn rr3_root_line(line: &str, base: usize, out: &mut Vec<Rr3RootSpan>) -> bool {
     false
 }
 
-/// 单行内的全部 `root=LABEL` token（标签 = token 尾部到首个空白）。
+/// 单行内的全部 `root=LABEL` token（词元锚定：token 须以 `root=LABEL=` 起头，
+/// 与 cmdline 扫描同口径；标签 = token 尾部）。非词元子串（如 `xroot=LABEL=…`）
+/// 不命中——子串扫描会把别的参数误当根定位并改写。
 fn rr3_root_scan(line: &str, base: usize, out: &mut Vec<Rr3RootSpan>) {
-    let mut from = 0usize;
-    while let Some(pos) = line[from..].find(RR3_ROOT_TOKEN) {
-        let tok = from + pos;
-        let rest = &line[tok + RR3_ROOT_TOKEN.len()..];
-        let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let label_start = base + tok + RR3_ROOT_TOKEN.len();
-        out.push(Rr3RootSpan {
-            label: rest[..len].to_string(),
-            start: label_start,
-            end: label_start + len,
-        });
-        from = tok + RR3_ROOT_TOKEN.len() + len;
+    let mut at = 0usize;
+    for tok in line.split_whitespace() {
+        let start = line[at..].find(tok).map_or(at, |p| at + p);
+        at = start + tok.len();
+        if let Some(label) = tok.strip_prefix(RR3_ROOT_TOKEN) {
+            let label_start = base + start + RR3_ROOT_TOKEN.len();
+            out.push(Rr3RootSpan {
+                label: label.to_string(),
+                start: label_start,
+                end: base + at,
+            });
+        }
     }
 }
 
