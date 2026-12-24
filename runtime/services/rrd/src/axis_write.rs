@@ -111,6 +111,7 @@ fn rr3_aw_layout(cfg: &Rr3AxisWriteArgs) -> Result<(BTreeSet<String>, PathBuf, S
     let pin_ids: BTreeSet<String> = profile.pins.iter().map(|p| p.rr3_pin_id()).collect();
     let wiring_path = crate::wiring::rr3_wiring_path(&cfg.profile)?;
     let axis_dir = wiring_path.with_file_name("axis");
+    rr3_aw_dir_chk(&axis_dir)?;
     let Some(machine) = wiring_path
         .file_stem()
         .and_then(std::ffi::OsStr::to_str)
@@ -122,6 +123,23 @@ fn rr3_aw_layout(cfg: &Rr3AxisWriteArgs) -> Result<(BTreeSet<String>, PathBuf, S
         ));
     };
     Ok((pin_ids, axis_dir, machine.to_string()))
+}
+
+/// 轴档案目录形制门：已存在须为真目录且非符号链接（不跟链把档案写进目标目录）。
+fn rr3_aw_dir_chk(dir: &Path) -> Result<(), String> {
+    let Ok(md) = std::fs::symlink_metadata(dir) else {
+        return Ok(());
+    };
+    let ft = md.file_type();
+    if ft.is_symlink() {
+        return Err(format!(
+            "轴档案目录 {} 是符号链接（拒绝跟随）",
+            dir.display()
+        ));
+    }
+    ft.is_dir()
+        .then_some(())
+        .ok_or_else(|| format!("轴档案路径 {} 不是目录", dir.display()))
 }
 
 /// 装配单读入并解析（路径绝对化后读文本）。
@@ -160,7 +178,7 @@ fn rr3_aw_candidate(
         .pin
         .rsplit('.')
         .next()
-        .filter(|seg| !seg.is_empty() && *seg != file.pin)
+        .filter(|seg| !seg.is_empty() & (*seg != file.pin))
     else {
         return Err(format!(
             "候选 pin = {:?} 不是 role.instance 两段式（act.axis.pwm.pan 形），拒绝猜测落位",
@@ -226,7 +244,7 @@ fn rr3_aw_pin_hit(
 
 /// 目录项过滤：目标本身、非 `.toml`、别机前缀档案都不是本机副本候选。
 fn rr3_aw_peer_skip(p: &Path, machine: &str, target: &Path) -> bool {
-    if p == target || p.extension().and_then(|x| x.to_str()) != Some("toml") {
+    if (p == target) | (p.extension().and_then(|x| x.to_str()) != Some("toml")) {
         return true;
     }
     let prefix = format!("{machine}-");

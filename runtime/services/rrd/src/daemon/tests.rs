@@ -309,6 +309,29 @@ fn boot_rollback_restore() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 旧档备份为符号链接：拒绝跟随，不把链接目标内容写回装配单。
+#[cfg(unix)]
+#[test]
+fn boot_rollback_symlink_rej() {
+    let dir = std::env::temp_dir().join(format!("rr3-boot-rb-l-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = dir.join("test.toml");
+    std::fs::write(&profile, "bad =").unwrap();
+    let victim = dir.join("victim.toml");
+    std::fs::write(&victim, "leak = 1\n").unwrap();
+    std::os::unix::fs::symlink(&victim, dir.join("test.toml.bak")).unwrap();
+    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+    let e = out.expect_err("符号链接备份必须拒");
+    assert!(e.contains("符号链接"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(&profile).unwrap(),
+        "bad =",
+        "被拒不得改装配单"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn boot_rollback_missing() {
     let dir = std::env::temp_dir().join(format!("rr3-boot-rb-m-{}", std::process::id()));

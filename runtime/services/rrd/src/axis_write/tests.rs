@@ -242,6 +242,25 @@ fn profile_oversize_rej() {
     assert!(!root.target().exists(), "拒写不许落档案");
 }
 
+/// 轴档案目录为符号链接：拒绝跟随，不把档案写进链接目标目录。
+#[cfg(unix)]
+#[test]
+fn axis_dir_symlink_rej() {
+    let root = Root::new("dirlink");
+    let profile = root.profile();
+    let candidate = root.write_candidate(&candidate_text(90));
+    let elsewhere = root.dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::create_dir_all(root.dir.join("hardware/machines")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.axis_dir()).unwrap();
+    let e = rr3_axis_write_run(&args_of(&profile, &candidate)).expect_err("链接目录必须拒");
+    assert!(e.contains("符号链接"), "{e}");
+    assert!(
+        !elsewhere.join("default-pan.toml").exists(),
+        "链接目标不得被写"
+    );
+}
+
 /// 超界候选档案按坏档拒（批818）：判据面先拒，目标位一个字节都不动
 #[test]
 fn candidate_oversize_rej() {

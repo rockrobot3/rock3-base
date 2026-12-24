@@ -133,9 +133,7 @@ pub(super) fn rr3_boot_rollback<T>(
     retry: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let bak = PathBuf::from(format!("{}.bak", profile.display()));
-    let Ok(old) = crate::read::rr3_text_read(&bak, crate::read::RR3_TEXT_FILE_MAX) else {
-        return Err(format!("{err}（无旧档备份可回滚: {}）", bak.display()));
-    };
+    let old = rr3_boot_bak_read(&bak).map_err(|e| format!("{err}（{e}）"))?;
     rr3_boot_restore(profile, old.as_bytes())?;
     crate::rr3_log(&format!(
         "启动回滚：{} 装载失败（{err}），已恢复旧档备份 {} 并重试",
@@ -143,6 +141,16 @@ pub(super) fn rr3_boot_rollback<T>(
         bak.display()
     ));
     retry().map_err(|e| format!("启动回滚后仍装载失败: {e}"))
+}
+
+/// 旧档备份读入：符号链接点名拒（不跟链把任意文件当备份写回装配单），
+/// 其余读失败（缺档/超界/坏编码）照旧折成"无旧档备份可回滚"。
+fn rr3_boot_bak_read(bak: &Path) -> Result<String, String> {
+    if std::fs::symlink_metadata(bak).is_ok_and(|md| md.file_type().is_symlink()) {
+        return Err(format!("旧档备份 {} 是符号链接（拒绝跟随）", bak.display()));
+    }
+    crate::read::rr3_text_read(bak, crate::read::RR3_TEXT_FILE_MAX)
+        .map_err(|_| format!("无旧档备份可回滚: {}", bak.display()))
 }
 
 /// 旧档备份原子写回装配单（独占临时档 + 机制单点原子换）。
