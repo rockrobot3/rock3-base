@@ -102,6 +102,30 @@ fn overlay_membership() {
     );
 }
 
+/// 判活窗口值域与 rrd 运行期同口径：0/超 1h 在 CI 文本门即拒，不等装机后才炸。
+#[test]
+fn health_range_checked() {
+    let set = merged();
+    let ok = rr3_manifest_chk(&sima("rr3-sima/ping/state", 200, 1000), &set);
+    assert!(ok.ok(), "常规窗口必须放行: {:?}", ok.errors);
+    let zero = rr3_manifest_chk(&sima("rr3-sima/ping/state", 0, 1000), &set);
+    assert!(
+        zero.errors
+            .iter()
+            .any(|e| e.contains("health.heartbeat_ms(0) 应在 1..=3600000ms")),
+        "{:?}",
+        zero.errors
+    );
+    let over = rr3_manifest_chk(&sima("rr3-sima/ping/state", 200, 3_600_001), &set);
+    assert!(
+        over.errors
+            .iter()
+            .any(|e| e.contains("health.watchdog_timeout_ms(3600001) 应在 1..=3600000ms")),
+        "{:?}",
+        over.errors
+    );
+}
+
 /// C14 申报面退役门（0.0.5 批J）：retired 主题不得被 publishes/rpc.exposes/subscribes
 /// 申报引用；正常主题不受影响（contract 真值上跑，asr/text 与 dialog/turn 已显式 retired）
 #[test]

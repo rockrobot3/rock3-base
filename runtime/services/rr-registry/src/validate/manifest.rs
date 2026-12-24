@@ -107,8 +107,9 @@ fn rr3_validate_inner(text: &str, topics: &crate::topics::Rr3TopicSet) -> Vec<St
         rr3_chk_field(spec, &root, self_name, topics, &mut report.errors);
     }
 
-    // 2) 跨字段：heartbeat < watchdog（方案 §4 [health] 约束）
+    // 2) 跨字段：heartbeat < watchdog（方案 §4 [health] 约束）+ 判活窗口值域
     rr3_hb_lt_wd(&root, &mut report.errors);
+    rr3_health_range(&root, &mut report.errors);
 
     // 3) subscribes 必须已注册（订阅方不要求前缀归属）
     rr3_chk_subs(&root, topics, &mut report.errors);
@@ -136,6 +137,30 @@ fn rr3_hb_lt_wd(root: &Value, errs: &mut Vec<String>) {
         errs.push(format!(
             "heartbeat_ms({hb}) 必须小于 watchdog_timeout_ms({wd})"
         ));
+    }
+}
+
+/// 判活/判死窗口上界（ms，与 rrd 运行期 `RR3_MAX_HEALTH_MS` 同值同口径）：
+/// 超过 1h 的窗口等于监视面停更，CI 文本门必须在装机前拒。
+const RR3_HEALTH_MAX_MS: i64 = 3_600_000;
+
+/// 判活窗口值域：heartbeat_ms / watchdog_timeout_ms 均须为 1..=1h 的整数。
+/// 非整数由逐字段类型门点名，这里只判整数越界（与 rrd `rr3_manifest_parse` 同口径）。
+fn rr3_health_range(root: &Value, errs: &mut Vec<String>) {
+    let vals = [
+        ("heartbeat_ms", "health.heartbeat_ms"),
+        ("watchdog_timeout_ms", "health.watchdog_timeout_ms"),
+    ];
+    for (key, path) in vals {
+        let v = rr3_get_by_path(root, path).and_then(Value::as_integer);
+        errs.extend(
+            v.filter(|n| !(1..=RR3_HEALTH_MAX_MS).contains(n))
+                .map(|n| {
+                    format!(
+                        "health.{key}({n}) 应在 1..={RR3_HEALTH_MAX_MS}ms（判活/判死窗口正整数且 ≤1h，与 rrd 运行期同口径）"
+                    )
+                }),
+        );
     }
 }
 
