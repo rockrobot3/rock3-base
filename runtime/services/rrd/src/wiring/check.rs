@@ -37,7 +37,7 @@ fn rr3_wire_signal(w: &Rr3Wire, pin_ids: &BTreeSet<String>, errs: &mut Vec<Strin
 
 /// 单 signal 元素：vcc/gnd 免检，其余一律须是 [pins] 的 pin_id。
 fn rr3_signal_one(w: &Rr3Wire, s: &str, pin_ids: &BTreeSet<String>, errs: &mut Vec<String>) {
-    if s == "vcc" || s == "gnd" {
+    if (s == "vcc") | (s == "gnd") {
         return;
     }
     if !pin_ids.contains(s) {

@@ -194,10 +194,24 @@ pub(super) fn rr3_socket_acl_grant(path: &std::path::Path) {
         rr3_log("socket 放行跳过：路径含 NUL（不可能的缺省值）");
         return;
     };
+    if !rr3_acl_form(path) {
+        return;
+    }
     if !rr3_acl_chmod(&cpath) {
         return; // chgrp 无从谈起，权限面交回调用方日志
     }
     rr3_acl_group(&cpath);
+}
+
+/// 放行前形制门：只对真 socket 放行（符号链接/被替换的非 socket 一律拒，防
+/// chmod/chown 落错目标把别的文件权限改宽）。
+fn rr3_acl_form(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let ok = std::fs::symlink_metadata(path).is_ok_and(|md| md.file_type().is_socket());
+    if !ok {
+        rr3_log("socket 放行跳过：路径不是套接字（符号链接/被替换均拒，防 chmod/chown 落错目标）");
+    }
+    ok
 }
 
 /// 放行第 1 步：`chmod 0o660`（other 位清掉，属主组位落上）。false = chmod 失败。
@@ -245,5 +259,33 @@ fn rr3_acl_chown(cpath: &std::ffi::CString, gid: libc::gid_t) {
         rr3_log(&format!(
             "socket 放行 chgrp 失败（errno {errno}，chmod 0o660 已生效）"
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 放行形制门：符号链接/普通文件不放行（目标权限不得被改宽），真 socket 放行。
+    #[test]
+    fn acl_form_rej() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-acl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "x").unwrap();
+        let before = std::fs::metadata(&victim).unwrap().permissions().mode() & 0o777;
+        let link = dir.join("ctl.sock");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        assert!(!rr3_acl_form(&link), "符号链接必须拒");
+        rr3_socket_acl_grant(&link);
+        let after = std::fs::metadata(&victim).unwrap().permissions().mode() & 0o777;
+        assert_eq!(after, before, "链接目标权限不得被 chmod 改宽");
+        let _ = std::fs::remove_file(&link);
+        let sock = dir.join("real.sock");
+        let _l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        assert!(rr3_acl_form(&sock), "真 socket 放行");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

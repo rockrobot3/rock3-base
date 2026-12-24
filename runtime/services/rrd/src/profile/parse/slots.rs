@@ -38,7 +38,7 @@ fn rr3_slots_unknown(t: &toml::Table, errs: &mut Vec<String>) {
 
 /// slots 键白名单：present / device_absent 两键。
 fn rr3_slot_key_ok(k: &str) -> bool {
-    k == "present" || k == "device_absent"
+    (k == "present") | (k == "device_absent")
 }
 
 /// [slots].present（B9 自 slots_parse 抽出）：本板物理在位格位数组，逐项非空。
