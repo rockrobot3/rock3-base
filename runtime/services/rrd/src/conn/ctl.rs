@@ -272,8 +272,6 @@ fn rr3_ctl_health(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
     }))
 }
 
-/// JSON-RPC 结果信封的最大字节数（id 取 `u64::MAX`、result 取 `{}` 的实测上界）。
-/// `ctl.logs` 的产侧上限检查必须把它一起扣掉（批618）：只量 `lines` 的值，会在
 #[cfg(test)]
 mod tests {
     use super::*;
