@@ -29,10 +29,9 @@ fn rr3_lock_op(f: &std::fs::File, op: i32) -> std::io::Result<()> {
     }
     // SAFETY: fd 有效（File 持有中），op 只取 LOCK_EX|LOCK_NB / LOCK_UN 组合。
     let rc = unsafe { flock(f.as_raw_fd(), op) };
-    if rc == 0 {
-        return Ok(());
-    }
-    Err(std::io::Error::last_os_error())
+    (rc == 0)
+        .then_some(())
+        .ok_or_else(std::io::Error::last_os_error)
 }
 
 #[cfg(not(unix))]
@@ -43,47 +42,39 @@ fn rr3_lock_op(_f: &std::fs::File, _op: i32) -> std::io::Result<()> {
     ))
 }
 
-/// 锁文件路径：fw_env.config 同目录旁挂 `.lock`（与配置同生命周期，人工可见）。
-fn rr3_lock_path(cfg: &Path) -> PathBuf {
-    let mut s = cfg.as_os_str().to_os_string();
-    s.push(".lock");
-    PathBuf::from(s)
-}
-
-/// 锁文件形制门：已存在须普通文件且非符号链接（不跟链把锁写穿、不碰 FIFO 阻塞取锁）。
-fn rr3_lock_chk(path: &Path) -> Result<(), String> {
-    let Ok(md) = std::fs::symlink_metadata(path) else {
-        return Ok(());
-    };
-    let ft = md.file_type();
-    if ft.is_symlink() {
-        return Err(format!("env 锁 {} 是符号链接（拒绝跟随）", path.display()));
-    }
-    ft.is_file().then_some(()).ok_or_else(|| {
-        format!(
-            "env 锁路径 {} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
-            path.display()
-        )
-    })
-}
-
-/// 建/开锁文件（0600，仅属主可读写）。
+/// 建/开锁文件（0600，仅属主可读写）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次
+/// open（符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通
+/// 文件——形制校验与取锁共用同一 fd，无「先 symlink_metadata 再按路径 open」的
+/// TOCTOU 窗（条目1108 同族；锁被换链即对任意文件取锁）。
 fn rr3_lock_open(path: &Path) -> Result<std::fs::File, String> {
-    rr3_lock_chk(path)?;
     let mut opt = std::fs::OpenOptions::new();
     opt.create(true).read(true).write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opt.mode(0o600);
+        opt.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    opt.open(path)
-        .map_err(|e| format!("打开 env 锁 {} 失败：{e}", path.display()))
+    let file = opt.open(path).map_err(|e| {
+        format!(
+            "打开 env 锁 {} 失败：{e}（不是普通文件或为符号链接均拒，防 FIFO/设备阻塞）",
+            path.display()
+        )
+    })?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(format!(
+            "env 锁路径 {} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+            path.display()
+        ));
+    }
+    Ok(file)
 }
 
 /// 取 env 写锁：非阻塞排他；被另一进程占用立即失败并点名锁文件。
 pub fn rr3_env_lock(cfg: &Path) -> Result<Rr3EnvLock, String> {
-    let path = rr3_lock_path(cfg);
+    let mut s = cfg.as_os_str().to_os_string();
+    s.push(".lock");
+    let path = PathBuf::from(s);
     let file = rr3_lock_open(&path)?;
     rr3_lock_op(&file, RR3_LOCK_EX | RR3_LOCK_NB).map_err(|e| {
         format!(

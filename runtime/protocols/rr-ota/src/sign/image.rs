@@ -50,10 +50,8 @@ fn sha_file_chunks(
         total = total
             .checked_add(n as u64)
             .ok_or_else(|| "镜像字节数溢出".to_string())?;
-        if let Some(cap) = cap {
-            if total > cap {
-                return Err(format!("镜像字节数不符（{path:?} 已超过声明值 {cap}）"));
-            }
+        if let Some(cap) = cap.filter(|c| total > *c) {
+            return Err(format!("镜像字节数不符（{path:?} 已超过声明值 {cap}）"));
         }
         hasher.update(&buf[..n]);
     }

@@ -70,13 +70,13 @@ fn rr3_env_cfg_line(line: &str, i: usize) -> Result<Option<Rr3EnvDev>, String> {
         return Ok(None);
     }
     let f: Vec<&str> = body.split_whitespace().collect();
-    if f.len() < 3 {
+    let [dev, off, sz, ..] = f.as_slice() else {
         return Err(format!(
             "fw_env.config 第 {ln} 行字段不足（要 device offset env_size，收到 {body:?}）"
         ));
-    }
-    let offset = rr3_env_num(f[1]).map_err(|e| format!("fw_env.config 第 {ln} 行 offset：{e}"))?;
-    let size = rr3_env_num(f[2]).map_err(|e| format!("fw_env.config 第 {ln} 行 env_size：{e}"))?;
+    };
+    let offset = rr3_env_num(off).map_err(|e| format!("fw_env.config 第 {ln} 行 offset：{e}"))?;
+    let size = rr3_env_num(sz).map_err(|e| format!("fw_env.config 第 {ln} 行 env_size：{e}"))?;
     if size < 5 {
         return Err(format!(
             "fw_env.config 第 {ln} 行 env_size={size} 过小（至少 4B CRC + 1B 载荷）"
@@ -86,7 +86,7 @@ fn rr3_env_cfg_line(line: &str, i: usize) -> Result<Option<Rr3EnvDev>, String> {
         format!("fw_env.config 第 {ln} 行 env_size={size} 超出本平台地址空间（拒收）")
     })?;
     Ok(Some(Rr3EnvDev {
-        device: f[0].to_string(),
+        device: (*dev).to_string(),
         offset,
         size,
     }))
