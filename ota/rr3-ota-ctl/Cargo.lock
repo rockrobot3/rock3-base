@@ -403,6 +403,7 @@ dependencies = [
 name = "rr3-ota-ctl"
 version = "0.0.8"
 dependencies = [
+ "libc",
  "rr-ipc",
  "rr-ota",
  "ureq",

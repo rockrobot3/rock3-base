@@ -11,10 +11,35 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-/// 私钥文件：32 字节种子的 64 位十六进制，unix 上必须 0600。
+/// 私钥文件：32 字节种子的 64 位十六进制，unix 上必须 0600。打开即核形制：
+/// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞）＋
+/// 同句柄 `fstat` 核普通文件与 0600 权限——形制校验与读取共用一个 fd，无
+/// 「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1110 同族）。
 pub(super) fn rr3_read_seed(path: &Path) -> Result<[u8; 32], (String, ExitCode)> {
-    rr3_key_perm_check(path)?;
-    let text = rr3_read_trimmed(path, "私钥")?;
+    use std::io::Read;
+    let mut f = rr3_key_open(path)?;
+    let mut buf = Vec::new();
+    f.by_ref()
+        .take(RR3_TEXT_FILE_MAX.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            (
+                format!("读私钥 {} 失败：{e}", path.display()),
+                ExitCode::from(1),
+            )
+        })?;
+    if buf.len() as u64 > RR3_TEXT_FILE_MAX {
+        return Err((
+            format!(
+                "读私钥 {} 失败：过大（> 上限 {RR3_TEXT_FILE_MAX} 字节，按坏档拒读）",
+                path.display()
+            ),
+            ExitCode::from(1),
+        ));
+    }
+    let text = String::from_utf8(buf)
+        .map(|s| s.trim().to_string())
+        .map_err(|e| (format!("私钥 不是 UTF-8：{e}"), ExitCode::from(1)))?;
     sign::rr3_seed_parse(&text).map_err(|e| {
         (
             format!("拒绝私钥 {}：{e}", path.display()),
@@ -24,14 +49,27 @@ pub(super) fn rr3_read_seed(path: &Path) -> Result<[u8; 32], (String, ExitCode)>
 }
 
 #[cfg(unix)]
-pub(super) fn rr3_key_perm_check(path: &Path) -> Result<(), (String, ExitCode)> {
-    use std::os::unix::fs::PermissionsExt;
-    let md = std::fs::symlink_metadata(path).map_err(|e| {
-        (
-            format!("读私钥权限 {} 失败：{e}", path.display()),
+pub(super) fn rr3_key_open(path: &Path) -> Result<std::fs::File, (String, ExitCode)> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| {
+            (
+                format!(
+                    "读私钥权限 {} 失败：{e}（不是普通文件或为符号链接均拒，权限门只认 0600 普通文件）",
+                    path.display()
+                ),
+                ExitCode::from(1),
+            )
+        })?;
+    let Ok(md) = f.metadata() else {
+        return Err((
+            format!("读私钥权限 {} 失败：元数据不可读", path.display()),
             ExitCode::from(1),
-        )
-    })?;
+        ));
+    };
     if !md.file_type().is_file() {
         return Err((
             format!(
@@ -51,12 +89,17 @@ pub(super) fn rr3_key_perm_check(path: &Path) -> Result<(), (String, ExitCode)> 
             ExitCode::from(1),
         ));
     }
-    Ok(())
+    Ok(f)
 }
 
 #[cfg(not(unix))]
-pub(super) fn rr3_key_perm_check(_path: &Path) -> Result<(), (String, ExitCode)> {
-    Ok(())
+pub(super) fn rr3_key_open(path: &Path) -> Result<std::fs::File, (String, ExitCode)> {
+    std::fs::File::open(path).map_err(|e| {
+        (
+            format!("读私钥权限 {} 失败：{e}", path.display()),
+            ExitCode::from(1),
+        )
+    })
 }
 
 /// 文本小文件上界：种子 64 字节、公钥 64 字节、签名 128 字节，4096 足够且防 OOM。

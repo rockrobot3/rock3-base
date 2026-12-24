@@ -209,17 +209,16 @@ fn rr3_key_owner_ok(uid: u32, euid: u32) -> bool {
 
 /// URL scheme 拆分与门：只收 https（或 allow_http 下的 http），其它一律用法错拒。
 fn rr3_url_split(raw: &str, allow_http: bool) -> Rr3Res<(&str, bool)> {
-    if let Some(r) = raw.strip_prefix("https://") {
-        return Ok((r, false));
-    }
-    if let Some(r) = raw.strip_prefix("http://") {
-        if allow_http {
-            return Ok((r, true));
-        }
-    }
-    Err(rr3_use(format!(
-        "--url 只收 https:// 地址（拒绝 http:// 等其它 scheme，收到 \"{raw}\"）"
-    )))
+    let https = raw.strip_prefix("https://").map(|r| (r, false));
+    let http = raw
+        .strip_prefix("http://")
+        .filter(|_| allow_http)
+        .map(|r| (r, true));
+    https.or(http).ok_or_else(|| {
+        rr3_use(format!(
+            "--url 只收 https:// 地址（拒绝 http:// 等其它 scheme，收到 \"{raw}\"）"
+        ))
+    })
 }
 
 /// 回环主机判定（仅本地冒烟/离线演练的 http 放行面）。
@@ -242,6 +241,9 @@ fn rr3_euid() -> u32 {
 
 /// 从 `/proc/self/status` 文本取 `Uid:` 行第二列（euid）。
 fn rr3_status_uid(status: &str) -> Option<u32> {
-    let line = status.lines().find(|l| l.starts_with("Uid:"))?;
-    line.split_whitespace().nth(1)?.parse::<u32>().ok()
+    status
+        .lines()
+        .find(|l| l.starts_with("Uid:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u32>().ok())
 }
