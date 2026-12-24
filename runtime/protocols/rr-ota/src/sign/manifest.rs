@@ -174,7 +174,8 @@ fn rr3_token_byte(b: u8) -> bool {
     b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
 }
 
-fn rr3_token_check(s: &str, max: usize, what: &str) -> Result<(), String> {
+/// 词形 token 门（platform/board 等单路径分量字段共用真值；跨 crate 单点复用）。
+pub fn rr3_token_check(s: &str, max: usize, what: &str) -> Result<(), String> {
     if s.is_empty() {
         return Err(format!("{what} 不得为空"));
     }

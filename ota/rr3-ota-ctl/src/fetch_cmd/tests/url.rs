@@ -117,3 +117,50 @@ fn download_replaces_symlink_part() {
     );
     assert!(out.join(&fx.img_name).is_file(), "成品必须落位");
 }
+
+/// 平台/板型/版本形制门：拼进下载文件名前拒 `..`/`/` 穿越（防写出 --out-dir）。
+#[test]
+fn online_name_shape_rej() {
+    let mk = |platform: &str, board: &str, version: &str| {
+        v(&[
+            "--url",
+            "https://allowed.test",
+            "--platform",
+            platform,
+            "--board",
+            board,
+            "--version",
+            version,
+        ])
+    };
+    let e = rr3_online_args(&mk("a/b", "radxa-zero3", "0.0.9"))
+        .map(|_| ())
+        .unwrap_err()
+        .0;
+    assert!(e.contains("--platform"), "平台穿越拒因: {e}");
+    let e = rr3_online_args(&mk("rk3566", "radxa-zero3", "../../etc/x"))
+        .map(|_| ())
+        .unwrap_err()
+        .0;
+    assert!(e.contains("--version"), "版本穿越拒因: {e}");
+    let e = rr3_online_args(&mk("rk3566", "Bad Board", "0.0.9"))
+        .map(|_| ())
+        .unwrap_err()
+        .0;
+    assert!(e.contains("--board"), "板型非法拒因: {e}");
+}
+
+/// --out-dir 拒绝符号链接（不跟随、不改目标目录权限）。
+#[cfg(unix)]
+#[test]
+fn out_dir_symlink_rej() {
+    let base = std::env::temp_dir().join(format!("rr3-ota-outlink-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let victim = base.join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    let link = base.join("link");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let e = rr3_out_dir(&link.to_string_lossy()).unwrap_err().0;
+    assert!(e.contains("符号链接"), "拒因: {e}");
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -77,9 +77,19 @@ fn rr3_online_key_src(
     Ok((pubkey, pub_dir))
 }
 
+/// 平台/板型/版本形制门（与 manifest 字段同一真值）：三者会拼进下载文件名与 URL
+/// 且发生在验签之前，须在碰任何路径前 fail-closed，防 `..`/`/` 把落盘带出 --out-dir。
+fn rr3_online_shape(platform: &str, board: &str, version: &str) -> Rr3Res<()> {
+    sign::rr3_token_check(platform, 32, "--platform").map_err(rr3_use)?;
+    sign::rr3_token_check(board, 32, "--board").map_err(rr3_use)?;
+    sign::rr3_version_parse(version).map_err(|e| rr3_use(format!("--version 形制非法：{e}")))?;
+    Ok(())
+}
+
 /// 解析在线参数面（URL 与公钥路径过装配信任表；不发网络）。
 fn rr3_online_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
     let [url, platform, board, version] = rr3_online_req(args)?;
+    rr3_online_shape(&platform, &board, &version)?;
     let trust = Rr3FetchTrust::rr3_load();
     let url = trust.rr3_url_chk(&rr3_url_check(&url)?)?;
     let current = rr3_opt_arg(args, "--current-version").map_err(rr3_use)?;
@@ -187,14 +197,39 @@ impl Drop for Rr3WorkDir {
     }
 }
 
-/// 校验并准备输出目录（存在须是目录；不存在则新建，unix 下 0700）。
-fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
-    let dir = PathBuf::from(raw);
-    if dir.exists() && !dir.is_dir() {
+/// 已存在输出路径形制判定：真目录 → `Ok(true)`；缺省 → `Ok(false)`；符号链接/非目录拒。
+fn rr3_out_exist(dir: &Path) -> Rr3Res<bool> {
+    let md = match std::fs::symlink_metadata(dir) {
+        Ok(md) => md,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => {
+            return Err(rr3_fail(format!(
+                "读输出目录 {} 元数据失败：{e}",
+                dir.display()
+            )));
+        }
+    };
+    if md.file_type().is_symlink() {
+        return Err(rr3_use(format!(
+            "--out-dir {} 是符号链接（拒绝跟随，防落盘目录越界）",
+            dir.display()
+        )));
+    }
+    if !md.file_type().is_dir() {
         return Err((
             format!("--out-dir {} 不是目录", dir.display()),
             ExitCode::from(2),
         ));
+    }
+    Ok(true)
+}
+
+/// 校验并准备输出目录：已存在的真目录直接用（不改其权限）；符号链接拒（不跟随、
+/// 不 chmod 目标）；不存在则新建并收 0700。
+fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
+    let dir = PathBuf::from(raw);
+    if rr3_out_exist(&dir)? {
+        return Ok(dir);
     }
     std::fs::create_dir_all(&dir)
         .map_err(|e| rr3_fail(format!("创建输出目录 {} 失败：{e}", dir.display())))?;
