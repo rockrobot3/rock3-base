@@ -42,21 +42,36 @@ pub fn rr3_bytes_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
 /// 余量"——[`rr3_bytes_read`] 据此判超界拒档，证据头块据此判截断。本函数不判
 /// 超界、不折错误，读取量由 `max` 封顶。
 pub fn rr3_head_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
+    rr3_regular(path)?;
     let f = File::open(path)?;
     let mut bytes = Vec::new();
     f.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
+/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，必须在 open 前拒。
+fn rr3_regular(path: &Path) -> Result<(), Error> {
+    std::fs::metadata(path).and_then(|meta| {
+        meta.is_file().then_some(()).ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidData,
+                format!(
+                    "不是普通文件（拒绝打开，防 FIFO/设备阻塞或无限流）: {}",
+                    path.display()
+                ),
+            )
+        })
+    })
+}
+
 /// 超界即坏档：不整读、不截断，点名上界供运维直接对照。
 fn rr3_text_cap(bytes: &[u8], max: u64) -> Result<(), Error> {
-    if bytes.len() as u64 > max {
-        return Err(Error::new(
+    (bytes.len() as u64 <= max).then_some(()).ok_or_else(|| {
+        Error::new(
             ErrorKind::InvalidData,
             format!("过大（> 上限 {max} 字节，按坏档拒读）"),
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 #[cfg(test)]
@@ -113,6 +128,34 @@ mod tests {
         let e = rr3_text_read(&p, 8).expect_err("非 UTF-8 必须拒");
         assert_eq!(e.kind(), ErrorKind::InvalidData, "{e:?}");
         assert!(format!("{e}").contains("非 UTF-8"), "{e}");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// 非普通文件（FIFO）不得进入 open：open 会永久阻塞配置/契约读面。
+    #[cfg(unix)]
+    #[test]
+    fn head_read_rejects_fifo() {
+        let p = tmp("fifo.toml");
+        let _ = std::fs::remove_file(&p);
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(rr3_text_read(&path, 8));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("FIFO 不得阻塞带帽读");
+        let e = got.expect_err("FIFO 必须拒读");
+        assert_eq!(e.kind(), ErrorKind::InvalidData, "{e:?}");
+        assert!(format!("{e}").contains("不是普通文件"), "{e}");
         let _ = std::fs::remove_file(&p);
     }
 }
