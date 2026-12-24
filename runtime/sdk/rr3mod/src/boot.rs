@@ -48,8 +48,8 @@ fn rr3_manifest_load() -> Result<(String, String), String> {
 /// [`RR3_BOOT_FILE_MAX`]——`RR3_*_CONFIG`/manifest 指错文件（日志/镜像）时在
 /// 整读前按坏档拒，错路径不升级成内存峰值；读失败文案保持现行"读 <件> <path> 失败"。
 fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
-    rr3_boot_regular(path, what)?;
-    let f = std::fs::File::open(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
+    let f = rr_ipc::read::rr3_open_regular(std::path::Path::new(path))
+        .map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
     let mut bytes = Vec::new();
     f.take(RR3_BOOT_FILE_MAX + 1)
         .read_to_end(&mut bytes)
@@ -60,15 +60,6 @@ fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
         ));
     }
     String::from_utf8(bytes).map_err(|e| format!("{what} {path} 非 UTF-8: {e}"))
-}
-
-/// 启动文本形制门：只收普通文件（FIFO/设备 open 会阻塞或无限流，符号链接会读穿，
-/// 启动线程卡死或读到非预期文件无落点；`symlink_metadata` 不跟随链接）。
-fn rr3_boot_regular(path: &str, what: &str) -> Result<(), String> {
-    let md = std::fs::symlink_metadata(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
-    md.is_file().then_some(()).ok_or_else(|| {
-        format!("{what} {path} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）")
-    })
 }
 
 /// 配置装载与解析：路径投影 → 读文本 → 调用方解析器；路径随解析结果交回

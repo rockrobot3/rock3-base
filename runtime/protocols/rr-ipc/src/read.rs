@@ -66,11 +66,12 @@ const RR3_ELOOP: i32 = 40;
 #[cfg(not(target_os = "linux"))]
 const RR3_ELOOP: i32 = -1;
 
-/// 只接受普通文件（单 fd 形制门）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
-/// （符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件
-/// ——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」的
-/// TOCTOU 窗（条目1113 同族）；非 Linux 保留 `symlink_metadata` 形制门。
-fn rr3_open_regular(path: &Path) -> Result<File, Error> {
+/// 只接受普通文件（单 fd 形制门，读面公共入口）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK`
+/// 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判
+/// 普通文件——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」
+/// 的 TOCTOU 窗（条目1114 同族）；非 Linux 保留 `symlink_metadata` 形制门。
+/// 调用方拿同一句柄做带帽读/自有文案包装（如 rr3mod 启动文本读面），不二次开路径。
+pub fn rr3_open_regular(path: &Path) -> Result<File, Error> {
     #[cfg(target_os = "linux")]
     let opened = {
         use std::os::unix::fs::OpenOptionsExt;
