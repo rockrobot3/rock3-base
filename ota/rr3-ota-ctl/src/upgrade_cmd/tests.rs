@@ -323,6 +323,18 @@ fn upgrade_cmdline_source_chk() {
     );
 }
 
+/// cmdline 为符号链接时按解析目标判形（不按链接本身放行）；非 root 目标拒。
+#[cfg(unix)]
+#[test]
+fn upgrade_cmdline_symlink_target_chk() {
+    let f = UpFix::new("cmd-link");
+    let link = f.dir.join("cmdline-link");
+    std::os::unix::fs::symlink(&f.cmdline, &link).unwrap();
+    let (msg, code) = rr3_up_active(&link, false).unwrap_err();
+    assert_eq!(code, ExitCode::from(1));
+    assert!(msg.contains("来源校验"), "链接目标须过来源校验: {msg}");
+}
+
 #[test]
 fn upgrade_use_errs() {
     let f = UpFix::new("use");
