@@ -112,6 +112,34 @@ fn backfill_tail_read_capped() {
     assert_eq!(rr3_tail_read(&mut short).unwrap().len(), 7, "不足一块读尽");
 }
 
+/// 日志路径为非普通文件（FIFO）时回填须立即回 None，不得阻塞 boot/面板。
+#[cfg(unix)]
+#[test]
+fn backfill_fifo_none() {
+    let dir = std::env::temp_dir().join(format!("rr3-rrd-fifo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("rrd.log");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&p)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = p.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_backfill_tail(&path));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 日志不得阻塞尾块回填");
+    assert!(got.is_none(), "FIFO 回填须折 None");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 回填行集（批N5 件二笔2）：取尾 cap 行、push_front 消费序（最新在前）；
 /// drop_first 只丢块首可能截断的半行；空文本回填空。
 #[test]
