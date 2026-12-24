@@ -71,6 +71,12 @@ pub fn rr3_act_prof_toml(file: &Rr3AxisFile) -> String {
 /// axis_write / 测试）随写盘面 unix 门（批N9 件一补钉，counters.rs 同径）。
 #[cfg(unix)]
 pub fn rr3_act_prof_store(path: &Path, file: &Rr3AxisFile) -> Result<(), String> {
+    if !parse::rr3_pin_shape_ok(&file.pin) {
+        return Err(format!(
+            "pin = \"{}\" 含非法字符（只允许可打印 ASCII 且不含 '\"'/'\\\\'），拒绝落盘",
+            file.pin
+        ));
+    }
     let body = rr3_act_prof_toml(file);
     let mut os = path.as_os_str().to_os_string();
     os.push(".tmp");

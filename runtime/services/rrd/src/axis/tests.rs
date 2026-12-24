@@ -83,6 +83,39 @@ fn pin_key_miss_red() {
     );
 }
 
+/// pin 形制门：序列化按 TOML 基本串直写，含引号/反斜杠/换行/空白的 pin 在装载
+/// 与落盘两处都拒（防破档或注入键行）。
+#[test]
+fn pin_shape_rej() {
+    for bad in [
+        "act.axis.\"x",
+        "act.axis.\\x",
+        "act.axis.\nx",
+        "act axis",
+        "",
+    ] {
+        assert!(!super::parse::rr3_pin_shape_ok(bad), "{bad:?} 应拒");
+    }
+    assert!(super::parse::rr3_pin_shape_ok("act.axis.pwm.pan"));
+    assert!(super::parse::rr3_pin_shape_ok("act.led.gpio"));
+    let ids: BTreeSet<String> = ["act.axis.\"x".to_string()].into_iter().collect();
+    let text = sample_text().replace("pin = \"act.axis.pwm.pan\"", "pin = \"act.axis.\\\"x\"");
+    let errs = rr3_act_prof_parse(&text, "axis.toml", &ids).expect_err("含引号 pin 应拒");
+    assert!(errs.iter().any(|e| e.contains("非法字符")), "{errs:?}");
+}
+
+/// 落盘面同门：程序构造的坏 pin 不经装载也不得写出半截坏档。
+#[cfg(unix)]
+#[test]
+fn pin_shape_store_rej() {
+    let mut f = rr3_act_prof_parse(&sample_text(), "axis.toml", &sample_pin_ids()).expect("示例档");
+    f.pin = "act.\"x".to_string();
+    let path = tmpdir("pin-store").join("bad.toml");
+    let e = rr3_act_prof_store(&path, &f).expect_err("坏 pin 落盘应拒");
+    assert!(e.contains("非法字符") && e.contains("拒绝落盘"), "{e}");
+    assert!(!path.exists(), "坏 pin 不得产生档案文件");
+}
+
 /// schema 版本对账：只认 1，升版走契约级评审
 #[test]
 fn schema_mismatch_red() {

@@ -299,6 +299,17 @@ fn rr3_axis_src(v: &toml::Value, path: &str, errs: &mut Vec<String>) -> Option<R
     Some(src)
 }
 
+/// pin 标识形制字节：可打印 ASCII 且不含 `"`/`\`（档案按 TOML 基本串直写）。
+fn rr3_pin_byte(b: u8) -> bool {
+    b.is_ascii_graphic() && !matches!(b, b'"' | b'\\')
+}
+
+/// pin 标识形制：非空、≤128、可打印 ASCII 且不含 `"`/`\`——序列化面按 TOML
+/// 基本串直写，形制先门防引号/反斜杠/换行破档或注入键行。
+pub(super) fn rr3_pin_shape_ok(s: &str) -> bool {
+    (1..=128).contains(&s.len()) && s.bytes().all(rr3_pin_byte)
+}
+
 /// pin 外键对账（F-4）：档案外键与 [pins] 的 pin_id 集必须对账
 fn rr3_axis_pin(
     v: &toml::Value,
@@ -307,6 +318,12 @@ fn rr3_axis_pin(
     errs: &mut Vec<String>,
 ) -> Option<String> {
     let s = rr3_text_field(v, errs, path, "pin")?;
+    if !rr3_pin_shape_ok(s) {
+        errs.push(format!(
+            "{path}: pin = \"{s}\" 含非法字符（只允许可打印 ASCII 且不含 '\"'/'\\\\'）"
+        ));
+        return None;
+    }
     if pin_ids.contains(s) {
         return Some(s.to_string());
     }
