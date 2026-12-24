@@ -40,6 +40,11 @@ fn ref_ok_four_digits() {
     assert!(!rr3_evidence_ref_ok("C:/0001"), "形态段含盘符冒号红");
     assert!(!rr3_evidence_ref_ok("对拍/"), "编号段空红");
     assert!(!rr3_evidence_ref_ok("对拍"), "整体缺编号红");
+    assert!(
+        !rr3_evidence_ref_ok("a\"b/0001"),
+        "形态段含双引号红（装配单双引号串不可往返）"
+    );
+    assert!(!rr3_evidence_ref_ok("a\u{1}b/0001"), "形态段含控制字符红");
 }
 
 #[test]

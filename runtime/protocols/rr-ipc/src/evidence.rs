@@ -48,12 +48,15 @@ fn rr3_ref_num_ok(num: &str) -> bool {
 }
 
 /// 形态段合法：非空、无空白、是证据根下的**单段目录名**——`..`/`.` 不是目录名
-/// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符，`:` 会带出盘符前缀。
+/// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符，`:` 会带出盘符前缀；
+/// 双引号与控制字符拒（引用原样嵌入装配单双引号串，须可往返 TOML）。
 fn rr3_ref_form_ok(form: &str) -> bool {
     !form.is_empty()
         && form != "."
         && form != ".."
-        && !form.chars().any(char::is_whitespace)
+        && !form
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"')
         && !form.contains('\\')
         && !form.contains(':')
 }
@@ -77,7 +80,7 @@ pub fn rr3_evidence_verify(root: &Path, reference: &str) -> Result<(), String> {
 fn rr3_ev_ref(root: &Path, reference: &str) -> Result<(String, std::path::PathBuf), String> {
     if !rr3_evidence_ref_ok(reference) {
         return Err(format!(
-            "证据引用 {reference:?} 形制不合法（应为 <形态>/<四位编号>，形态段不含空白）"
+            "证据引用 {reference:?} 形制不合法（应为 <形态>/<四位编号>，形态段不含空白/引号/控制字符）"
         ));
     }
     let Some((form, _)) = reference.split_once('/') else {
