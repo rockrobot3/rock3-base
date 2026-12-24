@@ -5,33 +5,74 @@
 //! `secret`/`api_key` 后紧跟 `=` 或 `:` 的值遮蔽（含 JSON 引号形态）；已脱敏值与
 //! 短串幂等不误伤。
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 const RR3_REDACT_KEYS: [&str; 4] = ["token", "password", "secret", "api_key"];
 const RR3_REDACT_KEY_BYTES: &[u8] =
     b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
 
+const RR3_REDACT_STOP: &[u8] = b",}]&;\"'";
+
+/// 键后分隔符（`=`/`:`，键值可带引号）→ 值起点（带引号时含开引号）；非键值形 None。
+fn rr3_redact_sep(tok: &str, mut p: usize) -> Option<(usize, bool)> {
+    let b = tok.as_bytes();
+    if b.get(p) == Some(&b'"') {
+        p += 1;
+    }
+    if !matches!(b.get(p), Some(b'=') | Some(b':')) {
+        return None;
+    }
+    p += 1;
+    let quoted = b.get(p) == Some(&b'"');
+    Some((p, quoted))
+}
+
+/// 值尾（不含）：带引号到闭引号后；裸值到分隔字节或 token 尾。
+fn rr3_redact_vend(tok: &str, start: usize, quoted: bool) -> usize {
+    let b = tok.as_bytes();
+    let body = start + usize::from(quoted);
+    let stop = b[body..]
+        .iter()
+        .position(|c| {
+            if quoted {
+                *c == b'"'
+            } else {
+                RR3_REDACT_STOP.contains(c)
+            }
+        })
+        .map_or(b.len(), |n| body + n);
+    if quoted && stop < b.len() {
+        stop + 1
+    } else {
+        stop
+    }
+}
+
 fn rr3_redact_tok(tok: &str) -> String {
     let lower = tok.to_ascii_lowercase();
-    for k in RR3_REDACT_KEYS {
-        let Some(pos) = lower.find(k) else {
+    let mut out = String::with_capacity(tok.len());
+    let mut i = 0;
+    while i < tok.len() {
+        let hit = RR3_REDACT_KEYS
+            .iter()
+            .filter_map(|k| lower[i..].find(k).map(|p| (i + p, k.len())))
+            .min_by_key(|(p, _)| *p);
+        let Some((pos, klen)) = hit else {
+            break;
+        };
+        let Some((vstart, quoted)) = rr3_redact_sep(tok, pos + klen) else {
+            out.push_str(&tok[i..pos + klen]);
+            i = pos + klen;
             continue;
         };
-        let after = &tok[pos + k.len()..];
-        let trimmed = after.strip_prefix('"').unwrap_or(after);
-        let Some(rest) = trimmed
-            .strip_prefix('=')
-            .or_else(|| trimmed.strip_prefix(':'))
-        else {
-            continue;
-        };
-        let sep_end = tok.len() - rest.len();
-        let mut out = String::from(&tok[..sep_end]);
+        let vend = rr3_redact_vend(tok, vstart, quoted);
+        out.push_str(&tok[i..vstart]);
         out.push_str("***");
-        return out;
+        i = vend;
     }
-    tok.to_string()
+    out.push_str(&tok[i..]);
+    out
 }
 
 fn rr3_redact_sk(msg: &str) -> String {
@@ -84,6 +125,28 @@ mod tests {
             rr3_redact_secrets("sk-short token=***"),
             "sk-short token=***",
             "短串与已脱敏值幂等"
+        );
+    }
+
+    /// 值后同行内容必须保留（旧实现把值起整段吞掉，JSON 尾字段与 `&` 后字段全丢）。
+    #[test]
+    fn redact_keeps_trailing() {
+        assert_eq!(
+            rr3_redact_secrets("{\"token\":\"abc\",\"ok\":true}"),
+            "{\"token\":***,\"ok\":true}"
+        );
+        assert_eq!(
+            rr3_redact_secrets("token=a&password=b"),
+            "token=***&password=***"
+        );
+        assert_eq!(
+            rr3_redact_secrets("{\"token\":***}"),
+            "{\"token\":***}",
+            "已脱敏 JSON 幂等"
+        );
+        assert_eq!(
+            rr3_redact_secrets("\"a\":\"token=abc\""),
+            "\"a\":\"token=***\""
         );
     }
 }
