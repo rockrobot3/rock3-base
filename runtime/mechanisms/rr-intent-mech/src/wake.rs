@@ -134,9 +134,10 @@ fn rr3_wake_edit_dist(a: &str, b: &str) -> usize {
 }
 
 /// 唤醒短语的前缀容错阈值（2026-10-31）：短语 ≤4 字容 1 字（ASR 同音/近音误识），
-/// 更长短语容 2 字。过松会把 "你好老师"（距离 2）之类日常短语误唤醒，故不全局放宽。
+/// 更长（≥5 字）短语容 2 字。过松会把 "你好老师"（距离 2）之类日常短语误唤醒，
+/// 故不全局放宽；5 字起误唤醒面已收窄，按口径进 2 字档（旧界 >=6 把 5 字漏成 1 字档）。
 fn rr3_wake_max_edits(phrase_chars: usize) -> usize {
-    1 + usize::from(phrase_chars >= 6)
+    1 + usize::from(phrase_chars >= 5)
 }
 
 /// 短语表逐条匹配，未中再走"你好"兜底（2026-10-31 用户裁定：云端 ASR 对"洛克"
@@ -300,6 +301,31 @@ mod tests {
             rr3_wake_decide("今天天气怎么样", &off, 0, None),
             Rr3WakeAction::FollowUp,
             "关闭门控 = 全放行（旧版行为）"
+        );
+    }
+
+    /// 短语容错边界：≤4 字容 1 字、≥5 字容 2 字（口径与实现同界）。
+    #[test]
+    fn wake_edit_boundary() {
+        let four = Rr3WakeCfg {
+            enable: true,
+            phrases: alloc::vec!["小洛克呀".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(
+            rr3_wake_decide("小洛老师", &four, 0, None),
+            Rr3WakeAction::Ignore,
+            "4 字短语容 1 字：两字错不得唤醒"
+        );
+        let five = Rr3WakeCfg {
+            enable: true,
+            phrases: alloc::vec!["你好小洛克".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(
+            rr3_wake_decide("你好小老师", &five, 0, None),
+            Rr3WakeAction::Ack,
+            "5 字短语容 2 字：两字错仍命中（不得落到你好兜底当命令）"
         );
     }
 
