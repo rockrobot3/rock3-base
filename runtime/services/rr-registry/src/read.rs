@@ -18,10 +18,10 @@ pub(crate) const RR3_TEXT_FILE_MAX: u64 = 1024 * 1024;
 
 /// 带帽读尽（最多 `max` 字节）并解码 UTF-8；失败因不含路径前缀。
 pub(crate) fn rr3_text_read(path: &Path, max: u64) -> Result<String, String> {
-    rr3_regular(path)?;
+    let f = rr3_open_regular(path)?;
     let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|f| f.take(max + 1).read_to_end(&mut bytes))
+    f.take(max + 1)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     (bytes.len() as u64 <= max)
         .then_some(())
@@ -29,19 +29,52 @@ pub(crate) fn rr3_text_read(path: &Path, max: u64) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
 }
 
-/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，符号链接会读穿到目标，
-/// 均须在 open 前拒（`symlink_metadata` 不跟随链接，链接本身即非普通文件）。
-fn rr3_regular(path: &Path) -> Result<(), String> {
-    std::fs::symlink_metadata(path)
-        .map_err(|e| e.to_string())
-        .and_then(|meta| {
-            meta.is_file().then_some(()).ok_or_else(|| {
-                format!(
-                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞或无限流）: {}",
-                    path.display()
-                )
-            })
-        })
+/// Linux `ELOOP`（errno 40）：`O_NOFOLLOW` 撞符号链接时 open 返回；非 unix
+/// 分支不命中（-1 永不等于 raw_os_error）。
+#[cfg(unix)]
+const RR3_ELOOP: i32 = libc::ELOOP;
+#[cfg(not(unix))]
+const RR3_ELOOP: i32 = -1;
+
+/// 只接受普通文件（单 fd 形制门）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// （符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件
+/// ——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」的
+/// TOCTOU 窗（条目1114 同族）；非 unix 保留 `symlink_metadata` 形制门。
+fn rr3_open_regular(path: &Path) -> Result<File, String> {
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::symlink_metadata(path).and_then(|meta| {
+        meta.is_file()
+            .then_some(())
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, rr3_not_file(path)))
+            .and_then(|()| File::open(path))
+    });
+    let f = opened.map_err(|e| {
+        if e.raw_os_error() == Some(RR3_ELOOP) {
+            rr3_not_file(path)
+        } else {
+            e.to_string()
+        }
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(rr3_not_file(path));
+    }
+    Ok(f)
+}
+
+/// 形制拒的统一文案（点名路径）。
+fn rr3_not_file(path: &Path) -> String {
+    format!(
+        "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞或无限流）: {}",
+        path.display()
+    )
 }
 
 #[cfg(test)]

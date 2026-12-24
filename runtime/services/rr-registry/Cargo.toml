@@ -12,4 +12,5 @@ name = "rr_registry"
 path = "src/lib.rs"
 
 [dependencies]
+libc = "0.2"
 toml = { workspace = true }

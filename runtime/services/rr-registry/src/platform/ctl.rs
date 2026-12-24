@@ -110,7 +110,7 @@ fn rr3_ctl_key_err(k: &str, i: usize, errs: &mut Vec<String>) {
 
 /// 控制器键在册（只认 name / kind / channels）。
 fn rr3_ctl_key_ok(k: &str) -> bool {
-    k == "name" || k == "kind" || k == "channels"
+    ["name", "kind", "channels"].contains(&k)
 }
 
 /// `[[controller]]` 单条 name：非空字符串。
