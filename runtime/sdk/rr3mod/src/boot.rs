@@ -48,6 +48,7 @@ fn rr3_manifest_load() -> Result<(String, String), String> {
 /// [`RR3_BOOT_FILE_MAX`]——`RR3_*_CONFIG`/manifest 指错文件（日志/镜像）时在
 /// 整读前按坏档拒，错路径不升级成内存峰值；读失败文案保持现行"读 <件> <path> 失败"。
 fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
+    rr3_boot_regular(path, what)?;
     let f = std::fs::File::open(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
     let mut bytes = Vec::new();
     f.take(RR3_BOOT_FILE_MAX + 1)
@@ -59,6 +60,14 @@ fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
         ));
     }
     String::from_utf8(bytes).map_err(|e| format!("{what} {path} 非 UTF-8: {e}"))
+}
+
+/// 启动文本形制门：只收普通文件（FIFO/设备 open 会阻塞或无限流，启动线程卡死无落点）。
+fn rr3_boot_regular(path: &str, what: &str) -> Result<(), String> {
+    let md = std::fs::metadata(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
+    md.is_file()
+        .then_some(())
+        .ok_or_else(|| format!("{what} {path} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"))
 }
 
 /// 配置装载与解析：路径投影 → 读文本 → 调用方解析器；路径随解析结果交回
@@ -175,6 +184,33 @@ mod tests {
         std::env::remove_var("RR3MOD_TEST_CFG_CAP_ENV");
         let e = rr3_read_boot_text(big.to_str().unwrap(), "manifest").unwrap_err();
         assert!(e.contains("过大") && e.contains("manifest"), "{e}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// FIFO 当启动文本（manifest/config）：立即拒，不得在 open 阻塞启动线程。
+    #[cfg(unix)]
+    #[test]
+    fn boot_fifo_rej() {
+        let dir = rr3_tmp_dir("cfg-fifo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("config.toml");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            let p = fifo.to_string_lossy().into_owned();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(rr3_read_boot_text(&p, "config"));
+            });
+            let got = rx
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .expect("FIFO 启动文本不得阻塞");
+            let e = got.expect_err("FIFO 启动文本必须拒");
+            assert!(e.contains("不是普通文件"), "{e}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
