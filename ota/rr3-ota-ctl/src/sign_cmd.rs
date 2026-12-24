@@ -344,7 +344,7 @@ fn rr3_install_file(
         let _ = std::fs::remove_file(&tmp);
         (e, ExitCode::from(1))
     };
-    let mut src_f = std::fs::File::open(src)
+    let mut src_f = rr_ipc::read::rr3_open_regular(src)
         .map_err(|e| cleanup(format!("打开源镜像 {} 失败：{e}", src.display())))?;
     rr_ipc::persist::rr3_stage_stream(&tmp, 0o644, |out| {
         std::io::copy(&mut src_f, out).map(|_| ())
