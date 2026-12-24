@@ -72,7 +72,7 @@ fn rr3_text_check(text: &str) -> Result<(), String> {
     if !text.is_ascii() {
         return Err("manifest 只允许 ASCII".into());
     }
-    if text.contains('\r') || text.contains('\0') {
+    if text.contains('\r') | text.contains('\0') {
         return Err("manifest 不得含 CR/NUL（统一 LF 结尾）".into());
     }
     Ok(())
@@ -171,7 +171,7 @@ fn rr3_field<'a>(line: &'a str, want: &str) -> Result<&'a str, String> {
 
 /// 词形字节：小写字母/数字/'-'/'_'。
 fn rr3_token_byte(b: u8) -> bool {
-    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
+    b.is_ascii_lowercase() | b.is_ascii_digit() | (b == b'-') | (b == b'_')
 }
 
 /// 词形 token 门（platform/board 等单路径分量字段共用真值；跨 crate 单点复用）。
@@ -195,7 +195,7 @@ pub fn rr3_token_check(s: &str, max: usize, what: &str) -> Result<(), String> {
 
 /// 镜像名允许字节：字母/数字/'.'/'-'/'_'（单一路径分量）。
 fn rr3_image_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')
+    b.is_ascii_alphanumeric() | matches!(b, b'.' | b'_' | b'-')
 }
 
 fn rr3_image_name_check(s: &str) -> Result<(), String> {

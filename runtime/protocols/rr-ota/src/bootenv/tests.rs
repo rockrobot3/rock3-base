@@ -264,6 +264,37 @@ fn env_lock_shape_rej() {
     let _ = std::fs::remove_file(&victim);
 }
 
+/// 设备形态门：FIFO/字符设备当 env 设备须立即拒，不得在 open 阻塞。
+#[cfg(unix)]
+#[test]
+fn env_fifo_dev_rej() {
+    let path = rr3_tmp_bin("fifo");
+    let _ = std::fs::remove_file(&path);
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let dev = Rr3EnvDev {
+        device: path.display().to_string(),
+        offset: 0,
+        size: 64,
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_env_read(&dev));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 设备不得阻塞 env 读");
+    let e = got.expect_err("FIFO 设备必须拒");
+    assert!(e.contains("不是普通文件或块设备"), "{e}");
+    let _ = std::fs::remove_file(&path);
+}
+
 /// 临时文件路径单点（并发用例各自独立：pid + 纳秒 + 标签）。
 #[cfg(unix)]
 fn rr3_tmp_bin(tag: &str) -> std::path::PathBuf {

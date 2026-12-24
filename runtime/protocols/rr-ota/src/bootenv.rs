@@ -131,7 +131,7 @@ fn rr3_env_val_ok(key: &str, value: &str) -> Result<(), String> {
 
 /// 键形制：非空且不含 `=`/`\0`。
 fn rr3_env_key_ok(key: &str) -> bool {
-    !key.is_empty() && !key.contains(&['=', '\0'][..])
+    !key.is_empty() & !key.contains(&['=', '\0'][..])
 }
 
 /// env 体（键值有序表；顺序即渲染顺序，U-Boot 不要求排序）。
@@ -297,31 +297,6 @@ pub fn rr3_env_read(dev: &Rr3EnvDev) -> Result<Rr3BootEnv, String> {
     Rr3BootEnv::rr3_env_parse(&buf)
 }
 
-/// 把已打开的设备档定位到 env 区偏移（读/写共用；失败点名路径与偏移）。
-#[cfg(unix)]
-fn rr3_env_seek(mut f: std::fs::File, dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
-    use std::io::{Seek, SeekFrom};
-    f.seek(SeekFrom::Start(dev.rr3_dev_offset()))
-        .map(|_| f)
-        .map_err(|e| {
-            format!(
-                "定位 {} 到 {} 失败：{e}",
-                dev.rr3_dev_path(),
-                dev.rr3_dev_offset()
-            )
-        })
-}
-
-/// 以读打开设备区并按偏移定位（失败点名路径与偏移）。
-#[cfg(unix)]
-fn rr3_env_open_r(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
-    std::fs::OpenOptions::new()
-        .read(true)
-        .open(dev.rr3_dev_path())
-        .map_err(|e| format!("打开 {} 失败：{e}", dev.rr3_dev_path()))
-        .and_then(|f| rr3_env_seek(f, dev))
-}
-
 /// 把 env 整区写回 config 指明的设备位置（仅 unix）。
 ///
 /// 单份整区覆盖（不碰冗余副本——见模块头"不做"）；先渲染成功再落盘，渲染失败
@@ -382,15 +357,9 @@ fn rr3_env_put(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("fsync {} 失败（env 可能未落盘）：{e}", dev.rr3_dev_path()))
 }
 
-/// 以写打开设备区并按偏移定位（失败点名路径与偏移）。
+mod dev;
 #[cfg(unix)]
-fn rr3_env_open_w(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(dev.rr3_dev_path())
-        .map_err(|e| format!("以写打开 {} 失败：{e}", dev.rr3_dev_path()))
-        .and_then(|f| rr3_env_seek(f, dev))
-}
+use dev::{rr3_env_open_r, rr3_env_open_w};
 
 mod lock;
 pub use lock::{rr3_env_lock, Rr3EnvLock};
