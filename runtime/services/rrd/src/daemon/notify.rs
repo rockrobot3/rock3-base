@@ -173,23 +173,6 @@ pub(super) fn rr3_hb_touch() {
     rr3_hb_write(path, SystemTime::now());
 }
 
-/// 心跳写面形制门：已存在须为普通文件且非符号链接（不跟链写穿、不碰 FIFO/设备）。
-fn rr3_hb_chk(path: &Path) -> Result<(), String> {
-    let Ok(md) = fs::symlink_metadata(path) else {
-        return Ok(());
-    };
-    let ft = md.file_type();
-    if ft.is_symlink() {
-        return Err(format!(
-            "心跳文件 {} 是符号链接（拒绝跟随）",
-            path.display()
-        ));
-    }
-    ft.is_file()
-        .then_some(())
-        .ok_or_else(|| format!("心跳路径 {} 不是普通文件（拒绝写）", path.display()))
-}
-
 static HB_WARNED: AtomicBool = AtomicBool::new(false);
 
 fn rr3_hb_warn(e: &str) {
@@ -199,7 +182,12 @@ fn rr3_hb_warn(e: &str) {
 }
 
 /// 心跳落盘本体（测试友好版）：epoch 越界即跳过，返回是否真的写了。
+/// 形制门与写入共用同一 fd：`open(O_NOFOLLOW|O_NONBLOCK)` 后 `fstat` 判普通文件
+/// 再写——符号链接在 open 即 ELOOP、FIFO/设备不阻塞且 fstat 拒，校验后路径被换
+/// 也不会写穿到别的目标（原「先 symlink_metadata 再按路径 fs::write」留了 TOCTOU 窗）。
 fn rr3_hb_write(path: &Path, now: SystemTime) -> bool {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt;
     let Ok(d) = now.duration_since(UNIX_EPOCH) else {
         return false;
     };
@@ -207,11 +195,39 @@ fn rr3_hb_write(path: &Path, now: SystemTime) -> bool {
     if secs < 1_000_000_000 {
         return false;
     }
-    if let Err(e) = rr3_hb_chk(path) {
-        rr3_hb_warn(&e);
+    let mut opt = fs::OpenOptions::new();
+    opt.create(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let Ok(mut f) = opt.open(path) else {
+        if let Ok(md) = fs::symlink_metadata(path) {
+            rr3_hb_warn(&rr3_hb_kind(&md, path));
+        }
+        return false;
+    };
+    let Ok(md) = f.metadata() else {
+        return false;
+    };
+    if !md.is_file() {
+        rr3_hb_warn(&format!(
+            "心跳路径 {} 不是普通文件（拒绝写）",
+            path.display()
+        ));
         return false;
     }
-    fs::write(path, format!("{secs}\n")).is_ok()
+    if f.set_len(0).is_err() {
+        return false;
+    }
+    f.write_all(format!("{secs}\n").as_bytes()).is_ok()
+}
+
+/// open 失败后的形制归因：符号链接与其它非普通文件各自点名。
+fn rr3_hb_kind(md: &fs::Metadata, path: &Path) -> String {
+    if md.file_type().is_symlink() {
+        format!("心跳文件 {} 是符号链接（拒绝跟随）", path.display())
+    } else {
+        format!("心跳路径 {} 不是普通文件（拒绝写）", path.display())
+    }
 }
 
 #[cfg(test)]
@@ -300,6 +316,15 @@ mod tests {
         let sub = dir.join("sub");
         fs::create_dir_all(&sub).unwrap();
         assert!(!rr3_hb_write(&sub, valid), "目录路径必须拒写");
+        let fifo = dir.join("hb.fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if made {
+            assert!(!rr3_hb_write(&fifo, valid), "FIFO 路径必须拒写（且不阻塞）");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
