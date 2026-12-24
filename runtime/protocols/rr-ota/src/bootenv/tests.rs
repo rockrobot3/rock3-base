@@ -237,6 +237,33 @@ fn env_lock_excl() {
     let _ = std::fs::remove_file(&lock);
 }
 
+/// 锁文件为符号链接/非普通文件：拒绝跟随与阻塞（不写穿链接目标、不卡 FIFO）。
+#[cfg(unix)]
+#[test]
+fn env_lock_shape_rej() {
+    let cfg = rr3_tmp_bin("lockshape");
+    let lock = std::path::PathBuf::from(format!("{}.lock", cfg.display()));
+    let victim = std::path::PathBuf::from(format!("{}.victim", cfg.display()));
+    let _ = std::fs::remove_file(&lock);
+    std::fs::write(&victim, "untouched").unwrap();
+    std::os::unix::fs::symlink(&victim, &lock).unwrap();
+    let e = rr3_env_lock(&cfg).err().expect("符号链接锁必须拒");
+    assert!(e.contains("符号链接"), "{e}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    let _ = std::fs::remove_file(&lock);
+    let fifo = std::process::Command::new("mkfifo")
+        .arg(&lock)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if fifo {
+        let e = rr3_env_lock(&cfg).err().expect("FIFO 锁必须立即拒");
+        assert!(e.contains("不是普通文件"), "{e}");
+    }
+    let _ = std::fs::remove_file(&lock);
+    let _ = std::fs::remove_file(&victim);
+}
+
 /// 临时文件路径单点（并发用例各自独立：pid + 纳秒 + 标签）。
 #[cfg(unix)]
 fn rr3_tmp_bin(tag: &str) -> std::path::PathBuf {

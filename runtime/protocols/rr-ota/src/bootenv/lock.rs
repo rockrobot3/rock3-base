@@ -50,8 +50,26 @@ fn rr3_lock_path(cfg: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// 锁文件形制门：已存在须普通文件且非符号链接（不跟链把锁写穿、不碰 FIFO 阻塞取锁）。
+fn rr3_lock_chk(path: &Path) -> Result<(), String> {
+    let Ok(md) = std::fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    let ft = md.file_type();
+    if ft.is_symlink() {
+        return Err(format!("env 锁 {} 是符号链接（拒绝跟随）", path.display()));
+    }
+    ft.is_file().then_some(()).ok_or_else(|| {
+        format!(
+            "env 锁路径 {} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+            path.display()
+        )
+    })
+}
+
 /// 建/开锁文件（0600，仅属主可读写）。
 fn rr3_lock_open(path: &Path) -> Result<std::fs::File, String> {
+    rr3_lock_chk(path)?;
     let mut opt = std::fs::OpenOptions::new();
     opt.create(true).read(true).write(true);
     #[cfg(unix)]
