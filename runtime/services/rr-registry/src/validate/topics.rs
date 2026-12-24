@@ -73,7 +73,8 @@ fn rr3_topics_guard(topics: Option<&Vec<Value>>, errs: &mut Vec<String>) {
     }
 }
 
-/// 单条 `[[topic]]`：name 必填 → 主题形制 → owner 归属 → kind 在册。
+/// 单条 `[[topic]]`：非表条目点名拒（不得静默跳过）→ name 必填 → 主题形制 →
+/// owner 归属 → kind 在册。
 fn rr3_topic_entry(
     entry: &Value,
     known_owners: &[String],
@@ -81,7 +82,10 @@ fn rr3_topic_entry(
     allowed_kinds: &[String],
     errs: &mut Vec<String>,
 ) {
-    let Some(t) = entry.as_table() else { return };
+    let Some(t) = entry.as_table() else {
+        errs.push(format!("topic 条目必须是表: {entry}"));
+        return;
+    };
     let Some(name) = t.get("name").and_then(Value::as_str) else {
         errs.push("topic 缺少 name".to_string());
         return;

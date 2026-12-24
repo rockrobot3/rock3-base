@@ -241,3 +241,15 @@ fn topics_status_checked() {
         "越界 status 必须点名: {errs:?}"
     );
 }
+
+/// 畸形但合法 TOML 的非表 `[[topic]]` 条目必须点名拒：原实现静默跳过，
+/// 空表以外的畸形注册表可空洞通过文本门（fail-open）。
+#[test]
+fn topics_non_table_entry_rejected() {
+    let owners = vec!["rr3-sima".to_string()];
+    let errs = rr3_topics_chk("topic = [\"garbage\"]\n", &owners);
+    assert!(
+        errs.iter().any(|e| e.contains("必须是表")),
+        "非表条目必须点名: {errs:?}"
+    );
+}
