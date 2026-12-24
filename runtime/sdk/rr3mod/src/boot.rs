@@ -62,12 +62,13 @@ fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("{what} {path} 非 UTF-8: {e}"))
 }
 
-/// 启动文本形制门：只收普通文件（FIFO/设备 open 会阻塞或无限流，启动线程卡死无落点）。
+/// 启动文本形制门：只收普通文件（FIFO/设备 open 会阻塞或无限流，符号链接会读穿，
+/// 启动线程卡死或读到非预期文件无落点；`symlink_metadata` 不跟随链接）。
 fn rr3_boot_regular(path: &str, what: &str) -> Result<(), String> {
-    let md = std::fs::metadata(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
-    md.is_file()
-        .then_some(())
-        .ok_or_else(|| format!("{what} {path} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"))
+    let md = std::fs::symlink_metadata(path).map_err(|e| format!("读 {what} {path} 失败: {e}"))?;
+    md.is_file().then_some(()).ok_or_else(|| {
+        format!("{what} {path} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）")
+    })
 }
 
 /// 配置装载与解析：路径投影 → 读文本 → 调用方解析器；路径随解析结果交回
@@ -211,6 +212,21 @@ mod tests {
             let e = got.expect_err("FIFO 启动文本必须拒");
             assert!(e.contains("不是普通文件"), "{e}");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 符号链接（指向普通文件）当启动文本：按形制拒，不得读穿到目标。
+    #[cfg(unix)]
+    #[test]
+    fn boot_link_rej() {
+        let dir = rr3_tmp_dir("cfg-link");
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("real.toml");
+        std::fs::write(&target, "a = 1\n").unwrap();
+        let link = dir.join("link.toml");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let e = rr3_read_boot_text(link.to_str().unwrap(), "config").unwrap_err();
+        assert!(e.contains("不是普通文件"), "{e}");
         std::fs::remove_dir_all(&dir).ok();
     }
 

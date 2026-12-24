@@ -29,14 +29,15 @@ pub(crate) fn rr3_text_read(path: &Path, max: u64) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
 }
 
-/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，必须在 open 前拒。
+/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，符号链接会读穿到目标，
+/// 均须在 open 前拒（`symlink_metadata` 不跟随链接，链接本身即非普通文件）。
 fn rr3_regular(path: &Path) -> Result<(), String> {
-    std::fs::metadata(path)
+    std::fs::symlink_metadata(path)
         .map_err(|e| e.to_string())
         .and_then(|meta| {
             meta.is_file().then_some(()).ok_or_else(|| {
                 format!(
-                    "不是普通文件（拒绝打开，防 FIFO/设备阻塞或无限流）: {}",
+                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞或无限流）: {}",
                     path.display()
                 )
             })
@@ -94,5 +95,20 @@ mod tests {
         let e = got.expect_err("FIFO 必须拒读");
         assert!(e.contains("不是普通文件"), "{e}");
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// 符号链接（指向普通文件）不得读穿：形制门按非普通文件拒并点名。
+    #[cfg(unix)]
+    #[test]
+    fn link_rejected() {
+        let target = tmp("link-target");
+        let link = tmp("link");
+        std::fs::write(&target, b"ok").unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let e = rr3_text_read(&link, 8).expect_err("符号链接必须拒读");
+        assert!(e.contains("不是普通文件"), "{e}");
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_file(&target);
     }
 }
