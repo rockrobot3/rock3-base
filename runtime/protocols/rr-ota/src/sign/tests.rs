@@ -297,6 +297,21 @@ fn image_fifo_rejected() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 符号链接镜像不得读穿：形制门按非普通文件拒并点名。
+#[cfg(unix)]
+#[test]
+fn image_link_rejected() {
+    let dir = tmp("link");
+    let target = dir.join("real.img");
+    let link = dir.join("link.img");
+    std::fs::write(&target, IMAGE_BYTES).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let e = rr3_image_digest(&link).expect_err("符号链接必须拒读");
+    assert!(e.contains("不是普通文件"), "{e}");
+    assert!(e.contains("符号链接"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn key_id_stable() {
     assert_eq!(rr3_key_id(&pubkey()), key_id());

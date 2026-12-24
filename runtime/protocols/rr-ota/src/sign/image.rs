@@ -61,10 +61,10 @@ fn sha_file_chunks(
 }
 
 fn rr3_image_scan(path: &Path, cap: Option<u64>) -> Result<([u8; 32], u64), String> {
-    let md = std::fs::metadata(path).map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
+    let md = std::fs::symlink_metadata(path).map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
     if !md.is_file() {
         return Err(format!(
-            "镜像 {path:?} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"
+            "镜像 {path:?} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）"
         ));
     }
     let mut file = std::fs::File::open(path).map_err(|e| format!("打开镜像 {path:?} 失败: {e}"))?;
