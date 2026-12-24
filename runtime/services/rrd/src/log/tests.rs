@@ -165,6 +165,21 @@ fn backfill_fifo_none() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 日志路径为符号链接时回填须回 None：不得读穿到链接目标（尾块进环等于任意文件泄露）。
+#[cfg(unix)]
+#[test]
+fn backfill_link_none() {
+    let dir = std::env::temp_dir().join(format!("rr3-rrd-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("victim.txt");
+    std::fs::write(&target, "secret\n").unwrap();
+    let link = dir.join("rrd.log");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(rr3_backfill_tail(&link).is_none(), "符号链接回填须折 None");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 回填行集（批N5 件二笔2）：取尾 cap 行、push_front 消费序（最新在前）；
 /// drop_first 只丢块首可能截断的半行；空文本回填空。
 #[test]

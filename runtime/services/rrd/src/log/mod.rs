@@ -222,9 +222,10 @@ fn rr3_backfill_merged(mut new: Vec<String>, old: Vec<String>, cap: usize) -> Ve
 const RR3_LOG_BACKFILL_TAIL_BYTES: u64 = 64 * 1024;
 
 /// 读日志尾块（有界 64KB）：返回（有损解码文本，块首是否残行）；任何 IO 失败
-/// 回 None——回填是观测面兜底，不阻断 boot。
+/// 回 None——回填是观测面兜底，不阻断 boot。形制门用 `symlink_metadata`：符号链接
+/// 按非普通文件折 None，防读穿到链接目标（尾块进环即任意文件尾读）。
 fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
-    let md = std::fs::metadata(path).ok()?;
+    let md = std::fs::symlink_metadata(path).ok()?;
     if !md.is_file() {
         return None;
     }
