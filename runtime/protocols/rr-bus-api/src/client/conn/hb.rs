@@ -63,22 +63,28 @@ fn rr3_hb_wait(hb_inner: &Rr3Inner, tb: &Rr3TimeBase) -> Option<u64> {
         .rr3_beat_wait_ms(tb.rr3_now_ms())
 }
 
-/// 发一拍心跳（有 counters 增量则随体上行）；真 = 调用成功。
+/// 发一拍心跳（有 counters 增量则随体上行）；真 = 调用成功。水位只在成功后推进到
+/// 本拍快照值——被拒/超时拍不推进，下一拍重带漏发增量（失败不吞运维账）。
 fn rr3_hb_send(hb_inner: &Rr3Inner) -> bool {
-    let delta = hb_inner.rr3_counters_delta();
+    let cur = hb_inner.rr3_counters_snap();
+    let delta = hb_inner.rr3_counters_delta(&cur);
     let params = if delta.is_empty() {
         json!({})
     } else {
         json!({ "counters": delta })
     };
-    hb_inner
+    let ok = hb_inner
         .rr3_call_inner(
             hb_inner.rr3_task(),
             "rr3.heartbeat",
             params,
             Duration::from_secs(5),
         )
-        .is_ok()
+        .is_ok();
+    if ok {
+        hb_inner.rr3_counters_mark(&cur);
+    }
+    ok
 }
 
 /// 失败宽限：真 = 已达上界（标记总线死亡、解阻塞 reader 与 pending 等待者）。

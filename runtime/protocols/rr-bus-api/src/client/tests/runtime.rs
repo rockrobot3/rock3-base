@@ -50,6 +50,88 @@ fn counter_saturates() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// 心跳被拒一拍：该拍 counters 不得推进水位——下一拍成功心跳必须把漏发增量重带上。
+#[test]
+fn hb_fail_keeps_cnt() {
+    let path = tmp_bus_path("hbfail");
+    let listener = UnixListener::bind(&path).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let seen_t = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut rejected = false;
+        while let Ok(frame) = rr3_frame_read(&mut stream) {
+            let Ok((ty, body)) = rr3_body_split(&frame.payload) else {
+                return;
+            };
+            if ty != Rr3PayloadType::Request {
+                continue;
+            }
+            let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+                return;
+            };
+            let id = v["id"].as_u64().unwrap_or(0);
+            let method = v["method"].as_str().unwrap_or("");
+            let reply = if method == "rr3.register" {
+                json!({"jsonrpc": "2.0", "id": id, "result": {"src_task": 7}})
+            } else if method == "rr3.heartbeat" {
+                seen_t.lock().unwrap().push(v["params"].clone());
+                if !rejected {
+                    rejected = true;
+                    json!({"jsonrpc": "2.0", "id": id,
+                        "error": {"code": -32000, "message": "busy"}})
+                } else {
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"beat": "accepted"}})
+                }
+            } else {
+                json!({"jsonrpc": "2.0", "id": id, "result": {"noop": true}})
+            };
+            let payload = rr3_body_encode(Rr3PayloadType::Response, reply.to_string().as_bytes());
+            if rr3_frame_write(&mut stream, &frame_send(payload)).is_err() {
+                return;
+            }
+        }
+    });
+    let manifest = MANIFEST.replace("heartbeat_ms = 50", "heartbeat_ms = 80");
+    let client = Rr3BusClient::rr3_connect_with(
+        path.to_str().unwrap(),
+        rr3_manifest_ident(&manifest).unwrap(),
+        &manifest,
+    )
+    .unwrap();
+    client.rr3_counter_bump("relay_on", 5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        if seen.lock().unwrap().len() >= 2 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "心跳两拍未到: {seen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let s = seen.lock().unwrap();
+    let first = s
+        .iter()
+        .position(|p| p.get("counters").is_some())
+        .expect("首拍带 counters");
+    assert_eq!(s[first]["counters"]["relay_on"], 5, "首拍增量 = 5");
+    let second = s[first + 1..]
+        .iter()
+        .find(|p| p.get("counters").is_some())
+        .expect("被拒后成功拍必须重带 counters");
+    assert_eq!(
+        second["counters"]["relay_on"], 5,
+        "被拒拍增量须下一拍重带（水位不因失败推进）: {s:?}"
+    );
+    drop(client);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// topic 参数的写入形状钉死：rrd 的 rr3.call 解析器按 params.topic/args 取值
 #[test]
 fn call_sends_shape() {

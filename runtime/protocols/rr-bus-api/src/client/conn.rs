@@ -118,10 +118,11 @@ pub(super) struct Rr3Inner {
     /// `{"counters": {...}}`，空则维持 `{}`（旧 rrd 兼容）。键是模块内部运维词汇，
     /// 归属表落各模块 README。
     pub(super) counters: Mutex<BTreeMap<String, u64>>,
-    /// 已发水位镜像（与 `counters` 同型）：键 → 上一拍已上线的累计值。心跳线程独占
-    /// 读写；增量 = 当前值 − 水位（水位只会 ≤ 当前值，模块进程内计数单调），发出后
-    /// 水位推进到当前值。心跳失败 = 模块 exit（见文件头），不存在"已记账未上线"
-    /// 的重发语义——丢的最多是临死一拍的量，运维账可接受。
+    /// 已发水位镜像（与 `counters` 同型）：键 → 最近一次**成功发出**心跳里的累计值。
+    /// 心跳线程独占读写；增量 = 本拍快照 − 水位（水位只会 ≤ 当前值，模块进程内计数
+    /// 单调），仅在该拍发出成功后推进到本拍快照值——被拒/超时拍不推进，下一拍把漏发
+    /// 增量重带上（单拍抖动自愈语义同 `RR3_HEARTBEAT_MAX_MISSES`）；仅连续失败达上界
+    /// 随进程退场的那几拍不再补发。
     pub(super) counters_sent: Mutex<BTreeMap<String, u64>>,
     /// 机制核运行时状态机（批D₂）：心跳拍点真值——std 驱动器只做平台事
     /// （sleep 等拍点、socket 收发），连接→注册→心跳→分发→节拍的决策在
@@ -193,28 +194,38 @@ impl Rr3Inner {
         u64::from(self.next_id.fetch_add(1, Ordering::Relaxed)) + 1
     }
 
-    /// 计数增量（心跳线程每拍调用）：对每键算「当前累计 − 已发水位」，零增量键
-    /// 不上线（空闲模块的心跳维持 `{}` 旧形状）；发出后水位推进到当前值。两把锁
-    /// 各自成段不嵌套——bump 只碰 `counters`，增量与水位只在心跳线程，竞态窗口
-    /// 内的 bump 自然落到下一拍。
-    fn rr3_counters_delta(&self) -> BTreeMap<String, u64> {
-        let cur = self
-            .counters
+    /// 计数快照（心跳线程每拍取一次）：本拍增量计算与成功后水位推进共用同一基准。
+    pub(super) fn rr3_counters_snap(&self) -> BTreeMap<String, u64> {
+        self.counters
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .clone();
-        let mut sent = self.counters_sent.lock().unwrap_or_else(|p| p.into_inner());
+            .clone()
+    }
+
+    /// 本拍增量（只读计算，不推进水位）：对每键算「快照累计 − 已发水位」，零增量键
+    /// 不上线（空闲模块的心跳维持 `{}` 旧形状）。两把锁各自成段不嵌套——bump 只碰
+    /// `counters`，增量与水位只在心跳线程，快照后的 bump 自然落到下一拍。
+    pub(super) fn rr3_counters_delta(&self, cur: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+        let sent = self.counters_sent.lock().unwrap_or_else(|p| p.into_inner());
         let mut delta = BTreeMap::new();
-        for (k, v) in &cur {
+        for (k, v) in cur {
             let base = sent.get(k).copied().unwrap_or(0);
             // 模块进程内计数单调，水位只可能 ≤ 当前值；saturating 是防御形状
             let d = v.saturating_sub(base);
             if d > 0 {
                 delta.insert(k.clone(), d);
             }
-            sent.insert(k.clone(), *v);
         }
         delta
+    }
+
+    /// 发出成功后推进水位到本拍快照值（失败不推进，下一拍重带；快照后新 bump 留到
+    /// 下拍——水位只覆盖已上线的那份快照，不吞未发增量）。
+    pub(super) fn rr3_counters_mark(&self, cur: &BTreeMap<String, u64>) {
+        let mut sent = self.counters_sent.lock().unwrap_or_else(|p| p.into_inner());
+        for (k, v) in cur {
+            sent.insert(k.clone(), *v);
+        }
     }
 
     #[allow(clippy::useless_conversion)] // 同上：32 位目标必需
