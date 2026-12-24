@@ -2,30 +2,25 @@
 //! 敏感信息脱敏单一真值：日志出口与诊断包共用，避免两处规则漂移。
 //!
 //! 规则：`sk-` 后接 ≥6 位密钥字符（字母数字/`_`/`-`）整段遮蔽；`token`/`password`/
-//! `secret`/`api_key` 后紧跟 `=` 或 `:` 的值遮蔽（含 JSON 引号形态）；已脱敏值与
-//! 短串幂等不误伤。
+//! `secret`/`api_key` 后接 `=` 或 `:`（两侧可有空白）的值遮蔽（含 JSON 引号形态）；
+//! 已脱敏值与短串幂等不误伤。
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
 const RR3_REDACT_KEYS: [&str; 4] = ["token", "password", "secret", "api_key"];
 const RR3_REDACT_KEY_BYTES: &[u8] =
     b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
 
-const RR3_REDACT_STOP: &[u8] = b",}]&;\"'";
+const RR3_REDACT_STOP: &[u8] = b",}]&;\"' \t\r\n";
 
-/// 键后分隔符（`=`/`:`，键值可带引号）→ 值起点（带引号时含开引号）；非键值形 None。
-fn rr3_redact_sep(tok: &str, mut p: usize) -> Option<(usize, bool)> {
-    let b = tok.as_bytes();
-    if b.get(p) == Some(&b'"') {
-        p += 1;
-    }
-    if !matches!(b.get(p), Some(b'=') | Some(b':')) {
-        return None;
-    }
-    p += 1;
-    let quoted = b.get(p) == Some(&b'"');
-    Some((p, quoted))
+/// 键后分隔符（`=`/`:`，两侧可带空白，键值可带引号）→ 值起点（带引号时含开引号）；
+/// 非键值形 None。
+fn rr3_redact_sep(tok: &str, p: usize) -> Option<(usize, bool)> {
+    let tail = tok[p..].strip_prefix('"').unwrap_or(&tok[p..]);
+    let tail = tail.trim_start_matches([' ', '\t']);
+    let tail = tail.strip_prefix(['=', ':'])?;
+    let tail = tail.trim_start_matches([' ', '\t']);
+    Some((tok.len() - tail.len(), tail.starts_with('"')))
 }
 
 /// 值尾（不含）：带引号到闭引号后；裸值到分隔字节或 token 尾。
@@ -95,12 +90,7 @@ fn rr3_redact_sk(msg: &str) -> String {
 
 /// 对一行日志/文本做密钥脱敏（幂等）。
 pub fn rr3_redact_secrets(msg: &str) -> String {
-    let masked = rr3_redact_sk(msg);
-    masked
-        .split(' ')
-        .map(rr3_redact_tok)
-        .collect::<Vec<_>>()
-        .join(" ")
+    rr3_redact_tok(&rr3_redact_sk(msg))
 }
 
 #[cfg(test)]
@@ -147,6 +137,20 @@ mod tests {
         assert_eq!(
             rr3_redact_secrets("\"a\":\"token=abc\""),
             "\"a\":\"token=***\""
+        );
+        assert_eq!(
+            rr3_redact_secrets("{\"token\": \"abc\", \"ok\": true}"),
+            "{\"token\": ***, \"ok\": true}",
+            "冒号后带空白的 JSON 形态不得漏遮"
+        );
+        assert_eq!(
+            rr3_redact_secrets("token = abc def"),
+            "token = *** def",
+            "等号两侧带空白不得漏遮，且空白后内容保留"
+        );
+        assert_eq!(
+            rr3_redact_secrets("\"password\" : \"x\""),
+            "\"password\" : ***"
         );
     }
 }
