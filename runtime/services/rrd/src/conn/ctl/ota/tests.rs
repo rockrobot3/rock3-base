@@ -276,6 +276,27 @@ fn ota_fake_slot() {
     );
 }
 
+/// 降级参数：current_version 同过自由文本形制门（拒前导 `-` 与控制字符），正例成对送出。
+#[test]
+fn ota_down_shape_gate() {
+    let f = TrustFix::new("down");
+    for bad_val in ["--allow-downgrade", "-0.0.8", "0.0.8\n--slot"] {
+        let mut bad = f.base();
+        bad["current_version"] = json!(bad_val);
+        bad["allow_downgrade"] = json!(true);
+        let (code, msg) = rr3_ota_args_with(&bad, &f.trust).unwrap_err();
+        assert_eq!(code, Rr3StatusCode::Invalid, "{bad_val:?}");
+        assert!(msg.contains("current_version"), "{bad_val:?} 拒因: {msg}");
+    }
+    let mut ok = f.base();
+    ok["current_version"] = json!("0.0.8");
+    ok["allow_downgrade"] = json!(true);
+    let args = rr3_ota_args_with(&ok, &f.trust).unwrap();
+    let i = args.iter().position(|a| a == "--current-version").unwrap();
+    assert_eq!(args[i + 1], "0.0.8");
+    assert!(args.iter().any(|a| a == "--allow-downgrade"));
+}
+
 /// 空信任表（装配数据未注入）一律 fail-closed 拒，不以默认值放行。
 #[test]
 fn ota_no_trust() {

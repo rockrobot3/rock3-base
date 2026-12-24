@@ -164,7 +164,7 @@ fn rr3_ota_allow(params: &Value) -> Rr3OtaRes<bool> {
 }
 
 /// 降级相关参数：current_version/allow_downgrade 成对校验并追加。
-fn rr3_ota_down(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
+fn rr3_ota_down(args: &mut Vec<String>, params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<()> {
     let current = rr3_ota_opt_str(params, "current_version")?;
     let allow = rr3_ota_allow(params)?;
     if allow & current.is_none() {
@@ -173,11 +173,10 @@ fn rr3_ota_down(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
         ));
     }
     if let Some(v) = current {
+        trust.rr3_val_chk("current_version", &v)?;
         rr3_ota_push(args, "--current-version", v);
     }
-    if allow {
-        args.push("--allow-downgrade".to_string());
-    }
+    args.extend(allow.then(|| "--allow-downgrade".to_string()));
     Ok(())
 }
 
@@ -206,7 +205,7 @@ fn rr3_ota_limit(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
 fn rr3_ota_args_with(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
     let mut args = vec!["online-upgrade".to_string()];
     args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ, trust)?);
-    rr3_ota_down(&mut args, params)?;
+    rr3_ota_down(&mut args, params, trust)?;
     rr3_ota_pair_chk(&mut args, params, "pub", "pub_dir", trust)?;
     rr3_ota_push(&mut args, "--slot", rr3_ota_slot(params)?);
     rr3_ota_pair_chk(&mut args, params, "slot_dev", "dev_dir", trust)?;
