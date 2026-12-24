@@ -206,3 +206,22 @@ fn audit_render(chip: &str) {
     );
     assert_eq!(v["checks"].as_array().map(Vec::len), Some(5));
 }
+
+/// 渲染判果必须由**传入的那份快照**算出，不得回头取全局快照（写口重记账并发时
+/// 否则会出"账目表来自旧快照、判果来自新快照"的拼盘应答）。
+#[test]
+fn render_uses_given_snap() {
+    let s = Rr3ContractsSnapshot {
+        entries: vec![Rr3ContractsEntry {
+            file: "messaging/topics.toml".to_string(),
+            path: std::env::temp_dir().join("rrd-contracts-no-such-snap.toml"),
+            sha256: "0".repeat(64),
+            bytes: 0,
+        }],
+        truth_set: Vec::new(),
+    };
+    let v = rr3_contracts_render(&s);
+    let row = &v["checks"][0];
+    assert_eq!(row["pass"], RR3_CHECK_FAIL, "{row}");
+    assert_eq!(row["item"], "contract:messaging/topics.toml", "{row}");
+}

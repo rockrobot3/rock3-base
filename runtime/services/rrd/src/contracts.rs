@@ -205,9 +205,16 @@ fn rr3_truth_entry(loc: crate::profile::Rr3TruthSetLocation) -> Result<Rr3TruthS
 /// sha 对破、等 = pass。判据同质，无 not-applicable 豁免面。快照未在册
 /// （--manifest 路径）回空表，渲染层如实报 available:false，不造假判果。
 pub fn rr3_contracts_checks() -> Vec<Rr3AssemblyCheck> {
-    let Some(s) = rr3_contracts_snap() else {
-        return Vec::new();
-    };
+    match rr3_contracts_snap() {
+        Some(s) => rr3_checks_of(&s),
+        None => Vec::new(),
+    }
+}
+
+/// 对一份给定快照算判果（渲染面与自检口共用：渲染必须拿自己那份快照算 checks，
+/// 不能回头再取全局快照——写口重记账并发时会出现"账目表来自旧快照、判果来自新
+/// 快照"的拼盘应答）。
+fn rr3_checks_of(s: &Rr3ContractsSnapshot) -> Vec<Rr3AssemblyCheck> {
     let mut out: Vec<Rr3AssemblyCheck> = s.entries.iter().map(rr3_book_row).collect();
     out.push(rr3_truth_row(&s.truth_set));
     out
@@ -324,9 +331,9 @@ fn rr3_truth_drift(t: &Rr3TruthSetEntry, bytes: &[u8], drifted: &mut Vec<String>
     }
 }
 
-/// 四册与真值集逐条判果的 JSON 投影。
-fn rr3_checks_json() -> Vec<Value> {
-    rr3_contracts_checks()
+/// 四册与真值集逐条判果的 JSON 投影（同一快照算账）。
+fn rr3_checks_json(s: &Rr3ContractsSnapshot) -> Vec<Value> {
+    rr3_checks_of(s)
         .iter()
         .map(|c| json!({ "item": c.item, "pass": c.pass, "reason": c.reason }))
         .collect()
@@ -346,7 +353,7 @@ pub fn rr3_contracts_json() -> Value {
 
 /// 快照在册形渲染：四册账 + 真值集账 + 判果。
 fn rr3_contracts_render(s: &Rr3ContractsSnapshot) -> Value {
-    let checks = rr3_checks_json();
+    let checks = rr3_checks_json(s);
     json!({
         "available": true,
         "contracts": s.entries.iter().map(|e| json!({
