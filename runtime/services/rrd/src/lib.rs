@@ -45,7 +45,7 @@ pub mod supervisor;
 mod log;
 pub use log::*;
 #[cfg(unix)]
-pub(crate) use log::{rr3_log_dir_ensure, rr3_log_rotate};
+pub(crate) use log::{rr3_log_dir_ensure, rr3_log_open, rr3_log_rotate};
 
 use std::sync::{Mutex, MutexGuard};
 

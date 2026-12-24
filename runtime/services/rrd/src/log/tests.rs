@@ -101,6 +101,31 @@ fn log_dir_locks_mode() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// 日志目录/文件拒符号链接：不跟随、不 chmod 目标、不写穿目标文件。
+#[cfg(unix)]
+#[test]
+fn log_symlink_rej() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("rr3-rrd-link-{}-{nanos}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let target = base.join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    let sock = base.join("rr3.sock");
+    let dir = rr3_unit_log_dir(&sock);
+    std::os::unix::fs::symlink(&target, &dir).unwrap();
+    assert!(rr3_log_dir_ensure(&sock).is_err(), "日志目录链接须拒");
+    let victim = target.join("victim.log");
+    std::fs::write(&victim, "untouched").unwrap();
+    let link = target.join("unit.log");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    assert!(rr3_log_open(&link).is_err(), "日志文件链接须拒");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// 尾块读取按块封顶（批833）：源端仍有数据也只读一块——"算完 start 后别处
 /// 仍在 append"不得让回填内存随文件增长；不足一块读尽。
 #[test]

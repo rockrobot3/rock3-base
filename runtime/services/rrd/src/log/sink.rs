@@ -25,8 +25,8 @@ use crate::rr3_lock;
 
 mod perm;
 
-pub(crate) use perm::rr3_log_dir_ensure;
 pub use perm::rr3_unit_log_dir;
+pub(crate) use perm::{rr3_log_dir_ensure, rr3_log_open};
 
 /// rrd 自身日志的落盘文件路径（批N5 件二笔2，§17 运维留痕）：OnceLock 首份胜出，
 /// daemon 装配链后定格一次。未定格（启动早于接线 / `--manifest` 前段 / Windows）
@@ -137,10 +137,7 @@ impl Rr3LogSink {
     /// 打开（create + append）并把既有大小记入预算：上一进程崩溃前留下的超界文件
     /// 在第一行落盘后立即轮转，不把无界增长带过来。
     fn rr3_open(path: PathBuf) -> std::io::Result<Self> {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
+        let file = rr3_log_open(&path)?;
         let written = file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(Self {
             file,
@@ -156,10 +153,7 @@ impl Rr3LogSink {
     /// 冷却到点的重开：写失败常见诱因是句柄坏 / 文件被挪走，重开一次比继续撞
     /// 旧句柄更可能恢复；预算按重开后的实际大小重记。
     fn rr3_reopen(&mut self) -> std::io::Result<()> {
-        self.file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
+        self.file = rr3_log_open(&self.path)?;
         self.written = self.file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(())
     }
@@ -185,10 +179,7 @@ impl Rr3LogSink {
             renamed =
                 std::fs::rename(&self.path, self.path.with_file_name(format!("{name}.1"))).is_ok();
         }
-        self.file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
+        self.file = rr3_log_open(&self.path)?;
         // 成功时新文件为 0；失败时是原文件实际大小，下一次 append 立即再试轮转。
         self.written = self.file.metadata().map(|m| m.len()).unwrap_or(0);
         self.rr3_rot_note(renamed);

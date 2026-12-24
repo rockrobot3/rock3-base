@@ -17,7 +17,7 @@ mod sink;
 #[cfg(unix)]
 mod unit;
 #[cfg(unix)]
-pub(crate) use sink::{rr3_log_dir_ensure, rr3_log_rotate};
+pub(crate) use sink::{rr3_log_dir_ensure, rr3_log_open, rr3_log_rotate};
 #[cfg(unix)]
 pub use sink::{rr3_log_sink_info, rr3_log_sink_set, rr3_unit_log_dir};
 #[cfg(unix)]

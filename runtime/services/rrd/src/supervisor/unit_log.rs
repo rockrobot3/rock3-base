@@ -15,10 +15,7 @@ use std::path::{Path, PathBuf};
 /// spawn 窗口收口体量；长跑期间体量由模块侧留痕纪律（事件级频率）约束。
 pub(super) fn rr3_open_unit_log(bus_path: &Path, unit: &str) -> std::io::Result<std::fs::File> {
     let path = rr3_unit_log_path(bus_path, unit)?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
+    crate::rr3_log_open(&path)
 }
 
 /// 日志文件路径：bus_path 必须绝对（fail-closed），建目录 + 轮转后交出待开路径。

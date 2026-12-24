@@ -26,6 +26,23 @@ pub fn rr3_unit_log_dir(bus_path: &Path) -> PathBuf {
 pub(crate) fn rr3_log_dir_ensure(bus_path: &Path) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let dir = rr3_unit_log_dir(bus_path);
+    if let Ok(md) = std::fs::symlink_metadata(&dir) {
+        if md.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!(
+                    "日志目录 {} 是符号链接（拒绝跟随，防 chmod/落盘越界）",
+                    dir.display()
+                ),
+            ));
+        }
+        if !md.file_type().is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("日志路径 {} 不是目录", dir.display()),
+            ));
+        }
+    }
     std::fs::create_dir_all(&dir)?;
     if let Err(e) = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750)) {
         eprintln!("rrd 日志目录收紧 0750 失败（继续，{}）: {e}", dir.display());
@@ -55,6 +72,29 @@ fn rr3_log_gid() -> Option<libc::gid_t> {
         // SAFETY：gr 已判非空，只读一个字段。
         Some(unsafe { (*gr).gr_gid })
     })
+}
+
+/// 日志文件统一打开口（per-unit 与 rrd 自身落盘共用）：已存在须为普通文件且非
+/// 符号链接（不跟链写穿、不碰 FIFO/设备），不存在则 create+append 新建。
+pub(crate) fn rr3_log_open(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Ok(md) = std::fs::symlink_metadata(path) {
+        if md.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("日志文件 {} 是符号链接（拒绝跟随）", path.display()),
+            ));
+        }
+        if !md.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("日志路径 {} 不是普通文件", path.display()),
+            ));
+        }
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
 }
 
 /// 日志目录属组对齐运维组（与 socket ACL 同款机制）：失败只留痕，不挡起跑。
