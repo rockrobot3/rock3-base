@@ -18,14 +18,29 @@ pub(crate) const RR3_TEXT_FILE_MAX: u64 = 1024 * 1024;
 
 /// 带帽读尽（最多 `max` 字节）并解码 UTF-8；失败因不含路径前缀。
 pub(crate) fn rr3_text_read(path: &Path, max: u64) -> Result<String, String> {
+    rr3_regular(path)?;
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|f| f.take(max + 1).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > max {
-        return Err(format!("过大（> 上限 {max} 字节，按坏档拒读）"));
-    }
+    (bytes.len() as u64 <= max)
+        .then_some(())
+        .ok_or_else(|| format!("过大（> 上限 {max} 字节，按坏档拒读）"))?;
     String::from_utf8(bytes).map_err(|e| format!("非 UTF-8: {e}"))
+}
+
+/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，必须在 open 前拒。
+fn rr3_regular(path: &Path) -> Result<(), String> {
+    std::fs::metadata(path)
+        .map_err(|e| e.to_string())
+        .and_then(|meta| {
+            meta.is_file().then_some(()).ok_or_else(|| {
+                format!(
+                    "不是普通文件（拒绝打开，防 FIFO/设备阻塞或无限流）: {}",
+                    path.display()
+                )
+            })
+        })
 }
 
 #[cfg(test)]
@@ -52,5 +67,32 @@ mod tests {
     fn missing_named() {
         let e = rr3_text_read(&tmp("absent"), 8).expect_err("缺失必须报错");
         assert!(!e.is_empty(), "读失败必须带因");
+    }
+
+    /// 非普通文件（FIFO）不得进入 open：open 会永久阻塞契约文本读面。
+    #[cfg(unix)]
+    #[test]
+    fn fifo_rejected() {
+        let p = tmp("fifo");
+        let _ = std::fs::remove_file(&p);
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(rr3_text_read(&path, 8));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("FIFO 不得阻塞契约文本读");
+        let e = got.expect_err("FIFO 必须拒读");
+        assert!(e.contains("不是普通文件"), "{e}");
+        let _ = std::fs::remove_file(&p);
     }
 }
