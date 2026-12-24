@@ -222,21 +222,45 @@ fn rr3_backfill_merged(mut new: Vec<String>, old: Vec<String>, cap: usize) -> Ve
 const RR3_LOG_BACKFILL_TAIL_BYTES: u64 = 64 * 1024;
 
 /// 读日志尾块（有界 64KB）：返回（有损解码文本，块首是否残行）；任何 IO 失败
-/// 回 None——回填是观测面兜底，不阻断 boot。形制门用 `symlink_metadata`：符号链接
-/// 按非普通文件折 None，防读穿到链接目标（尾块进环即任意文件尾读）。
+/// 回 None——回填是观测面兜底，不阻断 boot。形制门与打开共用同一 fd：
+/// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），
+/// 随后 `fstat` 判普通文件——无「先 symlink_metadata 再按路径 open」的 TOCTOU
+/// 窗（条目1104 同族；尾块进环即任意文件尾读）。
 fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
-    let md = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .and_then(|_| std::fs::File::open(path).ok());
+    let mut f = opened?;
+    let md = f.metadata().ok()?;
     if !md.is_file() {
         return None;
     }
-    let mut f = std::fs::File::open(path).ok()?;
     let len = md.len();
     // 从尾块取（append 不轮转下文件无界，整读违背"有界"本意）；起点不在文件头
     // 时块首行可能截断，丢弃（rr3_backfill_lines 的 drop_first）。
     let start = len.saturating_sub(RR3_LOG_BACKFILL_TAIL_BYTES);
     // 起点前一个字节决定块首行是否残行：上一行以 '\n' 收尾即块首行完整，
     // 不必丢（旧序无条件丢，每重启白丢一行历史）；读不到按残行保守处理。
-    let prev = (start > 0).then(|| rr3_tail_prev(&mut f, start)).flatten();
+    let prev = if start > 0 {
+        let mut one = [0u8; 1];
+        f.seek(SeekFrom::Start(start - 1))
+            .and_then(|_| f.read_exact(&mut one))
+            .ok()
+            .map(|()| one[0])
+    } else {
+        None
+    };
     f.seek(SeekFrom::Start(start)).ok()?;
     let bytes = rr3_tail_read(&mut f)?;
     // 有损解码：尾块起点常落在多字节字符中间（中文日志每行都可能是），旧序
@@ -244,14 +268,6 @@ fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
     // 崩溃前的行；块首残行由 drop_first 丢弃。
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Some((text, rr3_tail_partial(prev, start)))
-}
-
-/// 取块首前一字节（仅 `start > 0` 调用）：seek/read 失败按残行保守回 None。
-fn rr3_tail_prev(f: &mut std::fs::File, start: u64) -> Option<u8> {
-    let mut one = [0u8; 1];
-    f.seek(SeekFrom::Start(start - 1)).ok()?;
-    f.read_exact(&mut one).ok()?;
-    Some(one[0])
 }
 
 /// 尾块读尽（至多一块）：读取量由块常量封顶，不由文件体量或读取期间的追加
