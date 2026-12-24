@@ -42,27 +42,72 @@ pub fn rr3_bytes_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
 /// 余量"——[`rr3_bytes_read`] 据此判超界拒档，证据头块据此判截断。本函数不判
 /// 超界、不折错误，读取量由 `max` 封顶。
 pub fn rr3_head_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
-    rr3_regular(path)?;
-    let f = File::open(path)?;
+    let f = rr3_open_regular(path)?;
     let mut bytes = Vec::new();
     f.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
-/// 只接受普通文件：FIFO/设备在 open 即阻塞或无限流，符号链接会读穿到目标，
-/// 均须在 open 前拒（`symlink_metadata` 不跟随链接，链接本身即非普通文件）。
-fn rr3_regular(path: &Path) -> Result<(), Error> {
-    std::fs::symlink_metadata(path).and_then(|meta| {
-        meta.is_file().then_some(()).ok_or_else(|| {
-            Error::new(
-                ErrorKind::InvalidData,
-                format!(
-                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞或无限流）: {}",
-                    path.display()
-                ),
-            )
-        })
-    })
+/// Linux fcntl 旗标值随架构分叉（arm/arm64 沿用旧值 0o100000，x86/riscv 走
+/// asm-generic 值 0o400000），`O_NONBLOCK` 两族同值 0o4000，`ELOOP` 恒 40。
+/// rr-ipc 是零依赖 no_std 公共层不引 libc，故按目标架构列值；非 Linux 分支
+/// 保留 `symlink_metadata` 形制门（`RR3_ELOOP = -1` 永不命中 raw_os_error）。
+#[cfg(target_os = "linux")]
+mod fl {
+    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+    pub const NOFOLLOW: i32 = 0o100000;
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
+    pub const NOFOLLOW: i32 = 0o400000;
+    pub const NONBLOCK: i32 = 0o4000;
+}
+
+#[cfg(target_os = "linux")]
+const RR3_ELOOP: i32 = 40;
+#[cfg(not(target_os = "linux"))]
+const RR3_ELOOP: i32 = -1;
+
+/// 只接受普通文件（单 fd 形制门）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// （符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件
+/// ——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」的
+/// TOCTOU 窗（条目1113 同族）；非 Linux 保留 `symlink_metadata` 形制门。
+fn rr3_open_regular(path: &Path) -> Result<File, Error> {
+    #[cfg(target_os = "linux")]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(fl::NOFOLLOW | fl::NONBLOCK)
+            .open(path)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let opened = std::fs::symlink_metadata(path).and_then(|meta| {
+        meta.is_file()
+            .then_some(())
+            .ok_or_else(|| rr3_not_file(path))
+            .and_then(|()| File::open(path))
+    });
+    let f = opened.map_err(|e| {
+        if e.raw_os_error() == Some(RR3_ELOOP) {
+            rr3_not_file(path)
+        } else {
+            e
+        }
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(rr3_not_file(path));
+    }
+    Ok(f)
+}
+
+/// 形制拒的统一错误（InvalidData，点名路径）。
+fn rr3_not_file(path: &Path) -> Error {
+    Error::new(
+        ErrorKind::InvalidData,
+        format!(
+            "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞或无限流）: {}",
+            path.display()
+        ),
+    )
 }
 
 /// 超界即坏档：不整读、不截断，点名上界供运维直接对照。
