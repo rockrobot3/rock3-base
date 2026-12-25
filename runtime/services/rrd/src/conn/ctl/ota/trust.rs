@@ -60,17 +60,27 @@ impl Rr3OtaTrust {
         }
     }
 
-    /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀。
-    fn rr3_path_chk(&self, key: &str, raw: &str, dirs: &[PathBuf]) -> Rr3OtaRes<PathBuf> {
+    /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀；回（受控根, 解析路径）。
+    fn rr3_path_chk(
+        &self,
+        key: &str,
+        raw: &str,
+        dirs: &[PathBuf],
+    ) -> Rr3OtaRes<(PathBuf, PathBuf)> {
         let p = rr3_lex(raw).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
         let resolved = rr3_resolve(&p).map_err(|e| rr3_ota_err(format!("ota 参数 {key}：{e}")))?;
-        rr3_match(&resolved, dirs, key).map_err(rr3_ota_err)
+        let base = rr3_match(&resolved, dirs, key).map_err(rr3_ota_err)?;
+        Ok((base, resolved))
     }
 
-    /// 公钥路径：受控密钥目录前缀 + 目录 root 属主/不可被组其他写。
+    /// 公钥路径：受控密钥目录前缀 + 从受控根到公钥所在目录逐级过属主/权限判据。
     fn rr3_key_chk(&self, key: &str, raw: &str) -> Rr3OtaRes<()> {
-        let base = self.rr3_path_chk(key, raw, &self.keys)?;
-        rr3_dir_chk(&base, self.require_root_keys).map_err(rr3_ota_err)
+        let (base, resolved) = self.rr3_path_chk(key, raw, &self.keys)?;
+        let dir = resolved
+            .parent()
+            .filter(|d| d.starts_with(&base))
+            .unwrap_or(&base);
+        rr3_dir_chain(&base, dir, self.require_root_keys).map_err(rr3_ota_err)
     }
 
     /// URL：只收 https，host 必须在装配数据允许表内。
@@ -197,6 +207,13 @@ fn rr3_match(resolved: &Path, dirs: &[PathBuf], key: &str) -> Result<PathBuf, St
         "ota 参数 {key} 路径 {} 不在受控目录前缀表内（来源校验拒绝）",
         resolved.display()
     ))
+}
+
+/// 受控根到公钥所在目录逐级判据：只查受控根会漏掉根下可写子目录里被塞入的公钥。
+fn rr3_dir_chain(base: &Path, dir: &Path, require_root: bool) -> Result<(), String> {
+    dir.ancestors()
+        .take_while(|d| d.starts_with(base))
+        .try_for_each(|d| rr3_dir_chk(d, require_root))
 }
 
 /// 密钥目录属主/权限判据（纯函数便于正反例对拍）。

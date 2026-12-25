@@ -227,6 +227,25 @@ fn ota_bad_pub() {
     assert!(rr3_dir_meta_chk(0, 0o755, true).is_ok());
 }
 
+/// 受控根下可写子目录里塞公钥：只查受控根会漏，逐级目录都须过属主/权限判据。
+#[test]
+fn ota_pub_subdir() {
+    let f = TrustFix::new("pubsub");
+    let sub = f.root.join("keys/incoming");
+    fs::create_dir_all(&sub).unwrap();
+    rr3_perm(&sub, 0o777);
+    let mut bad = f.base();
+    bad["pub"] = json!(f.p("keys/incoming/a.pub"));
+    let (code, msg) = rr3_ota_args_with(&bad, &f.trust).unwrap_err();
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(msg.contains("可被组/其他写"), "拒因: {msg}");
+    rr3_perm(&sub, 0o755);
+    assert!(
+        rr3_ota_args_with(&bad, &f.trust).is_ok(),
+        "子目录权限收紧后正例必须通过"
+    );
+}
+
 /// URL：scheme 只收 https，host 必须在装配数据允许表内。
 #[test]
 fn ota_bad_url() {
