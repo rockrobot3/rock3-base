@@ -39,6 +39,8 @@ impl RrdRegistry {
         e.tx = None;
         e.phase = Rr3Phase::Failed;
         e.reborn = false;
+        // 收尸 = owned 模块的死亡主路：与退场/判死同口径清在途 RPC 登记。
+        self.rr3_reg_call_gc(src_task);
         // 在册且活着：相位、句柄、账都在这一次到位。
         Rr3ChildExit::Crashed {
             src_task,

@@ -127,6 +127,9 @@ impl RrdRegistry {
             }) else {
                 return;
             };
+            // 判死与退场同口径：死连接关联的在途 RPC 登记当场清掉（owned 模块的死亡
+            // 走判死/收尸两路，不在 EOF 那一路，这里漏清等于线上永不触发 GC）。
+            self.rr3_reg_call_gc(src_task);
             // clean_exit = false：超时就是崩溃，与 EOF 是不是 FIN 无关。
             let restart = self.rr3_charge(&facts, false);
             out.push(Rr3Expiry {

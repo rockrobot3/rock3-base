@@ -175,3 +175,25 @@ fn death_stale_task_silent() {
     ));
     assert_eq!(r.rr3_reg_snapshot()[0].2, Rr3Phase::Failed);
 }
+
+/// 在途 RPC 登记清理必须覆盖全部死亡路：旧口径只在 EOF 与退场两路清，而 owned
+/// 模块（生产全部六模块）的死亡走判死/收尸两路——GC 在线上实际永不触发，死调用
+/// 方的登记滞留到 1024 上限才被挤掉。判死与收尸两路都当场清干净。
+#[test]
+fn rpc_gc_on_death_paths() {
+    let mut r = RrdRegistry::new(1000);
+    let fa = facts("rr3-sima", 100, 500, "always");
+    let fb = facts("rr3-simb", 100, 60000, "never");
+    let a = r.rr3_reg_add(&fa, chan().0, 0).unwrap();
+    let b = r.rr3_reg_add(&fb, chan().0, 0).unwrap();
+    r.rr3_reg_call_bind(a, 7, b);
+    let _ = r.rr3_reg_expire(600);
+    assert!(!r.rr3_reg_call_take(a, 7, b), "判死必须清在途登记");
+    let a2 = r.rr3_reg_add(&fa, chan().0, 700).unwrap();
+    r.rr3_reg_call_bind(a2, 8, b);
+    assert!(matches!(
+        r.rr3_reg_child_exit(&fa, false, 800),
+        Rr3ChildExit::Crashed { .. }
+    ));
+    assert!(!r.rr3_reg_call_take(a2, 8, b), "收尸必须清在途登记");
+}
