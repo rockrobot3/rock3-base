@@ -29,8 +29,7 @@ pub(super) fn rr3_handshake(
 ) -> Result<Rr3Peer, Rr3End> {
     // S03-1：首帧前取 SO_PEERCRED（失败 fail-closed），读首帧后先过 UID 允许集门。
     let cred = rr3_hs_cred(reader)?;
-    let (reported_task, req) = rr3_hs_first(reader, out)?;
-    rr3_hs_auth(cred, out, reported_task, req.id)?;
+    let (reported_task, req) = rr3_hs_first(reader, out, cred)?;
     // ADR-0010 裁定 3：首帧是 rr3.ctl.* → 控制旁支，不注册、一问一答即断。
     // 正常完成回 `Quiet`：应答行（已应答/写失败）是唯一审计行，不再重复收尾行。
     if req.method.is_ctl() {
@@ -78,50 +77,65 @@ fn rr3_hs_auth(
     )))
 }
 
-/// 首帧读取 + 解析；畸形按对端自报 task 回错误帧并交回原因。
-fn rr3_hs_first(
+/// 首帧读取 + 拆分 + UID 门 + 形状门 + 解析；任何拒因都按对端自报 task 回错误帧。
+/// UID 门必须排在形状/解析门之前：未授权对端无论发什么首帧都拿到 Permission 且留痕。
+pub(super) fn rr3_hs_first(
     reader: &mut UnixStream,
     out: &Arc<Mutex<UnixStream>>,
+    cred: crate::supervisor::Rr3PeerCred,
 ) -> Result<(u64, Rr3RpcRequest), Rr3End> {
-    let (reported_task, body) = rr3_hs_read(reader, out)?;
-    match rr3_rpc_parse(&body) {
-        Ok(r) => Ok((reported_task, r)),
+    let frame = rr3_hs_frame(reader)?;
+    let reported_task = frame.header.src_task;
+    let (ty, body) = rr3_hs_split(&frame, out, cred, reported_task)?;
+    rr3_hs_auth(cred, out, reported_task, rr3_best_effort_id(&body))?;
+    rr3_hs_gates(&frame, &body, ty, reported_task, out).map_err(Rr3End::Note)?;
+    rr3_hs_parse(&body, out, reported_task).map(|r| (reported_task, r))
+}
+
+/// 读首帧：首帧之前干净关闭（bind 独占探测/一次性客户端早退）静默，其余点名。
+fn rr3_hs_frame(reader: &mut UnixStream) -> Result<Rr3Frame, Rr3End> {
+    match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
+        Ok(f) => Ok(f),
+        Err(Rr3FrameError::Closed) => Err(Rr3End::Quiet),
+        Err(e) => Err(Rr3End::Note(format!("首帧读取失败: {e:?}"))),
+    }
+}
+
+/// 拆 payload 前缀；前缀非法时先过 UID 门（未授权仍回 Permission），再回 Invalid。
+fn rr3_hs_split(
+    frame: &Rr3Frame,
+    out: &Arc<Mutex<UnixStream>>,
+    cred: crate::supervisor::Rr3PeerCred,
+    reported_task: u64,
+) -> Result<(Rr3PayloadType, Vec<u8>), Rr3End> {
+    rr3_body_split(&frame.payload).or_else(|e| {
+        rr3_hs_auth(cred, out, reported_task, 0)?;
+        Err(Rr3End::Note(rr3_refuse(
+            out,
+            reported_task,
+            0,
+            Rr3StatusCode::Invalid,
+            &format!("首帧 payload 前缀非法: {e:?}"),
+        )))
+    })
+}
+
+/// 首帧 JSON 解析；畸形回 Invalid 并点名原因。
+fn rr3_hs_parse(
+    body: &[u8],
+    out: &Arc<Mutex<UnixStream>>,
+    reported_task: u64,
+) -> Result<Rr3RpcRequest, Rr3End> {
+    match rr3_rpc_parse(body) {
+        Ok(r) => Ok(r),
         Err((_, msg)) => Err(Rr3End::Note(rr3_refuse(
             out,
             reported_task,
-            rr3_best_effort_id(&body),
+            rr3_best_effort_id(body),
             Rr3StatusCode::Invalid,
             &format!("首帧 RPC 畸形: {msg}"),
         ))),
     }
-}
-
-/// 握手首段：读首帧并过 dst/类型两道门（注册前应答按对端自报 src_task 回）
-fn rr3_hs_read(
-    reader: &mut UnixStream,
-    out: &Arc<Mutex<UnixStream>>,
-) -> Result<(u64, Vec<u8>), Rr3End> {
-    let frame = match rr3_frame_read_cap(&mut *reader, RR3_FRAMING_PLEN_CAP_DEFAULT) {
-        Ok(f) => f,
-        // 首帧之前干净关闭（bind 独占探测/一次性客户端早退）：静默，不写日志。
-        Err(Rr3FrameError::Closed) => return Err(Rr3End::Quiet),
-        Err(e) => return Err(Rr3End::Note(format!("首帧读取失败: {e:?}"))),
-    };
-    let reported_task = frame.header.src_task;
-    let (ty, body) = match rr3_body_split(&frame.payload) {
-        Ok(v) => v,
-        Err(e) => {
-            return Err(Rr3End::Note(rr3_refuse(
-                out,
-                reported_task,
-                0,
-                Rr3StatusCode::Invalid,
-                &format!("首帧 payload 前缀非法: {e:?}"),
-            )))
-        }
-    };
-    rr3_hs_gates(&frame, &body, ty, reported_task, out).map_err(Rr3End::Note)?;
-    Ok((reported_task, body))
 }
 
 /// 首帧两道形状门：dst_task 必须是 rrd、payload 类型必须是 Request。

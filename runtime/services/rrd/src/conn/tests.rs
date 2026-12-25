@@ -141,6 +141,39 @@ fn rejected_beat_merges() {
     );
 }
 
+/// UID 门必须先于形状门：未授权对端即便首帧 dst 错/前缀坏，也只拿到 Permission
+/// 且日志留痕，不得回 Invalid 泄露协议形状（S03-1 次序判据）。
+#[test]
+fn handshake_uid_first() {
+    let (mut rd, mut wr) = UnixStream::pair().expect("pair");
+    let mut frame = rr3_out_frame(
+        Rr3PayloadType::Request,
+        RR3_TASK_RRD,
+        br#"{"id":5,"method":"rr3.register","params":{}}"#,
+    );
+    frame.header.src_task = 7;
+    frame.header.dst_task = 99;
+    rr_ipc::rr3_frame_write(&mut wr, &frame).expect("写首帧");
+    drop(wr);
+    let (resp_rd, resp_wr) = UnixStream::pair().expect("pair");
+    let out = Arc::new(Mutex::new(resp_wr));
+    let cred = crate::supervisor::Rr3PeerCred {
+        uid: 4_000_000_000,
+        pid: 7,
+    };
+    let end = super::handshake::rr3_hs_first(&mut rd, &out, cred).expect_err("未授权须拒");
+    let Rr3End::Note(msg) = end else {
+        panic!("未授权须带原因拒");
+    };
+    assert!(msg.contains("不在允许 UID 集"), "{msg}");
+    let mut resp = resp_rd;
+    let f = rr_ipc::rr3_frame_read_cap(&mut resp, rr_ipc::RR3_FRAMING_PLEN_CAP_DEFAULT)
+        .expect("读到拒绝应答");
+    let (_, body) = rr3_body_split(&f.payload).expect("前缀合法");
+    let v: Value = serde_json::from_slice(&body).expect("JSON");
+    assert_eq!(v["error"]["code"], Rr3StatusCode::Permission as i32, "{v}");
+}
+
 /// S03-3：ctl 身份门正反例——非授权 UID 全拒；授权读放行；写操作另需写授权集。
 #[test]
 fn ctl_auth_check_matrix() {
