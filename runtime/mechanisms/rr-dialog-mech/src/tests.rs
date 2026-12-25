@@ -330,6 +330,39 @@ fn golden_fsm_match() {
 }
 
 #[test]
+fn marks_track_events() {
+    let mut t = Rr3Turn::new(0);
+    let seq = [
+        Rr3TurnEvent::Wake,
+        Rr3TurnEvent::SegmentStart,
+        Rr3TurnEvent::SegmentDone,
+        Rr3TurnEvent::AsrDone,
+        Rr3TurnEvent::IntentDone,
+        Rr3TurnEvent::TtsDone,
+        Rr3TurnEvent::PlayDone,
+        Rr3TurnEvent::ActDone,
+        Rr3TurnEvent::VerifyOk,
+    ];
+    for (i, ev) in seq.into_iter().enumerate() {
+        t.on_event(ev, (i as u64 + 1) * 10).unwrap();
+    }
+    let rec = t.record(100);
+    let marks: [u64; 4] = [5, 6, 7, 8].map(|i| rec.marks[i].expect("四阶段事件时点"));
+    assert_eq!(marks, [60, 70, 80, 90], "四阶段时点严格单调");
+    let mut t2 = Rr3Turn::new(0);
+    t2.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    assert!(matches!(
+        t2.tick(TURN_DEADLINE_MS),
+        Rr3TurnTick::Cancelled(_)
+    ));
+    let rec2 = t2.record(TURN_DEADLINE_MS);
+    assert!(
+        rec2.marks[5..=8].iter().all(Option::is_none),
+        "未达四阶段时点如实缺席"
+    );
+}
+
+#[test]
 fn error_matrix_shape() {
     assert!(Rr3ErrorCode::NetworkTimeout.retryable());
     assert!(Rr3ErrorCode::Server5xx.retryable());

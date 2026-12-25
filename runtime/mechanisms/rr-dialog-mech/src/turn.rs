@@ -17,7 +17,8 @@ pub enum Rr3TurnTick {
     Cancelled(Rr3CancelReason),
 }
 
-/// 轮次记录快照（字段名与契约 `record.fields` 对齐）。
+/// 轮次记录快照（字段名与契约 `record.fields` 对齐；`marks` 为事件观测时点，
+/// 未达事件为 `None`，按真实注入时间记录）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rr3TurnRecord {
     pub state: Rr3TurnState,
@@ -26,6 +27,7 @@ pub struct Rr3TurnRecord {
     pub error: Option<Rr3ErrorCode>,
     pub cancel: Option<Rr3CancelReason>,
     pub elapsed_ms: u64,
+    pub marks: [Option<u64>; 10],
 }
 
 type Rr3Transition = (Rr3TurnState, Rr3TurnEvent, Rr3TurnState, Rr3Stage);
@@ -98,19 +100,27 @@ pub struct Rr3Turn {
     attempts: u8,
     error: Option<Rr3ErrorCode>,
     cancel: Option<Rr3CancelReason>,
+    marks: [Option<u64>; 10],
 }
 
 impl Rr3Turn {
     pub fn new(now_ms: u64) -> Self {
+        Self::new_budget(now_ms, TURN_DEADLINE_MS)
+    }
+
+    /// 总预算注入（嵌入方/测试可覆盖契约默认；生产使用 `TURN_DEADLINE_MS`）。
+    pub fn new_budget(now_ms: u64, budget_ms: u64) -> Self {
+        let deadline_ms = now_ms.saturating_add(budget_ms);
         Self {
             state: Rr3TurnState::Idle,
             stage: Rr3Stage::Wake,
             started_ms: now_ms,
-            deadline_ms: now_ms.saturating_add(TURN_DEADLINE_MS),
-            stage_deadline_ms: now_ms.saturating_add(TURN_DEADLINE_MS),
+            deadline_ms,
+            stage_deadline_ms: deadline_ms,
             attempts: 0,
             error: None,
             cancel: None,
+            marks: [None; 10],
         }
     }
 
@@ -144,6 +154,7 @@ impl Rr3Turn {
         }
         if ev == Rr3TurnEvent::Cancel {
             self.cancel(Rr3CancelReason::User);
+            self.marks[ev as usize] = Some(now_ms);
             return Ok(self.state);
         }
         if now_ms >= self.deadline_ms {
@@ -157,6 +168,7 @@ impl Rr3Turn {
             return Err(Rr3TurnErr::IllegalTransition);
         };
         self.enter(t.2, t.3, now_ms);
+        self.marks[ev as usize] = Some(now_ms);
         Ok(self.state)
     }
 
@@ -196,6 +208,10 @@ impl Rr3Turn {
         Rr3TurnTick::Failed(code)
     }
 
+    pub fn fail_now(&mut self, code: Rr3ErrorCode) {
+        self.fail(code);
+    }
+
     pub fn record(&self, now_ms: u64) -> Rr3TurnRecord {
         Rr3TurnRecord {
             state: self.state,
@@ -204,6 +220,7 @@ impl Rr3Turn {
             error: self.error,
             cancel: self.cancel,
             elapsed_ms: now_ms.saturating_sub(self.started_ms),
+            marks: self.marks,
         }
     }
 
