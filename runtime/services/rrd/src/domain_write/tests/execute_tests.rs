@@ -198,6 +198,11 @@ fn armed_shape_boot() {
     let bak = fx.paths.profile.with_file_name("test.toml.bak");
     let old = std::fs::read_to_string(&bak).expect("写前旧档备份必须在");
     assert!(old.contains("armed = false"), "备份须为写前旧档: {old}");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "旧档备份须 0600（与敏感面同收紧）");
+    }
     assert!(!old.contains("armed = true"), "备份不得含新值: {old}");
     assert!(after.contains("evidence = \"实测/0001\""), "{after}");
 }

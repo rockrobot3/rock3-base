@@ -291,9 +291,8 @@ fn rr3_domain_commit(
         .map_err(|e| invalid(format!("写临时档 {} 失败: {e}", tmp.display())))?;
     let boot = rr3_commit_preboot(paths, &tmp)?;
     rr3_backup_file(&paths.profile, text.as_bytes())?;
-    // 原子写回（机制单点 tmp→fsync→rename；失败清 tmp 旧档原封）
-    crate::counters::rr3_atomic_store(&paths.profile, &tmp, new_text.as_bytes()).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
+    // 原子换位（机制单点：候选 fsync → rename → 父目录 fsync；不重写刚预核的候选）
+    rr_ipc::rr3_commit_staged(&paths.profile, &tmp).map_err(|e| {
         invalid(format!(
             "装配单 {} 原子写回失败: {e}",
             paths.profile.display()
@@ -302,8 +301,9 @@ fn rr3_domain_commit(
     Ok(boot)
 }
 
-/// 落盘前备份旧档：`<name>.bak`（独占 tmp 过机制单点原子换），供写后装载异常
-/// 时人工/工具回滚。备份失败即拒写（旧档原封），不留无回滚退路的写。
+/// 落盘前备份旧档：`<name>.bak`（机制单点原子写，0600——旧档可能含敏感键行，
+/// 备份面与正档同收紧），供写后装载异常时人工/工具回滚。备份失败即拒写（旧档
+/// 原封），不留无回滚退路的写。
 #[cfg(unix)]
 fn rr3_bak_paths(path: &Path) -> (PathBuf, PathBuf) {
     (
@@ -316,21 +316,8 @@ fn rr3_bak_paths(path: &Path) -> (PathBuf, PathBuf) {
 pub(super) fn rr3_backup_file(path: &Path, old: &[u8]) -> Result<(), (Rr3StatusCode, String)> {
     let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
     let (bak, tmp) = rr3_bak_paths(path);
-    rr3_stage_bak(&tmp, old)?;
-    crate::counters::rr3_atomic_store(&bak, &tmp, old).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        invalid(format!("旧档备份 {} 落盘失败: {e}", bak.display()))
-    })
-}
-
-#[cfg(unix)]
-fn rr3_stage_bak(tmp: &Path, old: &[u8]) -> Result<(), (Rr3StatusCode, String)> {
-    rr_ipc::rr3_stage_excl(tmp, old, 0o600).map_err(|e| {
-        (
-            Rr3StatusCode::Invalid,
-            format!("写备份临时档 {} 失败: {e}", tmp.display()),
-        )
-    })
+    rr_ipc::rr3_store_perm(&bak, &tmp, old, 0o600)
+        .map_err(|e| invalid(format!("旧档备份 {} 落盘失败: {e}", bak.display())))
 }
 
 /// 候选档装载链全量预核：红即清 tmp 并带因拒（旧档原封）。

@@ -9,8 +9,8 @@
 //!
 //! 住 rr-ipc 的理由：轴档案、域阈值、`armed`、凭据的落盘复用这一份（第二条写路径
 //! 即红）；rrd 与 rr3-interact 分属独立 workspace，rr-ipc 是双方最低公共依赖层。
-//! 调用方（改动须同批过本注释）：rrd 计数账/轴档案、brain 模型行、interact 凭据
-//! （0600）、ota-ctl 写件。
+//! 调用方（改动须同批过本注释）：rrd 计数账/轴档案/域写口候选换位、brain 模型行、
+//! interact 凭据（0600）、ota-ctl 写件。
 
 // no_std crate 的 std 显式恢复（与 evidence.rs 同径）：本模块是 std::fs 文件面，
 // 与 evidence 同门编译（linux/macos/windows；权限位在非 unix 忽略）。
@@ -74,6 +74,34 @@ pub fn rr3_stage_stream(
         return rr3_tmp_abort(tmp, f, format!("fsync {} 失败: {e}", tmp.display()));
     }
     Ok(())
+}
+
+/// 已落候选档的原子换位（两段式写的收口）：候选档先 fsync（[`rr3_stage_excl`]
+/// 不带 fsync），再同目录 rename 覆盖目标，父目录 fsync（尽力而为）。供"先落
+/// 候选 → 过全判据预核 → 再换正档"的写口用：预核过的候选不再经 [`rr3_store_perm`]
+/// 删掉重写（那会白写全量 + 白 fsync，且换掉刚预核的对象）。失败清 tmp。
+pub fn rr3_commit_staged(path: &Path, tmp: &Path) -> Result<(), String> {
+    let sync = std::fs::OpenOptions::new()
+        .write(true)
+        .open(tmp)
+        .and_then(|f| f.sync_all());
+    if let Err(e) = sync {
+        return rr3_tmp_gone(tmp, format!("fsync {} 失败: {e}", tmp.display()));
+    }
+    if let Err(e) = std::fs::rename(tmp, path) {
+        return rr3_tmp_gone(
+            tmp,
+            format!("rename {} → {} 失败: {e}", tmp.display(), path.display()),
+        );
+    }
+    let _ = rr3_sync_dir(path);
+    Ok(())
+}
+
+/// 失败清 tmp（换位失败不留候选档）。
+fn rr3_tmp_gone(tmp: &Path, msg: String) -> Result<(), String> {
+    let _ = std::fs::remove_file(tmp);
+    Err(msg)
 }
 
 /// 失败清 tmp（半截候选/半截新档不留）：先关句柄再删（Windows 打开中删不掉），
@@ -286,6 +314,31 @@ mod tests {
             .expect_err("写失败必须回错");
         assert!(e.contains("boom"), "{e}");
         assert!(!tmp2.exists(), "失败清 tmp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 两段式候选换位：候选档独占建后直接换正档（不重写全量），候选不残留；
+    /// 候选缺位即回错且不动正档（预核对象消失不得静默成功）。
+    #[test]
+    fn commit_staged_swap() {
+        let dir = std::env::temp_dir().join(format!("rr3-persist-staged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("profile.toml");
+        std::fs::write(&path, "old\n").unwrap();
+        let tmp = dir.join("profile.tmp-write.toml");
+        rr3_stage_excl(&tmp, b"new\n", 0o644).unwrap();
+        rr3_commit_staged(&path, &tmp).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+        assert!(!tmp.exists(), "换位后候选档不残留");
+        let missing = dir.join("no-such.tmp");
+        let e = rr3_commit_staged(&path, &missing).expect_err("候选缺位必须回错");
+        assert!(e.contains("fsync"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "new\n",
+            "失败不得动正档"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
