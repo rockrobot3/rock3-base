@@ -78,13 +78,54 @@ fn rr3_audit_open(path: &Path) -> Option<std::fs::File> {
     f.metadata().is_ok_and(|m| m.is_file()).then_some(f)
 }
 
+/// 审计追加互斥锁文件：跨进程串行化「开档→判满→轮转→追加」。轮转按路径 rename
+/// 换 inode，不加锁时两个写者同见"已满"，后到者会把先到者刚建的新档再次轮走并
+/// 删掉上代归档（丢整代审计）；未满路径也可能把行追加进已被轮走的旧 inode（.1）。
+/// 锁文件独立于 audit.jsonl（换 inode 不影响锁）；非 unix 退化为单写者假设。
+#[cfg(unix)]
+fn rr3_audit_lock(dir: &Path) -> Option<std::fs::File> {
+    use std::os::unix::io::AsRawFd;
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    const LOCK_EX: i32 = 2;
+    let mut opt = std::fs::OpenOptions::new();
+    opt.create(true).write(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(crate::read::fl::NOFOLLOW | crate::read::fl::NONBLOCK);
+    }
+    let f = opt.open(dir.join(".audit.lock")).ok()?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    // SAFETY：fd 属 f 的合法描述符；LOCK_EX 阻塞取排他锁，返回 0 即持有。
+    if unsafe { flock(f.as_raw_fd(), LOCK_EX) } != 0 {
+        return None;
+    }
+    Some(f)
+}
+
+#[cfg(not(unix))]
+fn rr3_audit_lock(dir: &Path) -> Option<std::fs::File> {
+    let mut opt = std::fs::OpenOptions::new();
+    opt.create(true).write(true);
+    let f = opt.open(dir.join(".audit.lock")).ok()?;
+    f.metadata().is_ok_and(|m| m.is_file()).then_some(f)
+}
+
 /// 追加一行审计到 `dir/audit.jsonl`；满 64 KiB 先轮转到 `.1`。失败静默不阻断业务。
 /// 形制门与打开同 fd（[`rr3_audit_open`]）：符号链接/FIFO 均弃写，防写穿链接目标
-/// 或阻塞追加。
+/// 或阻塞追加。全程持跨进程锁（[`rr3_audit_lock`]）：rrd 控制面与各模块/面板写者
+/// 并发追加时轮转只发生一次，行不落进旧代归档。
 pub fn rr3_audit_append(dir: &Path, line: &str) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
+    let Some(_guard) = rr3_audit_lock(dir) else {
+        return;
+    };
     let path = dir.join("audit.jsonl");
     let Some(mut f) = rr3_audit_open(&path) else {
         return;
@@ -240,6 +281,43 @@ mod tests {
             "链接目标不得被追加"
         );
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 多写者并发（rrd 控制面 + 面板 + 模块共用一份审计档）：满档轮转只发生一次，
+    /// 并发追加的每行都落现行档、上代归档完整保留（旧实现后到者会把先到者新建的
+    /// 现行档再次轮走并删掉上代归档，丢整代审计）。
+    #[test]
+    fn concurrent_rotate_keeps_all_lines() {
+        use alloc::vec::Vec;
+        let dir = std::env::temp_dir().join(format!("rr3-audit-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("audit.jsonl"), "x".repeat(RR3_AUDIT_MAX as usize)).unwrap();
+        let n = 8usize;
+        let hs: Vec<_> = (0..n)
+            .map(|i| {
+                let d = dir.clone();
+                std::thread::spawn(move || {
+                    for j in 0..10 {
+                        rr3_audit_append(&d, &format!("l{i}-{j}\n"));
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        let cur = std::fs::read_to_string(dir.join("audit.jsonl")).unwrap();
+        let arch = std::fs::read_to_string(dir.join("audit.jsonl.1")).unwrap();
+        assert_eq!(arch.len(), RR3_AUDIT_MAX as usize, "上代归档完整保留");
+        let mut got: Vec<String> = cur.lines().map(str::to_string).collect();
+        got.sort();
+        let mut want: Vec<String> = (0..n)
+            .flat_map(|i| (0..10).map(move |j| format!("l{i}-{j}")))
+            .collect();
+        want.sort();
+        assert_eq!(got, want, "并发追加的每行都在现行档，一行不丢");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
