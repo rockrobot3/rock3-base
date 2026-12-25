@@ -27,7 +27,7 @@ mod perm;
 
 use perm::rr3_log_rename;
 pub use perm::rr3_unit_log_dir;
-pub(crate) use perm::{rr3_log_dir_ensure, rr3_log_open, rr3_log_rotate};
+pub(crate) use perm::{rr3_log_dir_ensure, rr3_log_open, rr3_log_open_ro, rr3_log_rotate};
 
 /// rrd 自身日志的落盘文件路径（批N5 件二笔2，§17 运维留痕）：OnceLock 首份胜出，
 /// daemon 装配链后定格一次。未定格（启动早于接线 / `--manifest` 前段 / Windows）

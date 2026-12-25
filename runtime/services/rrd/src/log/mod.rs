@@ -222,26 +222,18 @@ fn rr3_backfill_merged(mut new: Vec<String>, old: Vec<String>, cap: usize) -> Ve
 const RR3_LOG_BACKFILL_TAIL_BYTES: u64 = 64 * 1024;
 
 /// 读日志尾块（有界 64KB）：返回（有损解码文本，块首是否残行）；任何 IO 失败
-/// 回 None——回填是观测面兜底，不阻断 boot。形制门与打开共用同一 fd：
-/// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），
-/// 随后 `fstat` 判普通文件——无「先 symlink_metadata 再按路径 open」的 TOCTOU
-/// 窗（条目1104 同族；尾块进环即任意文件尾读）。
+/// 回 None——回填是观测面兜底，不阻断 boot。形制门与打开共用同一 fd：父目录 fd
+/// 相对 `openat(O_NOFOLLOW|O_NONBLOCK)` 单次 open（符号链接 open 即 ELOOP、FIFO
+/// 不阻塞），随后同 fd `fstat` 判普通文件——无「先 symlink_metadata 再按路径 open」
+/// 的 TOCTOU 窗（条目1104/1134 同族；尾块进环即任意文件尾读）。
 fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
     #[cfg(unix)]
-    let opened = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .ok()
-    };
+    let mut f = sink::rr3_log_open_ro(path).ok()?;
     #[cfg(not(unix))]
-    let opened = std::fs::symlink_metadata(path)
+    let mut f = std::fs::symlink_metadata(path)
         .ok()
         .filter(|m| m.is_file())
-        .and_then(|_| std::fs::File::open(path).ok());
-    let mut f = opened?;
+        .and_then(|_| std::fs::File::open(path).ok())?;
     let md = f.metadata().ok()?;
     if !md.is_file() {
         return None;

@@ -152,6 +152,11 @@ fn log_parent_link_rej() {
         "父目录为符号链接须拒开"
     );
     assert!(!target.join("new.log").exists(), "不得在链接目标目录建文件");
+    std::fs::write(target.join("secret.log"), "secret\n").unwrap();
+    assert!(
+        rr3_backfill_tail(&linkdir.join("secret.log")).is_none(),
+        "父目录为符号链接时回填须拒"
+    );
     rr3_log_rotate(&linkdir.join("big.log"));
     assert!(big.exists(), "链接目录内的文件不得被轮转改名");
     assert!(!target.join("big.log.1").exists());

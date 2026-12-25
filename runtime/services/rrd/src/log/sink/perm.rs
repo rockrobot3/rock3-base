@@ -189,6 +189,28 @@ pub(crate) fn rr3_log_open(path: &Path) -> io::Result<File> {
     Ok(f)
 }
 
+/// 日志文件只读打开口（回填/单元尾读共用）：父目录 fd 相对
+/// `openat(O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)`（符号链接即 ELOOP、FIFO
+/// 不阻塞），父目录与文件两级同一路径解析，不读穿链接目标目录。
+#[cfg(unix)]
+pub(crate) fn rr3_log_open_ro(path: &Path) -> io::Result<File> {
+    let (dirf, name) = rr3_log_parent(path)?;
+    let cname = rr3_log_cstr(&name)?;
+    let fd = unsafe {
+        libc::openat(
+            dirf.as_raw_fd(),
+            cname.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    (fd >= 0)
+        .then(|| unsafe { File::from_raw_fd(fd) })
+        .ok_or_else(|| {
+            let e = io::Error::last_os_error();
+            io::Error::new(e.kind(), format!("读日志文件 {} 失败: {e}", path.display()))
+        })
+}
+
 /// 同目录改名（父目录 fd 相对 `renameat`）：不按路径二次解析父目录，父目录被
 /// 换链即拒（不把旧代归档 rename 进链接目标目录）。
 #[cfg(unix)]
