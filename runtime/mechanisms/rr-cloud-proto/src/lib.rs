@@ -17,8 +17,10 @@ use alloc::vec::Vec;
 
 use serde_json::{json, Value};
 
+mod contract_gen;
 pub mod error;
 pub mod policy;
+pub use contract_gen::*;
 pub use error::*;
 pub use policy::*;
 
@@ -164,6 +166,19 @@ pub fn rr3_tts_body(model: &str, input: &str, voice: &str, sample_rate: u32) -> 
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn contract_constants_pinned() {
+        assert_eq!(RR3_CONTRACT_HTTP_TIMEOUT_MS, 8_000);
+        assert_eq!(RR3_CONTRACT_RETRY_DELAY_MS, 500);
+        assert_eq!(RR3_CONTRACT_ASR_ATTEMPTS, 3);
+        assert_eq!(RR3_CONTRACT_ASR_RETRY_MS, [500, 1_500]);
+        assert_eq!(RR3_CONTRACT_LLM_MAX_TOKENS, 150);
+        assert_eq!(RR3_CONTRACT_REPLY_MAX_BYTES, 180);
+        assert_eq!(RR3_CONTRACT_HEARTBEAT_MS, 10_000);
+        assert_eq!(RR3_CONTRACT_HEAP_WAIT_MS, 1_500);
+        assert_eq!(RR3_CONTRACT_HOST_ATTEMPTS, 2);
+    }
 
     #[test]
     fn asr_rej_bad_shapes() {
