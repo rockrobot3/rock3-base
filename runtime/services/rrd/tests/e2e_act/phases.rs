@@ -144,7 +144,7 @@ pub(super) fn relay_rpc(obs: &mut RrdClient, obs_task: u64, act_task: u64) {
         &rr3_rpc_frame(
             rr_bus::RR3_METHOD_CALL,
             105,
-            json!({"topic": "rr3-act/relay/set", "args": {"on": true}}),
+            json!({"topic": "rr3-act/relay/set", "args": {"on": true, "expected": false}}),
             obs_task,
         ),
     );
@@ -166,7 +166,7 @@ pub(super) fn relay_rpc(obs: &mut RrdClient, obs_task: u64, act_task: u64) {
         &rr3_rpc_frame(
             rr_bus::RR3_METHOD_CALL,
             106,
-            json!({"topic": "rr3-act/relay/set", "args": {"on": 1}}),
+            json!({"topic": "rr3-act/relay/set", "args": {"on": 1, "expected": false}}),
             obs_task,
         ),
     );
@@ -175,6 +175,30 @@ pub(super) fn relay_rpc(obs: &mut RrdClient, obs_task: u64, act_task: u64) {
         .as_str()
         .unwrap_or_else(|| panic!("非布尔必须回 result.error 字符串: {v}"));
     assert!(err.contains("布尔"), "类型不符要点名: {err}");
+
+    // N-02：CAS 期望不符 → 冲突信封（机读 code）且零下发、零状态帧。
+    rr3_send(
+        obs,
+        &rr3_rpc_frame(
+            rr_bus::RR3_METHOD_CALL,
+            108,
+            json!({"topic": "rr3-act/relay/set", "args": {"on": false, "expected": false}}),
+            obs_task,
+        ),
+    );
+    let v = rr3_read_call_reply(obs, 108);
+    assert_eq!(
+        v["result"]["code"], "cas_conflict",
+        "冲突须带机读 code: {v}"
+    );
+    assert_eq!(v["result"]["expected"], false, "{v}");
+    assert_eq!(v["result"]["actual"], true, "{v}");
+    assert!(
+        v["result"]["error"].as_str().unwrap().contains("CAS 冲突"),
+        "{v}"
+    );
+    let stray = relay_stray(obs);
+    assert!(stray.is_empty(), "CAS 冲突不得产生 relay/state: {stray:?}");
 }
 
 /// 有界窗口内收集 relay/state（破坏性读法；窗口内其他帧不在断言域）。
@@ -193,7 +217,7 @@ pub(super) fn relay_same_state(obs: &mut RrdClient, obs_task: u64) {
         &rr3_rpc_frame(
             rr_bus::RR3_METHOD_CALL,
             107,
-            json!({"topic": "rr3-act/relay/set", "args": {"on": true}}),
+            json!({"topic": "rr3-act/relay/set", "args": {"on": true, "expected": true}}),
             obs_task,
         ),
     );
