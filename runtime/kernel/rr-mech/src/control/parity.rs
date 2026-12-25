@@ -107,8 +107,7 @@ pub fn rr3_parity_run() -> Rr3ParityOutputs {
     for (i, mv) in RR3_LOW_VOLTAGES.iter().enumerate() {
         low[i] = edge.rr3_low_edge_cross(*mv);
     }
-    let (window_ms, need, _expect) = rr3_reflex_plan(&RR3_SAT_CFGS[0]);
-    let _ = window_ms;
+    let (_, need, _) = rr3_reflex_plan(&RR3_SAT_CFGS[0]);
     let mut det = Rr3SaturationDetector::rr3_detector_new(need);
     let mut sat = [false; 6];
     for (i, s) in RR3_SAT_WINDOWS.iter().enumerate() {
