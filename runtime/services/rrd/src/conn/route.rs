@@ -30,13 +30,11 @@ pub(super) fn rr3_route_call(
     body: &[u8],
 ) -> Result<Rr3Flow, String> {
     // 参数先在锁外验（畸形是调用方的笔误，用不着查表）
-    let topic = match rr3_rpc_call_params(params) {
-        Ok((t, _)) => t,
-        Err((_, msg)) => {
-            // 解析器只产 Invalid（Task 6 的口径），这里不重建 id→code 映射
-            rr3_reply_err(out, me, id, Rr3StatusCode::Invalid, &msg);
-            return Ok(Rr3Flow::Keep);
-        }
+    let Ok((topic, _)) = rr3_rpc_call_params(params).map_err(|(_, msg)| {
+        // 解析器只产 Invalid（Task 6 的口径），这里不重建 id→code 映射
+        rr3_reply_err(out, me, id, Rr3StatusCode::Invalid, &msg);
+    }) else {
+        return Ok(Rr3Flow::Keep);
     };
     let outcome = rr3_call_fwd(ctx, me, id, &topic, body);
     rr3_call_reply(out, me, id, &topic, outcome);
@@ -52,13 +50,15 @@ enum Rr3CallEnd {
     Deny(String),
 }
 
-/// 查表 + 构帧 + 投递在同一把锁内完成：避免"查到 callee、锁一放它就死了"的窗口里
-/// 构出一帧注定无处投递的转发。锁内 send 与 `rr3_reg_fanout` 同一口径（有界队列
-/// `try_send` 不阻塞）。**点名日志放锁后打**：rr3.call 是模块间热路径，锁内落盘
-/// 会拖住全表（心跳/判死/扇出都等这把锁）。
+/// 查表 + 构帧 + 投递 + 在途登记在同一把锁内完成：既避免"查到 callee、锁一放它就
+/// 死了"的窗口，也避免"投递成功后在途登记还没落账、被调方应答先到"的窗口——应答
+/// 回程核验消费不到登记会误回 Invalid 并把调用方的应答丢掉（快被调方/调用方线程
+/// 被抢占时可达）。锁内 send 与 `rr3_reg_fanout` 同一口径（有界队列 `try_send` 不
+/// 阻塞）。**点名日志放锁后打**：rr3.call 是模块间热路径，锁内落盘会拖住全表
+/// （心跳/判死/扇出都等这把锁）。
 fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8]) -> Rr3CallEnd {
     let (name, task, sent) = {
-        let g = rr3_lock(&ctx.shared);
+        let mut g = rr3_lock(&ctx.shared);
         let (name, task) = match g.rr3_reg_callee_for(topic) {
             None => {
                 return Rr3CallEnd::Deny(format!(
@@ -74,6 +74,7 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8
         };
         let frame = rr3_req_frame(me, task, body);
         let sent = g.rr3_reg_send_to(task, frame);
+        let _ = sent.is_ok().then(|| g.rr3_reg_call_bind(me.task, id, task));
         (name, task, sent)
     };
     // 投递结果如实点名：查表后到投递前被调方退场时，旧写法仍打"→ 被调方"，
@@ -81,7 +82,6 @@ fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8
     // 慢消费者不能被报成死亡。
     match sent {
         Ok(()) => {
-            rr3_lock(&ctx.shared).rr3_reg_call_bind(me.task, id, task);
             rr3_log(&format!(
                 "rr3.call {topic}: {}(task={}) → {name}(task={task})",
                 me.name, me.task
