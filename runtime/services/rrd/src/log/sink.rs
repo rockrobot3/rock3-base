@@ -25,8 +25,9 @@ use crate::rr3_lock;
 
 mod perm;
 
+use perm::rr3_log_rename;
 pub use perm::rr3_unit_log_dir;
-pub(crate) use perm::{rr3_log_dir_ensure, rr3_log_open};
+pub(crate) use perm::{rr3_log_dir_ensure, rr3_log_open, rr3_log_rotate};
 
 /// rrd 自身日志的落盘文件路径（批N5 件二笔2，§17 运维留痕）：OnceLock 首份胜出，
 /// daemon 装配链后定格一次。未定格（启动早于接线 / `--manifest` 前段 / Windows）
@@ -176,8 +177,7 @@ impl Rr3LogSink {
     fn rr3_rotate(&mut self) -> std::io::Result<()> {
         let mut renamed = true;
         if let Some(name) = self.path.file_name().and_then(|s| s.to_str()) {
-            renamed =
-                std::fs::rename(&self.path, self.path.with_file_name(format!("{name}.1"))).is_ok();
+            renamed = rr3_log_rename(&self.path, &format!("{name}.1")).is_ok();
         }
         self.file = rr3_log_open(&self.path)?;
         // 成功时新文件为 0；失败时是原文件实际大小，下一次 append 立即再试轮转。
@@ -304,28 +304,6 @@ pub(super) fn rr3_log_sink_append(line: &str) {
     // if-let 省一个判定点，也保证两行都出去（批771）。
     for n in [extra, note].into_iter().flatten() {
         crate::rr3_log(&n);
-    }
-}
-
-/// 单代轮转（per-unit 文件面，supervisor 每次打开/关闭时调用）：文件超上界即
-/// rename 到 `<名>.1`（旧 `.1` 被覆盖），下一段写新文件。**失败点名不阻断**（批771）：
-/// 观测通道绝不允许因磁盘抖动打断业务主路，但"rename 失败"必须显形——否则文件
-/// 越过上限继续长，容量判据静默失效。本函数不持任何锁，可直接落日志。
-pub(crate) fn rr3_log_rotate(path: &std::path::Path) {
-    let Ok(md) = std::fs::metadata(path) else {
-        return;
-    };
-    if md.len() <= RR3_LOG_MAX_BYTES {
-        return;
-    }
-    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-        return;
-    };
-    if let Err(e) = std::fs::rename(path, path.with_file_name(format!("{name}.1"))) {
-        crate::rr3_log(&format!(
-            "日志轮转失败（{}）: {e} —— 文件将越过 2MiB 上限继续增长，下次打开/关闭时再试",
-            path.display()
-        ));
     }
 }
 

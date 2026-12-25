@@ -3,7 +3,13 @@
 //!
 //! 自 `sink.rs` 按职责抽出（原段落在落盘核心之前）：本文件只算路径、建目录、
 //! 收紧 0750 与运维属组；落盘句柄/字节预算/冷却重试住 [`super`]。
+//! 目录与文件一律按目录 fd 相对定位（`O_DIRECTORY|O_NOFOLLOW` + `openat`/`renameat`/
+//! `File::set_permissions`/`fchown`）：形制检查、权限收紧、打开与轮转共用同一次
+//! 路径解析，无「先 symlink_metadata 再按路径 chmod/chown/打开/改名」的 TOCTOU 窗。
 
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -18,41 +24,74 @@ pub fn rr3_unit_log_dir(bus_path: &Path) -> PathBuf {
     PathBuf::from(dir)
 }
 
+/// 打开日志目录 fd：`O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC` 单次 open（符号链接/非目录
+/// 即 ELOOP/ENOTDIR 点名），缺则建目录后重开；0750 与属组收紧作用在同一 fd
+/// （fchmod/fchown 不按路径二次解析，目录被换链也不会 chmod/chown 到链接目标）。
+#[cfg(unix)]
+pub(crate) fn rr3_log_dir_open(bus_path: &Path) -> io::Result<File> {
+    let dir = rr3_unit_log_dir(bus_path);
+    let f = match rr3_log_dir_raw(&dir) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&dir)?;
+            rr3_log_dir_raw(&dir).map_err(|e| rr3_log_dir_err(&dir, e))?
+        }
+        Err(e) => return Err(rr3_log_dir_err(&dir, e)),
+    };
+    rr3_log_dir_tight(&f, &dir);
+    Ok(f)
+}
+
 /// 建 `<socket>.log` 目录并收紧到 0o750（属主 rwx / 属主组 r-x / other 无份）：
 /// 日志面与 rrd socket 的 0o660 组访问模型对齐——同机无组身份的用户不得旁读
 /// 运行日志（模块名/错误链/请求 id 都是运维内部面）。位元设置失败不阻断
 /// （观测通道故障不放大成可用性故障），留痕后续沿用默认位。
 #[cfg(unix)]
-pub(crate) fn rr3_log_dir_ensure(bus_path: &Path) -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = rr3_unit_log_dir(bus_path);
-    if let Ok(md) = std::fs::symlink_metadata(&dir) {
-        if md.file_type().is_symlink() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!(
-                    "日志目录 {} 是符号链接（拒绝跟随，防 chmod/落盘越界）",
-                    dir.display()
-                ),
-            ));
-        }
-        if !md.file_type().is_dir() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!("日志路径 {} 不是目录", dir.display()),
-            ));
-        }
-    }
-    std::fs::create_dir_all(&dir)?;
-    if let Err(e) = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750)) {
-        eprintln!("rrd 日志目录收紧 0750 失败（继续，{}）: {e}", dir.display());
-    }
-    rr3_log_dir_group(&dir);
-    Ok(dir)
+pub(crate) fn rr3_log_dir_ensure(bus_path: &Path) -> io::Result<PathBuf> {
+    rr3_log_dir_open(bus_path).map(|_| rr3_unit_log_dir(bus_path))
 }
 
-/// 运维组 gid：首解析一次后进程内复用。`getgrnam` 走静态存储、多线程并发不安全，
-/// 故用 OnceLock 定格——首次调用在 daemon 起工作线程前（socket ACL 同段），每次
+/// 目录 fd 裸开（只做形制门，不建不收紧）：O_DIRECTORY 拒非目录，O_NOFOLLOW
+/// 拒符号链接（链接 open 即 ELOOP），O_CLOEXEC 防泄漏给子进程。
+#[cfg(unix)]
+fn rr3_log_dir_raw(dir: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(dir)
+}
+
+/// 目录开错误点名：符号链接/非目录按既有文案，其余原样上抛。
+#[cfg(unix)]
+fn rr3_log_dir_err(dir: &Path, e: io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(libc::ELOOP) => io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "日志目录 {} 是符号链接（拒绝跟随，防 chmod/落盘越界）",
+                dir.display()
+            ),
+        ),
+        Some(libc::ENOTDIR) => io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("日志路径 {} 不是目录", dir.display()),
+        ),
+        _ => e,
+    }
+}
+
+/// 权限/属组收紧（同一目录 fd）：fchmod 0750 + fchown 运维组，失败只留痕不阻断。
+#[cfg(unix)]
+fn rr3_log_dir_tight(f: &File, dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Err(e) = f.set_permissions(std::fs::Permissions::from_mode(0o750)) {
+        eprintln!("rrd 日志目录收紧 0750 失败（继续，{}）: {e}", dir.display());
+    }
+    rr3_log_dir_group(f, dir);
+}
+
+/// 运维组 gid 查一次（postinst 建组；getgrnam 结果缓存进 OnceLock）——每次
 /// spawn 的 ensure 都吃缓存。组不在位 = `None`（目录保持 root:root，留痕一次）。
 #[cfg(unix)]
 fn rr3_log_gid() -> Option<libc::gid_t> {
@@ -74,45 +113,138 @@ fn rr3_log_gid() -> Option<libc::gid_t> {
     })
 }
 
-/// 日志文件统一打开口（per-unit 与 rrd 自身落盘共用）：`O_NOFOLLOW|O_NONBLOCK`
-/// 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），形制校验与写入共用同一
-/// fd `fstat` 判普通文件——无「先 symlink_metadata 再按路径 open」的 TOCTOU
-/// 窗（条目1105 同族；不跟链写穿、不碰 FIFO/设备），不存在则 create+append 新建。
-pub(crate) fn rr3_log_open(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|e| {
-            std::io::Error::new(e.kind(), format!("开日志文件 {} 失败: {e}", path.display()))
+/// 日志目录属组对齐运维组（与 socket ACL 同款机制）：fchown 走已开的目录 fd，
+/// 失败只留痕，不挡起跑。
+#[cfg(unix)]
+fn rr3_log_dir_group(f: &File, dir: &Path) {
+    let Some(gid) = rr3_log_gid() else { return };
+    // SAFETY：f 的 fd 活到调用结束；uid=MAX 按 POSIX 表示"不改属主"。
+    let rc = unsafe { libc::fchown(f.as_raw_fd(), libc::uid_t::MAX, gid) };
+    if rc != 0 {
+        let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        eprintln!(
+            "rrd 日志目录 chgrp 失败（errno {errno}，保持 0750 root:root）: {}",
+            dir.display()
+        );
+    }
+}
+
+/// 路径拆成（父目录 fd, 文件名）：父目录 `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC` 单次
+/// open 固定，后续 `openat`/`renameat` 都相对该 fd——父目录被换链即拒，不穿目标。
+#[cfg(unix)]
+fn rr3_log_parent(path: &Path) -> io::Result<(File, String)> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("日志路径无文件名: {}", path.display()),
+        )
+    })?;
+    Ok((rr3_log_dir_raw(dir)?, name.to_string()))
+}
+
+/// 文件名转 C 串（含 NUL 即拒，不静默截断）。
+#[cfg(unix)]
+fn rr3_log_cstr(s: &str) -> io::Result<std::ffi::CString> {
+    std::ffi::CString::new(s)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, format!("日志名含 NUL: {s:?}")))
+}
+
+/// 日志文件统一打开口（per-unit 与 rrd 自身落盘共用）：父目录 fd 相对
+/// `openat(O_CREAT|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)` 单次开（符号链接
+/// 即 ELOOP、FIFO 不阻塞），形制校验与写入共用同一 fd `fstat` 判普通文件——无
+/// 「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（不跟链写穿、不碰 FIFO/设备）。
+#[cfg(unix)]
+pub(crate) fn rr3_log_open(path: &Path) -> io::Result<File> {
+    let (dirf, name) = rr3_log_parent(path)?;
+    let cname = rr3_log_cstr(&name)?;
+    let fd = unsafe {
+        libc::openat(
+            dirf.as_raw_fd(),
+            cname.as_ptr(),
+            libc::O_WRONLY
+                | libc::O_CREAT
+                | libc::O_APPEND
+                | libc::O_NOFOLLOW
+                | libc::O_NONBLOCK
+                | libc::O_CLOEXEC,
+            0o666,
+        )
+    };
+    let f = (fd >= 0)
+        .then(|| unsafe { File::from_raw_fd(fd) })
+        .ok_or_else(|| {
+            let e = io::Error::last_os_error();
+            io::Error::new(e.kind(), format!("开日志文件 {} 失败: {e}", path.display()))
         })?;
-    let md = f.metadata()?;
-    if !md.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
+    if !f.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
             format!("日志路径 {} 不是普通文件", path.display()),
         ));
     }
     Ok(f)
 }
 
-/// 日志目录属组对齐运维组（与 socket ACL 同款机制）：失败只留痕，不挡起跑。
+/// 同目录改名（父目录 fd 相对 `renameat`）：不按路径二次解析父目录，父目录被
+/// 换链即拒（不把旧代归档 rename 进链接目标目录）。
 #[cfg(unix)]
-fn rr3_log_dir_group(dir: &Path) {
-    use std::os::unix::ffi::OsStrExt;
-    let Some(gid) = rr3_log_gid() else { return };
-    let Ok(cpath) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+pub(super) fn rr3_log_rename(path: &Path, new_name: &str) -> io::Result<()> {
+    let (dirf, name) = rr3_log_parent(path)?;
+    let cname = rr3_log_cstr(&name)?;
+    let cnew = rr3_log_cstr(new_name)?;
+    // SAFETY：两串活到调用结束；目录 fd 来自 rr3_log_parent 且存活。
+    let rc = unsafe {
+        libc::renameat(
+            dirf.as_raw_fd(),
+            cname.as_ptr(),
+            dirf.as_raw_fd(),
+            cnew.as_ptr(),
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// 单代轮转（per-unit 文件面，supervisor 每次打开/关闭时调用）：文件超上界即
+/// rename 到 `<名>.1`（旧 `.1` 被覆盖），下一段写新文件。父目录 fd 相对判定与
+/// 改名（缺档/符号链接/非普通文件静默返回，不轮转链接目标）；**失败点名不阻断**
+/// （批771）：观测通道绝不允许因磁盘抖动打断业务主路，但"rename 失败"必须显形
+/// ——否则文件越过上限继续长，容量判据静默失效。本函数不持任何锁，可直接落日志。
+#[cfg(unix)]
+pub(crate) fn rr3_log_rotate(path: &Path) {
+    let Ok((dirf, name)) = rr3_log_parent(path) else {
         return;
     };
-    // SAFETY：cpath 活到调用结束；uid=MAX 按 POSIX 表示"不改属主"，chown 只读路径串。
-    let rc = unsafe { libc::chown(cpath.as_ptr(), libc::uid_t::MAX, gid) };
-    if rc != 0 {
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-        eprintln!(
-            "rrd 日志目录 chgrp 失败（errno {errno}，保持 0750 root:root）: {}",
-            dir.display()
-        );
+    let Ok(cname) = rr3_log_cstr(&name) else {
+        return;
+    };
+    let fd = unsafe {
+        libc::openat(
+            dirf.as_raw_fd(),
+            cname.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    let md = (fd >= 0)
+        .then(|| unsafe { File::from_raw_fd(fd) })
+        .and_then(|f| f.metadata().ok());
+    let Some(md) = md.filter(|m| m.is_file()) else {
+        return;
+    };
+    if md.len() <= super::RR3_LOG_MAX_BYTES {
+        return;
+    }
+    if let Err(e) = rr3_log_rename(path, &format!("{name}.1")) {
+        crate::rr3_log(&format!(
+            "日志轮转失败（{}）: {e} —— 文件将越过 2MiB 上限继续增长，下次打开/关闭时再试",
+            path.display()
+        ));
     }
 }

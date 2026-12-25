@@ -126,6 +126,38 @@ fn log_symlink_rej() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// 父目录被换成符号链接时打开/轮转必须拒（条目1134）：旧实现只对最后一段
+/// O_NOFOLLOW，目录层被换链会写穿到链接目标目录；轮转不得把目标目录里的
+/// 超界文件改名走。
+#[cfg(unix)]
+#[test]
+fn log_parent_link_rej() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("rr3-rrd-plink-{}-{nanos}", std::process::id()));
+    let target = base.join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    let big = target.join("big.log");
+    std::fs::write(
+        &big,
+        vec![b'x'; (super::sink::RR3_LOG_MAX_BYTES + 1) as usize],
+    )
+    .unwrap();
+    let linkdir = base.join("linkdir");
+    std::os::unix::fs::symlink(&target, &linkdir).unwrap();
+    assert!(
+        rr3_log_open(&linkdir.join("new.log")).is_err(),
+        "父目录为符号链接须拒开"
+    );
+    assert!(!target.join("new.log").exists(), "不得在链接目标目录建文件");
+    rr3_log_rotate(&linkdir.join("big.log"));
+    assert!(big.exists(), "链接目录内的文件不得被轮转改名");
+    assert!(!target.join("big.log.1").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// 尾块读取按块封顶（批833）：源端仍有数据也只读一块——"算完 start 后别处
 /// 仍在 append"不得让回填内存随文件增长；不足一块读尽。
 #[test]
