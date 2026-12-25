@@ -138,6 +138,26 @@ fn set_duty_reads_back() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// 停轴后再下发角度必须重新使能脉冲（与 sim 后端"set_angle 清停轴态"同语义；
+/// 否则超时停轴后指令只改占空比不回输出，舵机不动而读回假称到位）。
+#[test]
+fn stop_then_set_resumes() {
+    let root = temp_root("resume");
+    let pwm_dir = fake_chip_in_place(&root, 0, 1);
+    let mut dev = Rr3LinuxPwmServo::rr3_pwm_servo_new(&root, 0, 1);
+    dev.set_angle(45).unwrap();
+    dev.stop().unwrap();
+    assert_eq!(read_u64(&pwm_dir.join("enable")), 0, "stop 撤销脉冲");
+    dev.set_angle(30).unwrap();
+    assert_eq!(
+        read_u64(&pwm_dir.join("enable")),
+        1,
+        "停轴后下发角度须重新使能输出"
+    );
+    assert_eq!(dev.angle().unwrap(), 30);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// 通道未导出：ensure 写 export，等目录出现后配置；Drop 归还自己导出的通道。
 /// 假 sysfs 不会自动建目录，由看护线程在 export 被写入后补建（仿真内核行为）。
 #[test]

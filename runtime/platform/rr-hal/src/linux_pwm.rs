@@ -263,7 +263,9 @@ impl Rr3PwmServo for Rr3LinuxPwmServo {
         let duty = servo_duty_ns(deg)?;
         let mut guard = self.ensured.lock().unwrap_or_else(|p| p.into_inner());
         self.ensure(&mut guard)?;
-        pwm_write(&self.pwm_dir().join("duty_cycle"), duty)
+        let dir = self.pwm_dir();
+        pwm_write(&dir.join("duty_cycle"), duty)?;
+        pwm_write(&dir.join("enable"), 1)
     }
 
     fn angle(&self) -> Result<u16, Rr3HalError> {
