@@ -190,7 +190,8 @@ fn rr3_copy_img(
     m: &Rr3OtaManifest<'_>,
     dev: &Rr3SlotDev,
 ) -> Result<(), String> {
-    let src = File::open(image).map_err(|e| format!("打开源镜像 {} 失败：{e}", image.display()))?;
+    let src = rr_ipc::read::rr3_open_regular(image)
+        .map_err(|e| format!("打开源镜像 {} 失败：{e}", image.display()))?;
     let mut src = src.take(m.bytes);
     let copied = std::io::copy(&mut src, dst).map_err(|e| {
         format!(
