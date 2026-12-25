@@ -16,14 +16,10 @@ pub fn rr3_cloud_fail(
     attempts: u8,
 ) -> Rr3TransportError {
     let kind = rr3_kind_of_cloud(e);
-    let status = match e {
-        Rr3CloudErr::Http { status, .. } => *status,
-        _ => 0,
-    };
-    let base = match e {
-        Rr3CloudErr::Http { status, .. } => format!("{interface} HTTP {status}"),
-        Rr3CloudErr::Transport(m) | Rr3CloudErr::Fatal(m) => m.clone(),
-        other => rr3_err_text(other),
+    let (base, status) = match e {
+        Rr3CloudErr::Http { status, .. } => (format!("{interface} HTTP {status}"), *status),
+        Rr3CloudErr::Transport(m) | Rr3CloudErr::Fatal(m) => (m.clone(), 0),
+        other => (rr3_err_text(other), 0),
     };
     let raw = if attempts > 1 {
         format!("{base}（{label} 共尝试 {attempts} 次）")
