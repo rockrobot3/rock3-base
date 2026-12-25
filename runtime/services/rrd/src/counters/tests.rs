@@ -6,6 +6,8 @@
 
 use super::*;
 
+mod gate;
+
 /// boots 自增饱和（批775）：坏档把 boots 写成 u64::MAX 时，启动路径不得
 /// debug panic / release 回绕——撞顶停住，"boots 只增"语义不被破坏。
 #[test]
@@ -18,7 +20,7 @@ fn boot_bump_saturates() {
     assert_eq!(t[RR3_COUNTERS_BOOTS_KEY], u64::MAX, "饱和后停在原值");
 }
 
-fn tmpdir(tag: &str) -> PathBuf {
+pub(super) fn tmpdir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "rrd-counters-t-{tag}-{}-{}",
         std::process::id(),
@@ -188,110 +190,6 @@ fn load_miss_files() {
     assert!(t.is_empty(), "超上界按空表起账");
     assert!(note.expect("超界必须点原因").contains("过大"), "原因带判据");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// R26 裁定判据（逐字）：1s 心跳拍 1000 拍、窗口 M=10s → 落盘次数
-/// ≤ ceil(1000×间隔/M)+1 = 101（首拍即刷是那个 +1）。合并写的量化收益
-/// 就钉在这条上：1000 → 100 次 fsync 整文件写。
-#[test]
-fn gate_heartbeats() {
-    let mut g = Rr3CountersGate::rr3_new(10_000, 64);
-    let mut flushes = 0;
-    for beat in 0..1000u64 {
-        if g.rr3_on_change(beat * 1000) {
-            flushes += 1;
-            g.rr3_on_flushed(beat * 1000);
-        }
-    }
-    assert_eq!(flushes, 100, "10s 窗口 1000s 跨度应恰 100 次");
-    assert!(
-        flushes <= (1000 * 1000 + 10_000 - 1) / 10_000 + 1,
-        "裁定判据上界 ceil(1000×间隔/M)+1"
-    );
-}
-
-/// N 拍兜底：10ms 高频拍下 M 窗口（10s）拦不住，pending 攒到 64 强制透一次
-/// （首拍 + 每 64 拍一次 = ceil 语义；兜底路径与窗口路径独立成立）。
-#[test]
-fn gate_floor_burst() {
-    let mut g = Rr3CountersGate::rr3_new(10_000, 64);
-    let mut flushes = 0;
-    for beat in 0..1000u64 {
-        if g.rr3_on_change(beat * 10) {
-            flushes += 1;
-            g.rr3_on_flushed(beat * 10);
-        }
-    }
-    // 首拍（last=None）+ 此后每攒满 64 拍一次：(1000-1)/64 = 15 段 → 共 16
-    assert_eq!(flushes, 16, "64 拍兜底应把 10ms 拍 × 1000 压到 16 次");
-}
-
-/// 落盘失败不记账：窗口判据下一拍仍成立（自然重试），成功才推进 last_flush
-#[test]
-fn gate_fail_next_beat() {
-    let mut g = Rr3CountersGate::rr3_new(10_000, 64);
-    assert!(g.rr3_on_change(0), "首拍必刷");
-    // 模拟 store 失败：不调 rr3_on_flushed → 下一拍仍在窗口内也照刷
-    assert!(g.rr3_on_change(100), "失败后下一拍重试");
-    g.rr3_on_flushed(100); // 这次成功
-    assert!(
-        !g.rr3_on_change(10_099),
-        "窗口内不刷（last=100，窗口到 10_100）"
-    );
-    assert!(g.rr3_on_change(10_100), "窗口到照刷");
-    g.rr3_on_flushed(10_100);
-    assert!(!g.rr3_on_change(20_099), "第二个窗口内不刷");
-    assert!(g.rr3_on_change(20_100), "第二个窗口到照刷");
-}
-
-/// 并发落盘（心跳闸门与 SIGTERM flush 同形）：固定 tmp 名的原子写序必须有
-/// 单写者互斥，否则 create/truncate/rename 交错会留下半截 JSON（下次 boot 空账）。
-#[cfg(unix)]
-#[test]
-fn concurrent_file() {
-    let dir = tmpdir("conc");
-    let path = dir.join("counters.json");
-    let mut hs = Vec::new();
-    for i in 0..8u64 {
-        let p = path.clone();
-        hs.push(std::thread::spawn(move || {
-            for n in 0..20u64 {
-                let mut t = BTreeMap::new();
-                t.insert(format!("k{i}"), n);
-                rr3_counters_store(&p, &t).expect("并发写应成功");
-            }
-        }));
-    }
-    for h in hs {
-        h.join().expect("写线程不应 panic");
-    }
-    let (t, note) = rr3_counters_load(&path);
-    assert!(note.is_none(), "落盘必须是可解析的完整 JSON: {note:?}");
-    assert_eq!(t.len(), 1, "整表覆盖，最后写胜出: {t:?}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 在飞位（续轮十三）：投递与回执之间不排新的一轮——否则落盘期间到达的
-/// 每一拍都会再触发一次 fsync，R26 的窗口节流被打回逐拍写。
-#[test]
-fn gate_until_receipt() {
-    let mut g = Rr3CountersGate::rr3_new(10_000, 64);
-    assert!(g.rr3_on_change(0), "首拍该排一轮");
-    g.rr3_mark_inflight();
-    assert!(!g.rr3_on_change(1), "在飞未回执时不排新的一轮");
-    assert!(!g.rr3_on_change(10_000), "窗口到点也由在飞的一轮覆盖");
-    g.rr3_on_flushed(10_000);
-    assert!(g.rr3_on_change(20_000), "回执后窗口已过，下一拍照排");
-}
-
-/// 失败回执：清在飞位但不推进窗口——下一拍立即重试，不白等一个窗口
-#[test]
-fn gate_fail_window() {
-    let mut g = Rr3CountersGate::rr3_new(10_000, 64);
-    assert!(g.rr3_on_change(0));
-    g.rr3_mark_inflight();
-    g.rr3_on_failed();
-    assert!(g.rr3_on_change(50), "失败后下一拍立即重试");
 }
 
 /// 单轮 panic 隔离（续轮二十二）：在飞位必须释放、线程续跑——否则 reader 侧

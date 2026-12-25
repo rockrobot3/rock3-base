@@ -169,6 +169,9 @@ pub struct Rr3CountersGate {
     pending: u32,
     /// 已投递、尚未回执（成功/失败）的一轮；在飞期间不再排新的一轮
     in_flight: bool,
+    /// 投递时刻已计入 `pending` 的拍数（= 本轮快照覆盖上界）：回执时只清这部分，
+    /// 快照之后、回执之前到达的变化仍计待落盘
+    inflight_pending: u32,
 }
 
 impl Rr3CountersGate {
@@ -180,6 +183,7 @@ impl Rr3CountersGate {
             last_flush_ms: None,
             pending: 0,
             in_flight: false,
+            inflight_pending: 0,
         }
     }
 
@@ -195,6 +199,7 @@ impl Rr3CountersGate {
     /// 投递成功后的排程记账：从此刻起至回执前不再排新的一轮。
     pub fn rr3_mark_inflight(&mut self) {
         self.in_flight = true;
+        self.inflight_pending = self.pending;
     }
 
     /// flush 判据（R26 ②③）：首拍即刷，否则距上次落盘满窗口或兜底拍数到点。
@@ -207,17 +212,22 @@ impl Rr3CountersGate {
         }
     }
 
-    /// 落盘成功后记账；失败**不**记账——窗口判据下一拍仍成立，自然重试
+    /// 落盘成功后记账；失败**不**记账——窗口判据下一拍仍成立，自然重试。
+    /// 只清本轮快照覆盖的拍数：快照取于轮首、fsync 在轮内，期间到达的变化不在
+    /// 盘上，保留计数才能让兜底拍数照常到点（旧实现一律清零，末笔变化会滞留
+    /// 到关停 flush）。
     pub fn rr3_on_flushed(&mut self, now_ms: u64) {
         self.last_flush_ms = Some(now_ms);
-        self.pending = 0;
+        self.pending = self.pending.saturating_sub(self.inflight_pending);
         self.in_flight = false;
+        self.inflight_pending = 0;
     }
 
     /// 落盘失败回执：清在飞位但**不**推进窗口（下一拍重试），pending 保留
     /// （兜底拍数已攒够的语义不因一次失败回退）。
     pub fn rr3_on_failed(&mut self) {
         self.in_flight = false;
+        self.inflight_pending = 0;
     }
 }
 
