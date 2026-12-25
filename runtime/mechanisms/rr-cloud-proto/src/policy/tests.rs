@@ -239,3 +239,38 @@ fn never_cancel_impl() {
         class: Rr3HttpClass::Client
     }));
 }
+
+#[test]
+fn policy_asr_contract_delays() {
+    let p = rr3_policy_asr();
+    assert_eq!(p.max_attempts, 3);
+    assert_eq!(rr3_backoff_ms(&p, 1), 500);
+    assert_eq!(rr3_backoff_ms(&p, 2), 1_500);
+    let h = rr3_policy_host();
+    assert_eq!(h.max_attempts, 2);
+    assert_eq!(rr3_backoff_ms(&h, 1), 500);
+    assert_eq!(rr3_backoff_ms(&h, 2), 500);
+}
+
+#[test]
+fn fatal_is_nonretry_and_shared_fail() {
+    let mut t = MockT::new(vec![
+        Err(Rr3TransportErr::Fatal("PCM 源长度不符".to_string())),
+        ok(200, "{}"),
+    ]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_default();
+    let e = rr3_cloud_call(&mut t, &p, "识别接口", b"x", &c, &mut s).unwrap_err();
+    assert!(matches!(e, Rr3CloudErr::Fatal(_)));
+    assert!(!rr3_err_retryable(&e));
+    assert_eq!(t.seen.len(), 1, "Fatal 不得重试");
+    let http = Rr3CloudErr::Http {
+        status: 500,
+        class: Rr3HttpClass::Server,
+    };
+    let f = rr3_cloud_fail("识别接口", "ASR", &http, 3);
+    assert_eq!(f.kind, Rr3ErrKind::Server);
+    assert_eq!(f.status, 500);
+    assert_eq!(f.raw, "识别接口 HTTP 500（ASR 共尝试 3 次）");
+}

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
+use crate::contract_gen::*;
 use crate::error::{Rr3ErrKind, Rr3TransportError};
 
 /// 默认最大尝试次数（首轮 + 2 次重试）。
@@ -46,6 +47,7 @@ pub enum Rr3CloudErr {
     Cancelled,
     Timeout,
     Transport(String),
+    Fatal(String),
     Http { status: i32, class: Rr3HttpClass },
     BadJson(String),
 }
@@ -57,6 +59,7 @@ pub struct Rr3CloudPolicy {
     pub timeout_ms: u32,
     pub base_backoff_ms: u32,
     pub max_backoff_ms: u32,
+    pub retry_ms: &'static [u32],
 }
 
 impl Rr3CloudPolicy {
@@ -66,6 +69,7 @@ impl Rr3CloudPolicy {
             timeout_ms: RR3_CLOUD_TIMEOUT_MS_DEFAULT,
             base_backoff_ms: RR3_CLOUD_BACKOFF_MS_DEFAULT,
             max_backoff_ms: RR3_CLOUD_BACKOFF_MAX_MS,
+            retry_ms: &[],
         }
     }
 
@@ -99,6 +103,7 @@ pub struct Rr3CloudResp {
 pub enum Rr3TransportErr {
     Timeout,
     Network(String),
+    Fatal(String),
     Cancelled,
 }
 
@@ -133,8 +138,40 @@ impl Rr3Cancel for Rr3NeverCancel {
     }
 }
 
-/// 第 `attempt` 次失败后的指数退避（从 1 计，封顶 `max_backoff_ms`）。
+/// 契约注入的 ASR 退避表（与 `RR3_CONTRACT_ASR_RETRY_MS` 同源，长度漂移编译期报错）。
+const RR3_ASR_DELAYS: [u32; RR3_CONTRACT_ASR_RETRY_MS.len()] = [
+    RR3_CONTRACT_ASR_RETRY_MS[0] as u32,
+    RR3_CONTRACT_ASR_RETRY_MS[1] as u32,
+];
+
+/// 通用云调用策略（LLM/TTS 与 host 一致：契约尝试数 + 固定短歇）。
+pub fn rr3_policy_host() -> Rr3CloudPolicy {
+    Rr3CloudPolicy {
+        max_attempts: RR3_CONTRACT_HOST_ATTEMPTS as u8,
+        timeout_ms: RR3_CONTRACT_HTTP_TIMEOUT_MS as u32,
+        base_backoff_ms: RR3_CONTRACT_RETRY_DELAY_MS as u32,
+        max_backoff_ms: RR3_CONTRACT_RETRY_DELAY_MS as u32,
+        retry_ms: &[],
+    }
+}
+
+/// ASR 策略（双栈同源：契约尝试数 + 契约退避序列）。
+pub fn rr3_policy_asr() -> Rr3CloudPolicy {
+    Rr3CloudPolicy {
+        max_attempts: RR3_CONTRACT_ASR_ATTEMPTS as u8,
+        timeout_ms: RR3_CONTRACT_HTTP_TIMEOUT_MS as u32,
+        base_backoff_ms: RR3_CONTRACT_RETRY_DELAY_MS as u32,
+        max_backoff_ms: RR3_CONTRACT_RETRY_DELAY_MS as u32,
+        retry_ms: &RR3_ASR_DELAYS,
+    }
+}
+
+/// 第 `attempt` 次失败后的退避（契约表优先，否则指数退避，封顶 `max_backoff_ms`）。
 pub fn rr3_backoff_ms(policy: &Rr3CloudPolicy, attempt: u8) -> u32 {
+    let idx = usize::from(attempt.saturating_sub(1));
+    if let Some(ms) = policy.retry_ms.get(idx) {
+        return *ms;
+    }
     let shift = u32::from(attempt.saturating_sub(1)).min(16);
     policy
         .base_backoff_ms
@@ -210,6 +247,7 @@ pub fn rr3_kind_of_cloud(e: &Rr3CloudErr) -> Rr3ErrKind {
         Rr3CloudErr::Cancelled => Rr3ErrKind::Cancelled,
         Rr3CloudErr::Timeout => Rr3ErrKind::Timeout,
         Rr3CloudErr::Transport(_) => Rr3ErrKind::Network,
+        Rr3CloudErr::Fatal(_) => Rr3ErrKind::Unknown,
         Rr3CloudErr::Http { status, .. } => rr3_kind_of_status(*status),
         Rr3CloudErr::BadJson(_) => Rr3ErrKind::BadJson,
     }
@@ -253,6 +291,7 @@ pub fn rr3_err_text(e: &Rr3CloudErr) -> String {
         Rr3CloudErr::Cancelled => "云请求已取消".to_string(),
         Rr3CloudErr::Timeout => "云请求超时".to_string(),
         Rr3CloudErr::Transport(m) => format!("云传输失败: {m}"),
+        Rr3CloudErr::Fatal(m) => m.clone(),
         Rr3CloudErr::BadJson(m) => format!("云应答非 JSON: {m}"),
         Rr3CloudErr::Http { status, class } => rr3_http_text(*status, *class),
     }
@@ -267,6 +306,7 @@ fn rr3_send_err(e: Rr3TransportErr) -> Rr3CloudErr {
     match e {
         Rr3TransportErr::Timeout => Rr3CloudErr::Timeout,
         Rr3TransportErr::Network(m) => Rr3CloudErr::Transport(m),
+        Rr3TransportErr::Fatal(m) => Rr3CloudErr::Fatal(m),
         Rr3TransportErr::Cancelled => Rr3CloudErr::Cancelled,
     }
 }
@@ -338,6 +378,9 @@ pub fn rr3_cloud_call(
     }
     Err(last)
 }
+
+mod fail;
+pub use fail::*;
 
 #[cfg(test)]
 mod tests;
