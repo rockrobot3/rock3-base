@@ -160,6 +160,14 @@ impl Rr3UartConn {
     }
 }
 
+/// 把已打开的串口 fd 配成 raw + 指定波特率并撤除 O_NONBLOCK（等价
+/// [`Rr3UartConn::open_with_baud`] 的配置收尾，但不记账、不冲队列）——供只读
+/// 诊断工具（rr3-flash verify-boot 串口日志面）复用同一套平台 termios 配置。
+pub fn rr3_uart_raw_fd(fd: i32, baud: u32) -> std::io::Result<()> {
+    let speed = rr3_uart_baud_speed(baud)?;
+    rr3_termios_raw(fd, speed).and_then(|()| rr3_uart_clear_nb(fd))
+}
+
 impl Drop for Rr3UartConn {
     fn drop(&mut self) {
         // SAFETY：fd 是 open/from_fd 取得的合法描述符，close 一次即归还。

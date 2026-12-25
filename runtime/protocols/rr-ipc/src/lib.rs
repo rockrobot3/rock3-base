@@ -104,7 +104,9 @@ pub use transport::frame::rr3_frame_write_io;
 #[cfg(not(target_os = "none"))]
 pub use transport::frame::{rr3_frame_read, rr3_frame_read_cap, rr3_frame_write};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use transport::uart::{rr3_uart_baud_speed, Rr3UartConn, RR3_UART_BAUD_DEFAULT};
+pub use transport::uart::{
+    rr3_uart_baud_speed, rr3_uart_raw_fd, Rr3UartConn, RR3_UART_BAUD_DEFAULT,
+};
 #[cfg(unix)]
 pub use transport::uds::Rr3UdsListener;
 pub use transport::{Rr3TransportConn, RR3_BUS_PATH_ENV, RR3_UDS_PATH_DEFAULT};

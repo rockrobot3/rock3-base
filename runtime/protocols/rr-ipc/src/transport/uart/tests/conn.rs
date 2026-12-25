@@ -297,3 +297,35 @@ fn uart_baud_table() {
         "档位动物园不得静默扩张"
     );
 }
+
+/// 已打开 fd 的 raw 配置面（诊断工具复用）：裸 open 的 tty 缺省停在规范模式/
+/// 缺省速率，rr3_uart_raw_fd 配成 raw 8N1 + 指定波特率并撤 O_NONBLOCK；档位表
+/// 外仍拒，且不冲输入队列（配置前已进队的字节保留）。
+#[test]
+fn raw_fd_configure() {
+    use crate::transport::uart::{
+        c_fcntl, c_tcgetattr, rr3_uart_raw_fd, Termios, B115200, F_GETFL, O_NONBLOCK, VMIN, VTIME,
+    };
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::io::AsRawFd;
+    let (mut master, slave, _path) = pty_pair_with_path();
+    let fd = slave.as_raw_fd();
+    assert!(rr3_uart_raw_fd(fd, 230400).is_err(), "档位表外拒");
+    master.write_all(b"pre").unwrap();
+    rr3_uart_raw_fd(fd, RR3_UART_BAUD_DEFAULT).expect("raw 配置失败");
+    let mut t = Termios::zeroed();
+    assert_eq!(unsafe { c_tcgetattr(fd, &mut t) }, 0);
+    // raw：ISIG|ICANON|ECHO（两平台同低位 0x1|0x2|0x8）与 OPOST（0x1）清零
+    assert_eq!(t.c_lflag & 0xB, 0, "raw 必须摘除 ISIG/ICANON/ECHO");
+    assert_eq!(t.c_oflag & 0x1, 0, "raw 必须摘除 OPOST");
+    assert_eq!(t.c_ispeed as u64, B115200 as u64, "输入波特率缺省档");
+    assert_eq!(t.c_ospeed as u64, B115200 as u64, "输出波特率缺省档");
+    assert_eq!(t.c_cc[VMIN], 1);
+    assert_eq!(t.c_cc[VTIME], 0);
+    let flags = unsafe { c_fcntl(fd, F_GETFL) };
+    assert_eq!(flags & O_NONBLOCK, 0, "配置后撤除非阻塞位");
+    let mut buf = [0u8; 3];
+    let mut s = slave.try_clone().unwrap();
+    s.read_exact(&mut buf).expect("配置前入队字节不得被冲掉");
+    assert_eq!(&buf, b"pre");
+}

@@ -52,12 +52,24 @@ fn rr3_raw_termios(fd: i32, speed: SpeedT) -> std::io::Result<Termios> {
     Ok(t)
 }
 
-/// 落盘生效：TCSANOW 设 termios，随后 `tcflush(TCIFLUSH)` 净化开口前的输入队列。
-fn rr3_apply_termios(fd: i32, t: &Termios) -> std::io::Result<()> {
+/// 落盘生效（不冲队列）：TCSANOW 设 termios；只读诊断开口不冲已进队的启动日志。
+fn rr3_termios_now(fd: i32, t: &Termios) -> std::io::Result<()> {
     // SAFETY：合法指针；TCSANOW 立即生效。
     if unsafe { c_tcsetattr(fd, TCSANOW, t) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
+    Ok(())
+}
+
+/// 构造 raw termios 并落盘（不冲队列）——已打开 fd 的诊断工具复用配置面。
+pub(super) fn rr3_termios_raw(fd: i32, speed: SpeedT) -> std::io::Result<()> {
+    let t = rr3_raw_termios(fd, speed)?;
+    rr3_termios_now(fd, &t)
+}
+
+/// 落盘生效：TCSANOW 设 termios，随后 `tcflush(TCIFLUSH)` 净化开口前的输入队列。
+fn rr3_apply_termios(fd: i32, t: &Termios) -> std::io::Result<()> {
+    rr3_termios_now(fd, t)?;
     rr3_termios_flush(fd)
 }
 
