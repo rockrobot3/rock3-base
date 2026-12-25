@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
+use crate::error::{Rr3ErrKind, Rr3TransportError};
+
 /// 默认最大尝试次数（首轮 + 2 次重试）。
 pub const RR3_CLOUD_ATTEMPTS_DEFAULT: u8 = 3;
 /// 默认单次请求超时（毫秒）。
@@ -21,6 +23,7 @@ pub const RR3_SLEEP_STEP_MS: u32 = 50;
 
 /// HTTP 失败分类（决定是否可重试与提示口径）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
 pub enum Rr3HttpClass {
     RateLimited,
     Auth,
@@ -170,16 +173,65 @@ pub fn rr3_classify_status(status: i32) -> Result<(), Rr3CloudErr> {
     })
 }
 
-/// 可重试判据（唯一真值点）：传输超时/网络、429、5xx；鉴权与 4xx 不重试。
-pub fn rr3_err_retryable(e: &Rr3CloudErr) -> bool {
-    match e {
-        Rr3CloudErr::Timeout | Rr3CloudErr::Transport(_) => true,
-        Rr3CloudErr::Http { class, .. } => matches!(
-            class,
-            Rr3HttpClass::RateLimited | Rr3HttpClass::Server | Rr3HttpClass::Other
-        ),
-        _ => false,
+/// HTTP 状态码 → 结构化种类（`status <= 0` 为传输无响应）。
+pub fn rr3_kind_of_status(status: i32) -> Rr3ErrKind {
+    const KINDS: [Rr3ErrKind; 5] = [
+        Rr3ErrKind::RateLimited,
+        Rr3ErrKind::Auth,
+        Rr3ErrKind::Client,
+        Rr3ErrKind::Server,
+        Rr3ErrKind::HttpOther,
+    ];
+    if status <= 0 {
+        return Rr3ErrKind::Network;
     }
+    if status == 402 {
+        return Rr3ErrKind::Quota;
+    }
+    KINDS[rr3_http_class(status) as usize]
+}
+
+/// 可重试种类判据（唯一真值）：超时/连接/网络、429、5xx；鉴权与 4xx 不重试。
+pub fn rr3_kind_retryable(kind: Rr3ErrKind) -> bool {
+    matches!(
+        kind,
+        Rr3ErrKind::Timeout
+            | Rr3ErrKind::Connect
+            | Rr3ErrKind::Network
+            | Rr3ErrKind::RateLimited
+            | Rr3ErrKind::Server
+            | Rr3ErrKind::HttpOther
+    )
+}
+
+/// 策略错误 → 种类（机制错误码/日志分类用，不读文案）。
+pub fn rr3_kind_of_cloud(e: &Rr3CloudErr) -> Rr3ErrKind {
+    match e {
+        Rr3CloudErr::Cancelled => Rr3ErrKind::Cancelled,
+        Rr3CloudErr::Timeout => Rr3ErrKind::Timeout,
+        Rr3CloudErr::Transport(_) => Rr3ErrKind::Network,
+        Rr3CloudErr::Http { status, .. } => rr3_kind_of_status(*status),
+        Rr3CloudErr::BadJson(_) => Rr3ErrKind::BadJson,
+    }
+}
+
+/// 策略错误 → 传输层结构化错误（对外返回面统一形状）。
+pub fn rr3_err_of_cloud(e: &Rr3CloudErr) -> Rr3TransportError {
+    let status = match e {
+        Rr3CloudErr::Http { status, .. } => *status,
+        _ => 0,
+    };
+    Rr3TransportError::rr3_new(rr3_kind_of_cloud(e), status, rr3_err_text(e))
+}
+
+/// 可重试判据（纯函数，kind 驱动）：文本仅入日志，不参与分类。
+pub fn rr3_cloud_retryable(kind: Rr3ErrKind) -> bool {
+    rr3_kind_retryable(kind)
+}
+
+/// 可重试判据（策略错误）：由种类派生，与 `rr3_cloud_retryable` 同源。
+pub fn rr3_err_retryable(e: &Rr3CloudErr) -> bool {
+    rr3_kind_retryable(rr3_kind_of_cloud(e))
 }
 
 fn rr3_class_row(c: Rr3HttpClass) -> (&'static str, &'static str) {

@@ -17,7 +17,9 @@ use alloc::vec::Vec;
 
 use serde_json::{json, Value};
 
+pub mod error;
 pub mod policy;
+pub use error::*;
 pub use policy::*;
 
 /// ASR 应答解析：坏 JSON / 缺 `text` 折 Err。
@@ -156,29 +158,7 @@ pub fn rr3_tts_body(model: &str, input: &str, voice: &str, sample_rate: u32) -> 
     .into_bytes()
 }
 
-/// 可重试判据（纯函数）：传输层「云端不可达 …」与 HTTP 429/5xx 重试；
-/// 其余（4xx/坏应答/缺密钥/缺字段）不重试。
-pub fn rr3_cloud_retryable(interface: &str, err: &str) -> bool {
-    if err.starts_with("云端不可达") {
-        return true;
-    }
-    rr3_http_code_of(interface, err).is_some_and(rr3_retry_code)
-}
-
-/// 从 `"{interface} HTTP {code}"` 解析状态码（形状不符即 None；`-1` 等负值是
-/// 传输层无响应，保留符号——按传输失败判可重试）。
-fn rr3_http_code_of(interface: &str, err: &str) -> Option<i32> {
-    let prefix = format!("{interface} HTTP ");
-    err.strip_prefix(&prefix)
-        .and_then(|s| s.parse::<i32>().ok())
-}
-
-/// 可重试状态码：传输层无响应（`code <= 0`）、限流（429）与服务端（5xx）。
-/// 旧判据只认 429/5xx，`HTTP -1`（连接/读超时）被当成不可重试——弱网下
-/// 明明可重试却直接弃轮（0015 实测 30 次）。
-fn rr3_retry_code(code: i32) -> bool {
-    code <= 0 || code == 429 || (500..=599).contains(&code)
-}
+// 可重试判据（kind 驱动）：见 policy::rr3_cloud_retryable；文本不参与分类。
 
 #[cfg(test)]
 mod tests {
@@ -258,14 +238,50 @@ mod tests {
 
     #[test]
     fn retry_rej_errors() {
-        assert!(rr3_cloud_retryable("识别接口", "云端不可达 x: timeout"));
-        assert!(rr3_cloud_retryable("识别接口", "识别接口 HTTP 429"));
-        assert!(rr3_cloud_retryable("识别接口", "识别接口 HTTP 503"));
-        // 传输层无响应（esp_http_client 状态 -1）= 可重试（旧判据漏掉，弱网弃轮 30 次）
-        assert!(rr3_cloud_retryable("识别接口", "识别接口 HTTP -1"));
-        assert!(!rr3_cloud_retryable("识别接口", "识别接口 HTTP 401"));
-        assert!(!rr3_cloud_retryable("识别接口", "识别接口 HTTP 400"));
-        assert!(!rr3_cloud_retryable("识别接口", "缺 key"));
+        let cases = [
+            (
+                "429",
+                rr3_kind_of_status(429),
+                "host HTTP 429",
+                "识别接口 HTTP 429",
+                true,
+            ),
+            (
+                "401",
+                rr3_kind_of_status(401),
+                "host HTTP 401",
+                "识别接口 HTTP 401",
+                false,
+            ),
+            (
+                "拒连",
+                Rr3ErrKind::Connect,
+                "云端不可达 u: connection refused",
+                "云端不可达: open err=-1",
+                true,
+            ),
+            (
+                "读超时",
+                Rr3ErrKind::Timeout,
+                "云端不可达 u: timed out",
+                "云端不可达: 读响应失败",
+                true,
+            ),
+        ];
+        for (fault, kind, host_raw, esp_raw, want) in cases {
+            let host = Rr3TransportError::rr3_new(kind, 0, host_raw.to_string());
+            let esp = Rr3TransportError::rr3_new(kind, 0, esp_raw.to_string());
+            assert_eq!(host.kind, esp.kind, "{fault}");
+            assert_eq!(rr3_cloud_retryable(host.kind), want, "host {fault}");
+            assert_eq!(rr3_cloud_retryable(esp.kind), want, "esp {fault}");
+            assert_eq!(host.rr3_retryable(), esp.rr3_retryable(), "{fault}");
+        }
+        assert!(!rr3_cloud_retryable(Rr3ErrKind::BadJson));
+        assert!(!rr3_cloud_retryable(Rr3ErrKind::Unknown));
+        assert!(!rr3_cloud_retryable(Rr3ErrKind::Cancelled));
+        assert!(rr3_cloud_retryable(rr3_kind_of_status(0)));
+        assert!(rr3_cloud_retryable(rr3_kind_of_status(503)));
+        assert!(!rr3_cloud_retryable(rr3_kind_of_status(400)));
     }
 
     /// W2-2：请求体逐字节冻结——Pi 与 MCU 必须发出同一串字节（含 JSON 键序）。
