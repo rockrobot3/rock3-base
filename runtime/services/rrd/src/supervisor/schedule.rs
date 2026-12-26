@@ -159,9 +159,8 @@ pub(super) fn rr3_absorb_exit(
         // Silent = 终态已有人记过（watchdog/conn），"停止重启"由记过的那一路点名，
         // 此处不得重复打印。
         let capped = rr3_lock(shared).rr3_reg_cap_streak(name);
-        if let Some(streak) = capped {
-            rr3_log(&rr3_cap_note(name, streak));
-        }
+        let Some(streak) = capped else { return };
+        rr3_log(&rr3_cap_note(name, streak));
     }
 }
 
