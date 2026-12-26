@@ -65,6 +65,31 @@ fn device_rej_reason() {
     assert!(e.contains("理由必须是非空字符串"), "{e}");
 }
 
+/// [slots] 两个子键形状错不得静默或误报缺失：device_absent 非表此前
+/// `and_then(as_table)` 静默当未登记（fail-open），present 非数组此前误报"缺 present"。
+#[test]
+fn slots_shape_rej() {
+    let bad_absent = GOOD.replace(
+        "present = [\"act.servo\", \"cognition.llm\", \"power.charger\"]",
+        "present = [\"act.servo\", \"cognition.llm\", \"power.charger\"]\ndevice_absent = \"power.battery\"",
+    );
+    let errs = rr3_profile_parse(&bad_absent).expect_err("device_absent 非表必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("device_absent 须为表")),
+        "{errs:?}"
+    );
+    let bad_present = GOOD.replace(
+        "present = [\"act.servo\", \"cognition.llm\", \"power.charger\"]",
+        "present = \"act.servo\"",
+    );
+    let errs = rr3_profile_parse(&bad_present).expect_err("present 非数组必须报错");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("present 应为字符串数组") && !e.contains("缺 present")),
+        "{errs:?}"
+    );
+}
+
 /// 装配单文件不存在 = 致命，文案是绝对化口径（canonicalize 的 ENOENT）。
 /// 接线路径随意给：装配单 canonicalize 先败，轮不到它（有 Root 帮手的用例都
 /// 走真推导，本条只钉读不到装配单的文案口径）。

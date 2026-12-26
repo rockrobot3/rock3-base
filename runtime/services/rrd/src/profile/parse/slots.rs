@@ -42,11 +42,19 @@ fn rr3_slot_key_ok(k: &str) -> bool {
 }
 
 /// [slots].present（B9 自 slots_parse 抽出）：本板物理在位格位数组，逐项非空。
+/// 键在但非数组是形状错，必须点名（不得说成"缺 present"）。
 fn rr3_slots_present(t: &toml::Table, out: &mut Vec<String>, errs: &mut Vec<String>) {
-    match t.get("present").and_then(toml::Value::as_array) {
-        Some(items) => rr3_present_items(items, out, errs),
-        None => errs.push("[slots] 缺 present（本板物理在位格位数组）".to_string()),
-    }
+    let Some(raw) = t.get("present") else {
+        errs.push("[slots] 缺 present（本板物理在位格位数组）".to_string());
+        return;
+    };
+    let Some(items) = raw.as_array() else {
+        errs.push(format!(
+            "slots.present 应为字符串数组（在位格位名），收到 {raw}"
+        ));
+        return;
+    };
+    rr3_present_items(items, out, errs);
 }
 
 /// present 数组逐项：非空字符串收册，其余点名。
@@ -60,8 +68,15 @@ fn rr3_present_items(items: &[toml::Value], out: &mut Vec<String>, errs: &mut Ve
 }
 
 /// [slots].device_absent（B9 自 slots_parse 抽出）：缺席须显式申报非空理由。
+/// 键在但非表是形状错，必须点名（此前 `and_then(as_table)` 静默当未登记 → fail-open）。
 fn rr3_slots_absent(t: &toml::Table, out: &mut BTreeMap<String, String>, errs: &mut Vec<String>) {
-    let Some(absent) = t.get("device_absent").and_then(toml::Value::as_table) else {
+    let Some(raw) = t.get("device_absent") else {
+        return;
+    };
+    let Some(absent) = raw.as_table() else {
+        errs.push(format!(
+            "[slots].device_absent 须为表（格位名 → 缺席理由），收到 {raw}"
+        ));
         return;
     };
     for (slot, reason) in absent {
