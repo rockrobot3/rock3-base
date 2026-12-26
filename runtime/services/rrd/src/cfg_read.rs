@@ -121,17 +121,9 @@ fn rr3_axis_entries(
     for a in active {
         let inst = a.pin.rsplit('.').next().unwrap_or("");
         let path = axis_dir.join(format!("{machine}-{inst}.toml"));
-        let saved = match crate::axis::rr3_act_profile_load(&path, &pin_ids) {
-            Ok(Some(f)) => json!(f.profile.current_ceil_ma),
-            Ok(None) => Value::Null,
-            Err(errs) => {
-                return Err(format!(
-                    "读轴档 {} 失败: {}",
-                    path.display(),
-                    errs.join("; ")
-                ))
-            }
-        };
+        let saved = crate::axis::rr3_act_profile_load(&path, &pin_ids)
+            .map_err(|errs| format!("读轴档 {} 失败: {}", path.display(), errs.join("; ")))?
+            .map_or(Value::Null, |f| json!(f.profile.current_ceil_ma));
         out.push(rr3_entry(
             "axis",
             inst,
