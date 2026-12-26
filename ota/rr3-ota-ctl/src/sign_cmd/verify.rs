@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use super::io::{rr3_read_bytes, rr3_read_trimmed};
+use super::io::{rr3_fail, rr3_read_bytes, rr3_read_trimmed};
 use super::Rr3VerifyArgs;
 
 /// 公钥路径：显式文件优先，否则按 manifest 的 key_id 在目录中查 `<key_id>.pub`。
@@ -58,17 +58,16 @@ pub(crate) struct Rr3Checked {
 pub(crate) fn rr3_check_pkg(a: &Rr3VerifyArgs) -> Result<Rr3Checked, (String, ExitCode)> {
     let bytes = rr3_read_bytes(&a.manifest, "manifest")?;
     let sig = rr3_read_trimmed(&a.sig, "签名")?;
-    let pre = sign::rr3_manifest_parse(&bytes)
-        .map_err(|e| (format!("manifest 非法：{e}"), ExitCode::from(1)))?;
+    let pre =
+        sign::rr3_manifest_parse(&bytes).map_err(|e| rr3_fail(format!("manifest 非法：{e}")))?;
     let pub_path = rr3_pub_path(a, &pre);
     let pub_hex = rr3_read_trimmed(&pub_path, "公钥")?;
     let m = sign::rr3_verify_signed(&bytes, &sig, &pub_hex)
-        .map_err(|e| (format!("验签失败：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("验签失败：{e}")))?;
     sign::rr3_manifest_expect(&m, &rr3_expect(a))
-        .map_err(|e| (format!("目标/降级校验拒绝：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("目标/降级校验拒绝：{e}")))?;
     let image = rr3_image_path(a, &m);
-    sign::rr3_image_check(&image, &m)
-        .map_err(|e| (format!("镜像校验失败：{e}"), ExitCode::from(1)))?;
+    sign::rr3_image_check(&image, &m).map_err(|e| rr3_fail(format!("镜像校验失败：{e}")))?;
     Ok(Rr3Checked {
         image,
         bytes: m.bytes,
