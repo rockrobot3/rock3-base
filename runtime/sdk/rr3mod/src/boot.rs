@@ -35,11 +35,21 @@ pub fn bootstrap<C>(cfg: Rr3ModConfig<C>) -> Result<(BusHandle, C, String), Stri
     Ok((BusHandle { client }, parsed, cfg_path))
 }
 
+/// manifest 路径 env 裁决（单一读点）：未设 → 现行缺键文案；非 UTF-8 → 点名拒
+/// （不误报缺键：坏值当未设会把排查引向「rrd 没注入」）。
+fn rr3_manifest_env_of(raw: Option<std::ffi::OsString>) -> Result<String, String> {
+    let Some(os) = raw else {
+        return Err(format!(
+            "缺环境变量 {RR3_MANIFEST_ENV}（rrd spawn 注入；直跑请指向 module.toml）"
+        ));
+    };
+    os.into_string()
+        .map_err(|_| format!("环境变量 {RR3_MANIFEST_ENV} 已设置但非 UTF-8（拒绝当未设）"))
+}
+
 /// 读 `RR3_MANIFEST` 指向的 manifest：缺键/读失败按现行文案点名。
 fn rr3_manifest_load() -> Result<(String, String), String> {
-    let manifest_path = std::env::var(RR3_MANIFEST_ENV).map_err(|_| {
-        format!("缺环境变量 {RR3_MANIFEST_ENV}（rrd spawn 注入；直跑请指向 module.toml）")
-    })?;
+    let manifest_path = rr3_manifest_env_of(std::env::var_os(RR3_MANIFEST_ENV))?;
     let manifest_text = rr3_read_boot_text(&manifest_path, "manifest")?;
     Ok((manifest_path, manifest_text))
 }
@@ -69,7 +79,7 @@ fn rr3_read_boot_text(path: &str, what: &str) -> Result<String, String> {
 /// 只有这里知道——`RR3_*_CONFIG` 覆盖时，运维看退出行即可定位，不必再猜
 /// manifest 同目录还是 env 指向的那份。
 fn rr3_cfg_parse<C>(cfg: &Rr3ModConfig<C>, manifest_path: &str) -> Result<(C, String), String> {
-    let path = rr3_config_path(cfg.config_env, manifest_path);
+    let path = rr3_config_path(cfg.config_env, manifest_path)?;
     let text = load_config_text(cfg.config_env, manifest_path)?;
     let parsed = (cfg.parse_config)(&text).map_err(|e| format!("config {path} 拒绝: {e}"))?;
     Ok((parsed, path))
@@ -83,7 +93,7 @@ pub fn load_config_text(
     config_env: Option<&'static str>,
     manifest_path: &str,
 ) -> Result<String, String> {
-    let path = rr3_config_path(config_env, manifest_path);
+    let path = rr3_config_path(config_env, manifest_path)?;
     rr3_read_boot_text(&path, "config")
 }
 
@@ -91,11 +101,18 @@ pub fn load_config_text(
 /// 返回解析出的 config 路径本身。sense 装配段「config 就绪: 来源={path}」回显
 /// 消费——`parse_config` 是 fn 指针拿不到 path，投影是唯一不重复解析、不改
 /// 逐字文案的通路（新增不改旧签名，power/connect 已落地面零返工）。
-pub fn rr3_config_path(config_env: Option<&'static str>, manifest_path: &str) -> String {
-    match config_env {
-        Some(env) => std::env::var(env).unwrap_or_else(|_| rr3_cfg_default_path(manifest_path)),
-        None => rr3_cfg_default_path(manifest_path),
-    }
+pub fn rr3_config_path(
+    config_env: Option<&'static str>,
+    manifest_path: &str,
+) -> Result<String, String> {
+    let Some(env) = config_env else {
+        return Ok(rr3_cfg_default_path(manifest_path));
+    };
+    let Some(os) = std::env::var_os(env) else {
+        return Ok(rr3_cfg_default_path(manifest_path));
+    };
+    os.into_string()
+        .map_err(|_| format!("环境变量 {env} 已设置但非 UTF-8（拒绝当未设）"))
 }
 
 /// 缺省路径：manifest 同目录 config.toml（现行三模块逐字形状，
@@ -221,6 +238,41 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// 模块面 env 裁决（S49-218）：manifest/config 坏值点名 Err，不静默落缺省。
+    #[test]
+    fn boot_env_bad_named() {
+        assert_eq!(
+            rr3_config_path(None, "/m/module.toml").unwrap(),
+            "/m/config.toml"
+        );
+        assert!(rr3_manifest_env_of(None)
+            .unwrap_err()
+            .contains("缺环境变量"));
+        assert_eq!(
+            rr3_manifest_env_of(Some("/m/module.toml".into())).unwrap(),
+            "/m/module.toml"
+        );
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+            let bad = OsString::from_vec(vec![0xff]);
+            let e = rr3_manifest_env_of(Some(bad)).unwrap_err();
+            assert!(
+                e.contains(RR3_MANIFEST_ENV) && e.contains("非 UTF-8"),
+                "{e}"
+            );
+            let _g = env_lock().lock().unwrap();
+            std::env::set_var("RR3MOD_TEST_BAD_ENV", OsString::from_vec(vec![0xff]));
+            let e = rr3_config_path(Some("RR3MOD_TEST_BAD_ENV"), "/m/module.toml").unwrap_err();
+            std::env::remove_var("RR3MOD_TEST_BAD_ENV");
+            assert!(
+                e.contains("RR3MOD_TEST_BAD_ENV") && e.contains("非 UTF-8"),
+                "{e}"
+            );
+        }
+    }
+
     /// 批N28 批3：`rr3_config_path` 投影与 `load_config_text` 实读路径一致
     /// （缺省/env 覆盖两例）——投影单点漂移当场红。
     #[test]
@@ -232,14 +284,14 @@ mod tests {
         std::fs::write(&manifest, "[manifest]\nname = \"x\"\n").unwrap();
         std::fs::write(dir.join("config.toml"), "from = \"dir\"\n").unwrap();
         // 缺省：投影 = manifest 同目录 config.toml（实读同路径）
-        let p = rr3_config_path(None, manifest.to_str().unwrap());
+        let p = rr3_config_path(None, manifest.to_str().unwrap()).unwrap();
         assert_eq!(p, dir.join("config.toml").to_string_lossy());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "from = \"dir\"\n");
         // env 覆盖：投影 = env 路径（实读同路径）
         let alt = dir.join("override.toml");
         std::fs::write(&alt, "from = \"env\"\n").unwrap();
         std::env::set_var("RR3MOD_TEST_CFG_ENV_P", &alt);
-        let p = rr3_config_path(Some("RR3MOD_TEST_CFG_ENV_P"), manifest.to_str().unwrap());
+        let p = rr3_config_path(Some("RR3MOD_TEST_CFG_ENV_P"), manifest.to_str().unwrap()).unwrap();
         assert_eq!(p, alt.to_string_lossy());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "from = \"env\"\n");
         std::env::remove_var("RR3MOD_TEST_CFG_ENV_P");
