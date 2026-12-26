@@ -98,34 +98,35 @@ fn need_path_value(flag: &str, args: &[String], i: usize) -> Result<String, Stri
     Ok(raw)
 }
 
-/// 默认总线路径：env 覆盖优先（与 rr-ipc 常量一致）。
+/// 注入式环境读口：`Ok(None)` = 未设；`Err` = 坏值（上抛，不静默回落缺省总线）。
+type Rr3EnvRead<'a> = &'a dyn Fn(&str) -> Result<Option<String>, String>;
+
+/// 默认总线路径：env 覆盖优先（与 rr-ipc 常量一致）；env 坏值上抛不回落缺省。
 /// 环境值的读取由调用方注入（`env`），本函数**不碰进程环境**——理由见 `rr3_cli_parse_env`。
-fn rr3_default_socket(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    PathBuf::from(env(RR3_BUS_PATH_ENV).unwrap_or_else(|| RR3_UDS_PATH_DEFAULT.to_string()))
+fn rr3_default_socket(env: Rr3EnvRead<'_>) -> Result<PathBuf, String> {
+    let bus = env(RR3_BUS_PATH_ENV)?;
+    Ok(PathBuf::from(
+        bus.unwrap_or_else(|| RR3_UDS_PATH_DEFAULT.to_string()),
+    ))
 }
 
-/// 解析参数（生产入口：默认值从进程环境取）。
+/// 解析参数（生产入口：默认值从进程环境取；`RR3_BUS_PATH` 走 rr-ipc 单一裁决）。
 pub fn rr3_cli_parse(args: &[String]) -> Result<RrdConfig, String> {
-    rr3_cli_parse_env(args, &|k| std::env::var(k).ok())
+    rr3_cli_parse_env(args, &|k| rr_ipc::rr3_bus_env(std::env::var_os(k)))
 }
 
 /// 解析参数，默认值来源是注入的 `env` 而不是进程环境。
 ///
 /// 为什么要有这一层：`RrdConfig.socket` 的默认值来自 `RR3_BUS_PATH_ENV`，而进程 env 是
-/// **全局可变态**。上一版的测试为了断言这条默认值，只能在用例里 `set_var`/`remove_var`，
-/// 再挂一把 `OnceLock<Mutex<()>>`（ENV_LOCK）把同批用例串行化——那是把生产代码的环境依赖
-/// 搬进测试来还债：锁一漏，并行时"默认值"读到的就是别人刚设的值（假绿）；edition 升 2024 后
-/// `set_var` 还得写 unsafe。现在默认值走参数：测试塞一张表即可，不碰全局态、也不需要锁；
+/// **全局可变态**——上一版测试只能 `set_var` + ENV_LOCK 串行化还债（锁漏即假绿，edition
+/// 2024 后还要 unsafe）。现在默认值走参数：测试塞一张表即可，不碰全局态也不需要锁；
 /// 生产路径（`rr3_cli_parse`）的形状对 `main.rs` 与既有调用方保持不变。
 ///
 /// 其余门禁不变：未知选项 / 缺参数 / 值以 `-` 开头（路径型）/ 非数字一律报错，
 /// 不静默回落默认值（fail-closed）。
-pub fn rr3_cli_parse_env(
-    args: &[String],
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<RrdConfig, String> {
+pub fn rr3_cli_parse_env(args: &[String], env: Rr3EnvRead<'_>) -> Result<RrdConfig, String> {
     let mut cfg = RrdConfig {
-        socket: rr3_default_socket(env),
+        socket: rr3_default_socket(env)?,
         overlay: None,
         profile: None,
         manifests: Vec::new(),

@@ -15,7 +15,7 @@ fn defaults_constants() {
     // M-6：原来这里还有一行 `assert_eq!(cfg.socket, rr3_default_socket(&env_none))`，
     // 两边同走一个函数、恒真（自证），删掉。真正起锚作用的是下面与契约常量的对账。
     assert_eq!(
-        rr3_default_socket(&env_none),
+        rr3_default_socket(&env_none).unwrap(),
         PathBuf::from(RR3_UDS_PATH_DEFAULT)
     );
     assert_eq!(cfg.overlay, None);
@@ -67,7 +67,8 @@ fn machine_override_parse() {
 /// 本文件里没有任何 `set_var`，进程环境从头到尾没被碰过，因此也不需要串行化锁。
 #[test]
 fn def_socket_bus_env() {
-    let injected = |k: &str| (k == RR3_BUS_PATH_ENV).then(|| "/tmp/rr3-m2-env.sock".to_string());
+    let injected =
+        |k: &str| Ok((k == RR3_BUS_PATH_ENV).then(|| "/tmp/rr3-m2-env.sock".to_string()));
     let cfg = rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &injected).unwrap();
     assert_eq!(cfg.socket, PathBuf::from("/tmp/rr3-m2-env.sock"));
     // 命令行显式给值时压过 env
@@ -88,7 +89,8 @@ fn def_socket_bus_env() {
 /// 所以它与其它用例并行时既不会污染别人也不会读到别人的值——ENV_LOCK 因此不再需要。
 #[test]
 fn def_socket_comes_env() {
-    let injected = |k: &str| (k == RR3_BUS_PATH_ENV).then(|| "/tmp/rr3-m2-inject.sock".to_string());
+    let injected =
+        |k: &str| Ok((k == RR3_BUS_PATH_ENV).then(|| "/tmp/rr3-m2-inject.sock".to_string()));
     let cfg = rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &injected).unwrap();
     assert_eq!(cfg.socket, PathBuf::from("/tmp/rr3-m2-inject.sock"));
     // 表里没有这个键 → 回落契约常量（两条分支各自可达，不是一律吞注入值）
@@ -102,15 +104,37 @@ fn def_socket_comes_env() {
 #[test]
 fn production_entry_env() {
     let from_parse = rr3_cli_parse(&a(&["--manifest", "/m/d.toml"])).unwrap();
-    let from_reader =
-        rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &|k| std::env::var(k).ok()).unwrap();
+    let from_reader = rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &|k| {
+        rr_ipc::rr3_bus_env(std::env::var_os(k))
+    })
+    .unwrap();
     assert_eq!(from_parse, from_reader);
     match std::env::var(RR3_BUS_PATH_ENV) {
         Ok(v) => assert_eq!(
             from_parse.socket,
-            PathBuf::from(v),
+            PathBuf::from(v.trim()),
             "env 设了值就必须照它来"
         ),
         Err(_) => assert_eq!(from_parse.socket, PathBuf::from(RR3_UDS_PATH_DEFAULT)),
     }
+}
+
+/// env 读口坏值必须上抛（不静默回落缺省总线）：生产入口经 rr-ipc 单一裁决产出同形
+/// `Err`，解析原样带出拒因；坏 env 下连显式 `--socket` 也先拒（启动即听得到坏配置）。
+#[test]
+fn def_socket_env_err() {
+    let bad = |_: &str| {
+        Err("环境变量 RR3_BUS_PATH 已设置但为空或非 UTF-8（拒绝回落缺省总线路径）".to_string())
+    };
+    let e = rr3_cli_parse_env(&a(&["--manifest", "/m/d.toml"]), &bad).unwrap_err();
+    assert!(
+        e.contains(RR3_BUS_PATH_ENV) && e.contains("拒绝回落"),
+        "{e}"
+    );
+    let e = rr3_cli_parse_env(
+        &a(&["--manifest", "/m/d.toml", "--socket", "/tmp/x.sock"]),
+        &bad,
+    )
+    .unwrap_err();
+    assert!(e.contains(RR3_BUS_PATH_ENV), "{e}");
 }

@@ -11,8 +11,8 @@ fn a(v: &[&str]) -> Vec<String> {
 }
 
 /// 没有 env 覆盖时的那张"空表"：默认值断言全部按它跑，不碰进程环境
-fn env_none(_: &str) -> Option<String> {
-    None
+fn env_none(_: &str) -> Result<Option<String>, String> {
+    Ok(None)
 }
 
 fn boot_role_verbatim() {
