@@ -135,15 +135,12 @@ impl Rr3ActHold {
 
     /// 档名（档案取值串同源：`hold` / `release`）
     pub fn rr3_act_hold_name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(h, _)| *h == self)
-            .map_or("", |(_, w)| *w)
+        crate::rr3_word_of(&Self::NAMES, &self)
     }
 
     /// 从档案词解析（词表外回 `None`，装载侧点名红，不猜——与 name 同源成对）
     pub fn rr3_act_hold_parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(_, w)| *w == s).map(|(h, _)| *h)
+        crate::rr3_word_parse(&Self::NAMES, s)
     }
 }
 
@@ -173,15 +170,12 @@ impl Rr3ActSource {
 
     /// 档名（档案取值串同源：`manual` / `fixture` / `openloop-recover` / `stall-search`）
     pub fn rr3_act_source_name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(s, _)| *s == self)
-            .map_or("", |(_, w)| *w)
+        crate::rr3_word_of(&Self::NAMES, &self)
     }
 
     /// 从档案词解析（词表外回 `None`，装载侧点名红，不猜——与 name 同源成对）
     pub fn rr3_act_source_parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(_, w)| *w == s).map(|(s, _)| *s)
+        crate::rr3_word_parse(&Self::NAMES, s)
     }
 }
 

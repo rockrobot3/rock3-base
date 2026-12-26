@@ -40,10 +40,7 @@ impl Rr3RailTier {
     /// 档名（守护输出行 `INFO rail_tier=` 同串；板侧 `RailTier::name` 投影到此，
     /// 第四态补 `"unknown"`——两条线的文案自此同源一个词表）。
     pub fn rr3_rail_tier_name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(t, _)| *t == self)
-            .map_or("", |(_, n)| *n)
+        crate::rr3_word_of(&Self::NAMES, &self)
     }
 }
 

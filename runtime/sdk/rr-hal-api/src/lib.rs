@@ -46,3 +46,13 @@ pub use profile::{
     Rr3ActSource, Rr3Store, RR3_ACT_PROFILE_FIELDS, RR3_PERIPH_AXIS_DEFAULT, RR3_PERIPH_AXIS_ENV,
 };
 pub use unavailable::Rr3UnavailableSource;
+
+/// 词表 ↔ 枚举查名的单点（`NAMES` 表驱动；表外回空串，调用侧不猜）。
+pub(crate) fn rr3_word_of<T: PartialEq>(tbl: &[(T, &'static str)], v: &T) -> &'static str {
+    tbl.iter().find(|(k, _)| k == v).map_or("", |(_, w)| *w)
+}
+
+/// 词表 ↔ 枚举查词的单点（词表外回 `None`，装载侧点名红，不猜）。
+pub(crate) fn rr3_word_parse<T: Copy>(tbl: &[(T, &'static str)], s: &str) -> Option<T> {
+    tbl.iter().find(|(_, w)| *w == s).map(|(k, _)| *k)
+}

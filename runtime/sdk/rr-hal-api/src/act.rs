@@ -61,16 +61,13 @@ impl Rr3ActHardStop {
 
     /// 档名（档案取值串同源：`unknown` / `yes` / `no`）
     pub fn rr3_hard_stop_name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(h, _)| *h == self)
-            .map_or("", |(_, w)| *w)
+        crate::rr3_word_of(&Self::NAMES, &self)
     }
 
     /// 从档案词解析（词表外回 `None`，装载侧点名红，不猜——与 name 同源成对，
     /// 词形改动只许落这一处）
     pub fn rr3_hard_stop_parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(_, w)| *w == s).map(|(h, _)| *h)
+        crate::rr3_word_parse(&Self::NAMES, s)
     }
 }
 
@@ -101,16 +98,13 @@ impl Rr3ActMotion {
 
     /// 词名（命令面取值串同源：`jog` / `auto` / `calib-openloop` / `calib-stall-search`）
     pub fn rr3_act_motion_name(self) -> &'static str {
-        Self::NAMES
-            .iter()
-            .find(|(m, _)| *m == self)
-            .map_or("", |(_, w)| *w)
+        crate::rr3_word_of(&Self::NAMES, &self)
     }
 
     /// 从词解析（词表外回 `None`，调用侧点名红，不猜——与 name 同源成对，
     /// 词形改动只许落这一处）
     pub fn rr3_act_motion_parse(s: &str) -> Option<Self> {
-        Self::NAMES.iter().find(|(_, w)| *w == s).map(|(m, _)| *m)
+        crate::rr3_word_parse(&Self::NAMES, s)
     }
 }
 
