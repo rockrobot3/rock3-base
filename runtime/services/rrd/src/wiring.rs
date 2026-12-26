@@ -39,10 +39,8 @@ const RR3_WIRE_KEYS: [&str; 9] = [
 /// 不静默放行。空表（无 [[wire]]）是装配事故——接线闭合是校验⑦的前提，
 /// 没有"无线的机器"。
 pub fn rr3_wiring_from_text(text: &str) -> Result<Rr3Wiring, Vec<String>> {
-    let root: toml::Value = match toml::from_str(text) {
-        Ok(v) => v,
-        Err(e) => return Err(vec![format!("接线档 TOML 解析失败: {e}")]),
-    };
+    let root: toml::Value =
+        toml::from_str(text).map_err(|e| vec![format!("接线档 TOML 解析失败: {e}")])?;
     let mut errs = Vec::new();
     let Some(entries) = root.get("wire").and_then(toml::Value::as_array) else {
         return Err(vec![
