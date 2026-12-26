@@ -18,14 +18,27 @@ use super::*;
 #[cfg(unix)]
 static RR3_COUNTERS_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 线上入口：读 env（cfg(linux) 缺省 `/data/rr3`），判定结果只有"路径"与"不持久化"两态
-pub fn rr3_counters_path() -> Option<PathBuf> {
-    let env = std::env::var("RR3_DATA_DIR").ok();
+/// `RR3_DATA_DIR` 裁决：未设或空串 → `Ok(None)`（吃平台缺省）；非 UTF-8 点名拒
+/// （不得静默回落缺省数据目录，把计数账写进别的分区）。
+pub fn rr3_data_env(raw: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str() else {
+        return Err("环境变量 RR3_DATA_DIR 非 UTF-8（拒绝回落缺省数据目录）".to_string());
+    };
+    Ok((!s.is_empty()).then(|| s.to_string()))
+}
+
+/// 线上入口：读 env（cfg(linux) 缺省 `/data/rr3`），判定结果只有"路径"与"不持久化"两态；
+/// env 坏值（非 UTF-8）返回 Err，由启动链点名拒。
+pub fn rr3_counters_path() -> Result<Option<PathBuf>, String> {
+    let env = rr3_data_env(std::env::var_os("RR3_DATA_DIR"))?;
     #[cfg(target_os = "linux")]
     let default: Option<&str> = Some("/data/rr3");
     #[cfg(not(target_os = "linux"))]
     let default: Option<&str> = None;
-    rr3_path_with(env.as_deref(), default).map(PathBuf::from)
+    Ok(rr3_path_with(env.as_deref(), default).map(PathBuf::from))
 }
 
 /// 路径判定的纯函数核心（env 与平台缺省都显式传入，测试不碰进程 env）。

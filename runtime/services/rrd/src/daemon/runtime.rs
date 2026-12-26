@@ -45,9 +45,12 @@ pub(super) fn rr3_daemon_bind(cfg: &RrdConfig) -> Result<Rr3UdsListener, String>
     Ok(listener)
 }
 
-/// 运维计数持久化：启动加载全表 → boots 自增 → 立即回写；无数据分区 = 内存账
-pub(super) fn rr3_daemon_counters(shared: &Arc<Mutex<RrdRegistry>>) -> Option<PathBuf> {
-    let counters_path = crate::counters::rr3_counters_path();
+/// 运维计数持久化：启动加载全表 → boots 自增 → 立即回写；无数据分区 = 内存账；
+/// `RR3_DATA_DIR` 坏值（非 UTF-8）向上拒启，不静默回落缺省数据目录。
+pub(super) fn rr3_daemon_counters(
+    shared: &Arc<Mutex<RrdRegistry>>,
+) -> Result<Option<PathBuf>, String> {
+    let counters_path = crate::counters::rr3_counters_path()?;
     match &counters_path {
         Some(path) => {
             let (mut table, note) = crate::counters::rr3_counters_load(path);
@@ -84,21 +87,24 @@ pub(super) fn rr3_daemon_counters(shared: &Arc<Mutex<RrdRegistry>>) -> Option<Pa
             "counters 不持久化（无 RR3_DATA_DIR 且非 linux 缺省面）: 计数仅内存账，断电不保",
         ),
     }
-    counters_path
+    Ok(counters_path)
 }
 
 /// 计数持久化装配（R26 批W3）：路径判定 → 启动加载 → 合并写闸门 → 异步落盘线程 →
 /// SIGTERM/SIGINT 强制 flush。env 只在启动解析一次，闸门全连接共享一份——每连接
 /// 各持一份等于把窗口放大 N 连接倍；未启用持久化 = 落盘线程 None，闸门照建
 /// （协议面不因存储缺席而分叉）。
+/// 计数持久化装配产物：落盘线程投递口（None = 未启用持久化）+ 合并写闸门。
+type Rr3CtrWire = (
+    Option<std::sync::mpsc::SyncSender<()>>,
+    Arc<Mutex<crate::counters::Rr3CountersGate>>,
+);
+
 pub(super) fn rr3_ctr_wire(
     shared: &Arc<Mutex<RrdRegistry>>,
     t0: Instant,
-) -> (
-    Option<std::sync::mpsc::SyncSender<()>>,
-    Arc<Mutex<crate::counters::Rr3CountersGate>>,
-) {
-    let counters_path = rr3_daemon_counters(shared);
+) -> Result<Rr3CtrWire, String> {
+    let counters_path = rr3_daemon_counters(shared)?;
     let counters_gate = Arc::new(Mutex::new(crate::counters::Rr3CountersGate::rr3_new(
         crate::counters::rr3_flush_ms(),
         crate::counters::rr3_flush_max(),
@@ -111,5 +117,5 @@ pub(super) fn rr3_ctr_wire(
     // 合并写窗口内未落盘的尾部计数靠关停路径兜底，缺了它 R26 的"最多丢 M 秒"
     // 只在断电时成立、正常关停会白丢。
     super::ctl::rr3_flush_on_term(shared.clone(), counters_path);
-    (ctr_store, counters_gate)
+    Ok((ctr_store, counters_gate))
 }

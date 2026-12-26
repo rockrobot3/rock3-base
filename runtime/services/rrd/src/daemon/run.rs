@@ -123,7 +123,7 @@ fn rr3_accept_ready(
         rr3_lock(&shared).rr3_reg_predegrade(boot.predegraded.clone());
     }
     let topics = Arc::new(topics);
-    let (ctr_store, counters_gate) = rr3_ctr_wire(&shared, t0);
+    let (ctr_store, counters_gate) = rr3_ctr_wire(&shared, t0)?;
     // 监督面先于 boot 队列起：boot 的第一个子进程可能同毫秒注册完，
     // 监视线程必须在跑才有东西扫它（详见 [`rr3_daemon_sup`]）。
     let sup = rr3_daemon_sup(cfg, &shared, t0);

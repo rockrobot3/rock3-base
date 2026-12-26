@@ -61,6 +61,27 @@ fn path_env_then_def() {
     assert_eq!(rr3_path_with(Some(""), None), None);
 }
 
+/// `RR3_DATA_DIR` 裁决：未设/空串 → None（吃平台缺省）；合法值透传；非 UTF-8 点名拒
+/// （旧写法 `env::var(..).ok()` 把坏值当未设，计数账静默写进缺省数据目录）。
+#[test]
+fn data_env_named() {
+    assert_eq!(rr3_data_env(None).unwrap(), None);
+    assert_eq!(rr3_data_env(Some("".into())).unwrap(), None);
+    assert_eq!(
+        rr3_data_env(Some("/tmp/rr3data".into()))
+            .unwrap()
+            .as_deref(),
+        Some("/tmp/rr3data")
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        let e = rr3_data_env(Some(bad)).unwrap_err();
+        assert!(e.contains("RR3_DATA_DIR") && e.contains("非 UTF-8"), "{e}");
+    }
+}
+
 /// 存取 round-trip：键序确定（BTreeMap）、值逐键一致
 #[cfg(unix)]
 #[test]
