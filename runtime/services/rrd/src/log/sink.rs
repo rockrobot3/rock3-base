@@ -278,21 +278,24 @@ pub(super) fn rr3_log_sink_append(line: &str) {
     if sink.gate.down() {
         let _ = sink.rr3_reopen();
     }
-    let mut note = None;
     let res = sink.rr3_append(line);
     sink.lat.observe(t0.elapsed().as_micros() as u64);
-    if let Some(e) = res.err() {
-        if sink.gate.on_fail(now) {
-            // 先记账再点名：rr3_log 会再进本函数，此刻已在冷却窗内 → 只走
-            // stdout 与日志环，不会再碰出错的落盘路径（无递归、无重入锁）。
-            note = Some(format!(
-                "日志落盘写失败（{}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复",
-                sink.path.display()
-            ));
-        }
-    } else if sink.gate.on_ok() {
-        note = Some(format!("日志落盘恢复（{}）", sink.path.display()));
-    }
+    let note = if res.is_ok() {
+        sink.gate
+            .on_ok()
+            .then(|| format!("日志落盘恢复（{}）", sink.path.display()))
+    } else {
+        res.err().and_then(|e| {
+            sink.gate.on_fail(now).then(|| {
+                // 先记账再点名：rr3_log 会再进本函数，此刻已在冷却窗内 → 只走
+                // stdout 与日志环，不会再碰出错的落盘路径（无递归、无重入锁）。
+                format!(
+                    "日志落盘写失败（{}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复",
+                    sink.path.display()
+                )
+            })
+        })
+    };
     let extra = sink.note.take();
     drop(sink);
     // 两路备注（轮转失败/恢复、落盘降级/恢复）锁外各落一行；循环写法比两个
