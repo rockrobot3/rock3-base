@@ -58,9 +58,10 @@ mod route;
 use arm::{rr3_conn_arm, rr3_peer_gone};
 use finish::{rr3_conn_finish, rr3_conn_writer};
 use peer::Rr3Peer;
+pub(crate) use reply::rr3_out_frame;
 use reply::{
-    rr3_best_effort_id, rr3_err_send, rr3_out_frame, rr3_refuse, rr3_rej_due, rr3_reply_err,
-    rr3_reply_ok, rr3_write, Rr3Flow,
+    rr3_best_effort_id, rr3_err_send, rr3_refuse, rr3_rej_due, rr3_reply_err, rr3_reply_ok,
+    rr3_write, Rr3Flow,
 };
 
 /// writer 线程单帧写超时（0.0.8b 审计 B-5）：对端不收时 5s 内必须显形——

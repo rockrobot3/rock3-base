@@ -90,8 +90,9 @@ fn rr3_write_bytes(guard: &mut UnixStream, frame: &Rr3Frame) -> (Result<(), Stri
     )
 }
 
-/// 组一帧 rrd → 模块（ty=Response/Notification，dst=对端 task）
-pub(super) fn rr3_out_frame(ty: Rr3PayloadType, dst_task: u64, body: &[u8]) -> Rr3Frame {
+/// 组一帧 rrd → 模块/广播（ty=Response/Notification，dst=对端 task 或广播）：
+/// 出向帧头的 opcode/flags/trace/src/CRC 唯一组装点。
+pub(crate) fn rr3_out_frame(ty: Rr3PayloadType, dst_task: u64, body: &[u8]) -> Rr3Frame {
     let payload = rr3_body_encode(ty, body);
     Rr3Frame {
         header: Rr3Header {

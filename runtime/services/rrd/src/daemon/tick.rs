@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rr_bus::{RR3_BROADCAST_DST_TASK, RR3_TASK_RRD};
-use rr_ipc::{opcode, rr3_body_encode, Rr3Frame, Rr3Header};
+use rr_ipc::Rr3Frame;
 use serde_json::json;
 
 use crate::registry::{rr3_cap_note, Rr3Expiry, Rr3Phase, RrdRegistry};
@@ -252,27 +252,15 @@ pub(crate) fn rr3_fan_degraded(
     }
 }
 
-/// 内建命名空间下行广播帧的**唯一**组装点：Notification 封装、opcode/flags/trace、
-/// 源宿 task 与 CRC 只在此处落，两个 pub 组帧函数只管造自己的 body（topic + 业务字段）。
-/// 收成单点是为了让"广播帧同形"成为结构事实，而不是靠两处逐字复制来维持。
+/// 内建命名空间下行广播帧：体封装后复用 conn 侧出向帧唯一组装点（header 的
+/// opcode/flags/trace/src/dst/CRC 不在本文件另写一份），两个 pub 组帧函数只管造
+/// 自己的 body（topic + 业务字段）。
 fn rr3_broadcast_frame(body: serde_json::Value) -> Rr3Frame {
-    let payload = rr3_body_encode(
+    crate::conn::rr3_out_frame(
         rr_ipc::Rr3PayloadType::Notification,
+        RR3_BROADCAST_DST_TASK,
         body.to_string().as_bytes(),
-    );
-    Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            timestamp_ns: rr3_now_ns(),
-            src_task: RR3_TASK_RRD,
-            dst_task: RR3_BROADCAST_DST_TASK,
-            payload_len: payload.len() as u32,
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    }
+    )
 }
 
 /// `rr3-runtime/module/state` 下行广播帧：owner 是内建命名空间，只许 rrd 发（spec §5.0）
@@ -301,6 +289,7 @@ pub fn rr3_power_frame(reason: &str, percent: u64, voltage_mv: u64) -> Rr3Frame 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rr_ipc::opcode;
 
     /// 单拍扫描判据：恰一个 tick 不算超时，超过 1ms 即点名；扫描耗时不含等待。
     #[test]
