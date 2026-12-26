@@ -112,11 +112,16 @@ fn rr3_take_ack_log(once: &mut Rr3IngestLog, id: u64) {
     eprintln!("rr-hal-esp32-audio: 板面命令回执就绪（id={id} ok；后续成功回执不逐条打印）");
 }
 
-/// 四道门未过（帧界损坏/载荷 CRC 不符）：连续与累计双计数，首条与每千条点名。
-fn rr3_esp32_miss(core: &Rr3Esp32AudioCore, streak: &mut u64, total: &mut u64, why: &str) {
+/// 故障双计数单点（连续/累计/核心错误数同拍加一）：过门失败与拆帧弃字节共用。
+fn rr3_esp32_bump(core: &Rr3Esp32AudioCore, streak: &mut u64, total: &mut u64) {
     *streak += 1;
     *total += 1;
     core.errs.fetch_add(1, Ordering::Relaxed);
+}
+
+/// 四道门未过（帧界损坏/载荷 CRC 不符）：连续与累计双计数，首条与每千条点名。
+fn rr3_esp32_miss(core: &Rr3Esp32AudioCore, streak: &mut u64, total: &mut u64, why: &str) {
+    rr3_esp32_bump(core, streak, total);
     if rr3_err_log_now(*total) {
         eprintln!(
             "rr-hal-esp32-audio: 累计 {total} 帧未过门（连续 {streak}；帧界损坏/载荷 CRC 不符？）: {why}"
@@ -132,9 +137,7 @@ fn rr3_esp32_lost(
     discarded: u64,
     why: &str,
 ) {
-    *streak += 1;
-    *total += 1;
-    core.errs.fetch_add(1, Ordering::Relaxed);
+    rr3_esp32_bump(core, streak, total);
     if rr3_err_log_now(*total) {
         eprintln!(
             "rr-hal-esp32-audio: 累计 {total} 次拆帧失败（连续 {streak}，已弃 {discarded}B 重扫）: {why}"

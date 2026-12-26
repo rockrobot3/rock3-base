@@ -147,6 +147,25 @@ use asm::*;
 pub(crate) use empty::rr3_no_injection_err;
 pub(crate) use item::{rr3_demands_parse, rr3_handles_key, rr3_ops_key};
 
+/// `no_injection = true` 的解析单点（L-5）：只认布尔 true；`label` 决定点名文案
+/// （件级「本件」/组合件级「本组合件」）。
+pub(crate) fn rr3_noinj(asm: &toml::Table, slot: &mut bool, errs: &mut Vec<String>, label: &str) {
+    let Some(v) = asm.get("no_injection") else {
+        return;
+    };
+    let Value::Boolean(b) = v else {
+        errs.push(format!("no_injection 应为布尔 true，收到 {v:?}"));
+        return;
+    };
+    if !*b {
+        errs.push(format!(
+            "no_injection 只认 true（{label}不需注入面时明写；非空面不得写此键）"
+        ));
+        return;
+    }
+    *slot = true;
+}
+
 /// 解析 + 形状级校验一份装配清单文本。fail-closed：一条不静默放行，全部错误
 /// 逐条点名（与 manifest/描述符校验同一口径）。空 `[assemble]` 数组合法。
 pub fn rr3_assemble_parse(text: &str) -> Result<Rr3AssembleFacts, Vec<String>> {
@@ -167,7 +186,7 @@ pub fn rr3_assemble_parse(text: &str) -> Result<Rr3AssembleFacts, Vec<String>> {
     rr3_asm_keys(asm, &mut errs);
 
     let mut facts = Rr3AssembleFacts::default();
-    rr3_asm_noinj(asm, &mut facts, &mut errs);
+    rr3_noinj(asm, &mut facts.no_injection, &mut errs, "本件");
     let (handles_present, handles_empty) = rr3_asm_handles(asm, &mut facts, &mut errs);
     let (ops_present, ops_empty) = rr3_asm_ops(asm, &mut facts, &mut errs);
     rr3_asm_demands(asm, &mut facts, &mut errs);

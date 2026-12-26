@@ -270,7 +270,7 @@ fn rr3_comp_surface(asm: &toml::Table, facts: &mut Rr3CompositeFacts, errs: &mut
     // 两数组"已在文本中出现"（L-5 判"漏填 vs 明写"的口径与件级一致）
     let (handles_present, handles_empty) = rr3_comp_handles(asm, facts, errs);
     let (ops_present, ops_empty) = rr3_comp_ops(asm, facts, errs);
-    rr3_comp_noinj(asm, facts, errs);
+    crate::assemble::rr3_noinj(asm, &mut facts.no_injection, errs, "本组合件");
     // L-5 空面规则（共用件级同一条判据）
     errs.extend(rr3_no_injection_err(
         handles_present,
@@ -302,22 +302,6 @@ fn rr3_comp_ops(
     let (parsed, present, empty) = rr3_ops_key(asm, errs);
     facts.ops = parsed;
     (present, empty)
-}
-
-/// no_injection = true 是"本组合件不需注入面"的显式声明（L-5）：只认布尔 true。
-fn rr3_comp_noinj(asm: &toml::Table, facts: &mut Rr3CompositeFacts, errs: &mut Vec<String>) {
-    let Some(v) = asm.get("no_injection") else {
-        return;
-    };
-    let Value::Boolean(b) = v else {
-        errs.push(format!("no_injection 应为布尔 true，收到 {v:?}"));
-        return;
-    };
-    if !*b {
-        errs.push("no_injection 只认 true（本组合件不需注入面时明写；非空面不得写此键）".into());
-        return;
-    }
-    facts.no_injection = true;
 }
 
 #[cfg(test)]

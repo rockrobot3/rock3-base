@@ -71,26 +71,6 @@ fn rr3_asm_key_err(k: &str, errs: &mut Vec<String>) {
     }
 }
 
-/// no_injection = true 是"本件不需注入面"的显式声明（L-5）：只认布尔 true。
-pub(super) fn rr3_asm_noinj(
-    asm: &toml::Table,
-    facts: &mut Rr3AssembleFacts,
-    errs: &mut Vec<String>,
-) {
-    let Some(v) = asm.get("no_injection") else {
-        return;
-    };
-    let Value::Boolean(b) = v else {
-        errs.push(format!("no_injection 应为布尔 true，收到 {v:?}"));
-        return;
-    };
-    if !*b {
-        errs.push("no_injection 只认 true（本件不需注入面时明写；非空面不得写此键）".into());
-        return;
-    }
-    facts.no_injection = true;
-}
-
 /// handles：数组，每条 = { trait, desc_key }，两键都在册表内（解析与组合件级共用
 /// 一份）。返回（键在文本中出现, 数组为空）供 L-5 空面规则使用。
 pub(super) fn rr3_asm_handles(
