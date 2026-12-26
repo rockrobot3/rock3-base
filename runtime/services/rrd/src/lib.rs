@@ -48,7 +48,15 @@ pub use log::*;
 #[cfg(unix)]
 pub(crate) use log::{rr3_log_dir_ensure, rr3_log_open, rr3_log_rotate};
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+
+/// 已存在路径的规范化单点：主题契约/叠加层与装配单共用（`fs::canonicalize`；
+/// 缺失/不可读如实报错，绝不静默回落原词）。
+pub(crate) fn rr3_abs_path(path: &Path) -> Result<PathBuf, String> {
+    std::fs::canonicalize(path)
+        .map_err(|e| format!("路径 {} 无法解析为绝对路径: {e}", path.display()))
+}
 
 /// 运维组名单一真值：socket 与日志目录的组访问模型（ADR-0010 修订 1）都取这里，
 /// 两处各写一份字符串迟早分叉。组由 postinst 创建，不在位时各自留痕跳过。

@@ -16,8 +16,7 @@ use super::supplies::rr3_supplies_parse;
 /// 装配单**必须已存在**才可装载，所以用 `fs::canonicalize`（与主题契约/叠加层同工具、
 /// 同一条"致命文案不漏 `..`"的理据，见 `topics_load::rr3_contract_abs`）。
 pub fn rr3_profile_abs(path: &Path) -> Result<PathBuf, String> {
-    std::fs::canonicalize(path)
-        .map_err(|e| format!("路径 {} 无法解析为绝对路径: {e}", path.display()))
+    crate::rr3_abs_path(path)
 }
 
 /// 解析装配单文本。形状错误全部收集完才返回（运维一次改对），逐条点名、不静默放行。

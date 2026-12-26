@@ -76,8 +76,7 @@ fn rr3_topic_shape_errs(path: &Path, role: &str, set: &Rr3TopicSet) -> Result<()
 /// 按 CLI 原词回显会让凭证的内容依赖 CWD，等于没留。解析失败（路径不存在/不可读）
 /// 如实报错，绝不静默回落到原词。
 pub fn rr3_topics_abs(path: &Path) -> Result<PathBuf, String> {
-    std::fs::canonicalize(path)
-        .map_err(|e| format!("路径 {} 无法解析为绝对路径: {e}", path.display()))
+    crate::rr3_abs_path(path)
 }
 
 /// 契约路径进装载前先规范化（Task 7 评审遗留 CF-4）。
