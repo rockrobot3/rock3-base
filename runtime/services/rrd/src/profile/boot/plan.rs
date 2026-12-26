@@ -107,7 +107,7 @@ fn rr3_axis_file_take(
 ///
 /// 消歧裁决（件五，收"多轴未消歧"挂账）：模块面是单轴 trait——rr-hal 桥后端按
 /// `RR3_HAL_PERIPH_AXIS` env（缺省 [`rr_hal_api::RR3_PERIPH_AXIS_DEFAULT`]）选轴；
-/// 本函数的 `axis` 参数即该 env 的读数（env 读取在 [`crate::profile::rr3_boot_inputs`]
+/// 本函数的 `axis` 参数即该 env 的读数（env 读取在 [`crate::profile_checks::rr3_axis_load`]
 /// 调用点，本函数吃值不吃全局态——cli.rs 先例，测试不碰进程环境），选 pin 末段
 /// （instance）与之**相等**的恰一份合法档案投影——注入的行程真值必须属于被驱动
 /// 的那根轴。单份也对轴：env 指了 tilt 而档案只有 pan 时，"注入 pan 行程、驱动
