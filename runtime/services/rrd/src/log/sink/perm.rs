@@ -32,11 +32,13 @@ pub(crate) fn rr3_log_dir_open(bus_path: &Path) -> io::Result<File> {
     let dir = rr3_unit_log_dir(bus_path);
     let f = match rr3_log_dir_raw(&dir) {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound {
+                return Err(rr3_log_dir_err(&dir, e));
+            }
             std::fs::create_dir_all(&dir)?;
             rr3_log_dir_raw(&dir).map_err(|e| rr3_log_dir_err(&dir, e))?
         }
-        Err(e) => return Err(rr3_log_dir_err(&dir, e)),
     };
     rr3_log_dir_tight(&f, &dir);
     Ok(f)

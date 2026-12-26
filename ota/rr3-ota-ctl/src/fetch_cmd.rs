@@ -201,8 +201,10 @@ impl Drop for Rr3WorkDir {
 fn rr3_out_exist(dir: &Path) -> Rr3Res<bool> {
     let md = match std::fs::symlink_metadata(dir) {
         Ok(md) => md,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                return Ok(false);
+            }
             return Err(rr3_fail(format!(
                 "读输出目录 {} 元数据失败：{e}",
                 dir.display()
