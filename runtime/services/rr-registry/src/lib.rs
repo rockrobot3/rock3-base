@@ -55,6 +55,11 @@ pub(crate) fn rr3_finish<T>(facts: T, errs: Vec<String>) -> Result<T, Vec<String
     }
 }
 
+/// 形状键命中单点：`shape` 里任一申报键以 `key` 为前缀即命中（roles/devices 共用）。
+pub(crate) fn rr3_shape_named(shape: &[String], key: &str) -> bool {
+    shape.iter().any(|s| s.starts_with(key))
+}
+
 pub use assemble::{
     rr3_assemble_parse, rr3_injection_gaps, Rr3AssembleDemand, Rr3AssembleFacts, Rr3AssembleHandle,
     Rr3AssembleOp, RR3_ASSEMBLE_DESC_KEYS, RR3_ASSEMBLE_HANDLE_TRAITS, RR3_ASSEMBLE_SCHEMA_VERSION,

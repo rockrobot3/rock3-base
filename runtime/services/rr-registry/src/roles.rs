@@ -267,7 +267,7 @@ fn rr3_role_one(name: &str, e: &Rr3RoleEntry, errs: &mut Vec<String>) {
 impl Rr3RoleEntry {
     /// 该键是否已有形状缺陷点名（形状错不冒充"缺外键/为空"）。
     fn rr3_role_shape_named(&self, key: &str) -> bool {
-        self.shape.iter().any(|s| s.starts_with(key))
+        crate::rr3_shape_named(&self.shape, key)
     }
 }
 

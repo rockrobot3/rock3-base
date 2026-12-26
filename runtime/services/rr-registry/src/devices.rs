@@ -232,7 +232,7 @@ fn rr3_dev_entry_errs(model: &str, e: &Rr3DeviceEntry, errs: &mut Vec<String>) {
 impl Rr3DeviceEntry {
     /// 该键是否已有形状缺陷点名（形状错不再冒充"为空/缺失"）。
     fn rr3_dev_shape_named(&self, key: &str) -> bool {
-        self.shape.iter().any(|s| s.starts_with(key))
+        crate::rr3_shape_named(&self.shape, key)
     }
 }
 
