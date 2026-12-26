@@ -79,13 +79,15 @@ fn rr3_write_bytes(guard: &mut UnixStream, frame: &Rr3Frame) -> (Result<(), Stri
             false,
         );
     }
-    match rr_ipc::rr3_frame_write_io(guard, frame) {
-        Ok(()) => (Ok(()), false),
-        Err(e) => (
-            Err(e.to_string()),
-            matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
-        ),
-    }
+    rr_ipc::rr3_frame_write_io(guard, frame).map_or_else(
+        |e| {
+            (
+                Err(e.to_string()),
+                matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+            )
+        },
+        |()| (Ok(()), false),
+    )
 }
 
 /// 组一帧 rrd → 模块（ty=Response/Notification，dst=对端 task）
