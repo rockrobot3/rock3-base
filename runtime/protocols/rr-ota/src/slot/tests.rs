@@ -71,6 +71,23 @@ fn resolve_by_label() {
 }
 
 #[test]
+fn test_allow_regular_env() {
+    use std::ffi::OsString;
+    assert!(!rr3_slot_test_env(None).unwrap());
+    assert!(rr3_slot_test_env(Some(OsString::from("1"))).unwrap());
+    assert!(!rr3_slot_test_env(Some(OsString::from("true"))).unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let e = rr3_slot_test_env(Some(OsString::from_vec(vec![0xff]))).unwrap_err();
+        assert!(
+            e.contains("RR3_OTA_TEST_ALLOW_REGULAR") && e.contains("非 UTF-8"),
+            "{e}"
+        );
+    }
+}
+
+#[test]
 fn reject_bad_kind() {
     let tmp = TmpDir::new("kind");
     let dir = tmp.0.join("sub");

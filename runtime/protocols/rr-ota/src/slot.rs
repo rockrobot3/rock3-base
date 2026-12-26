@@ -11,6 +11,7 @@
 //! 与 `rr3_slot_dev_resolve` 一律拒普通文件（非 unix 平台没有块设备形态，
 //! 生产面同样拒写）。
 
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -66,7 +67,7 @@ pub fn rr3_slot_dev_at_test(
     rr3_wslot_chk(slot)?;
     let md =
         std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
-    rr3_kind_chk(path, &md, allow_regular && rr3_slot_test_build())?;
+    rr3_kind_chk(path, &md, allow_regular && rr3_slot_test_build()?)?;
     Ok(Rr3SlotDev {
         slot,
         path: path.to_path_buf(),
@@ -81,13 +82,26 @@ fn rr3_wslot_chk(slot: Rr3Slot) -> Result<(), String> {
     Err("拒绝写入 rr_factory：恢复出厂分区只读，不作为升级目标".into())
 }
 
+/// 测试构建旗标裁决（单一读点）：未设 → false；已设但非 UTF-8 → 点名拒
+/// （不静默当未设，避免排障时看不出旗标为何未生效）。
+fn rr3_slot_test_env(raw: Option<OsString>) -> Result<bool, String> {
+    let Some(os) = raw else {
+        return Ok(false);
+    };
+    let Some(s) = os.to_str() else {
+        return Err("环境变量 RR3_OTA_TEST_ALLOW_REGULAR 已设置但非 UTF-8（拒绝当未设）".into());
+    };
+    Ok(s == "1")
+}
+
 /// 测试构建判定：单元测试构建、debug 构建，或发布构建下由部署侧/CI 显式注入
 /// `RR3_OTA_TEST_ALLOW_REGULAR=1`（主机面冒烟用普通文件模拟槽位；rrd spawn 白名单
 /// 不转发该变量，客户端无法经 ctl.ota 注入，生产缺省拒绝）。
-fn rr3_slot_test_build() -> bool {
-    cfg!(test)
-        || cfg!(debug_assertions)
-        || std::env::var("RR3_OTA_TEST_ALLOW_REGULAR").is_ok_and(|v| v == "1")
+fn rr3_slot_test_build() -> Result<bool, String> {
+    if cfg!(test) | cfg!(debug_assertions) {
+        return Ok(true);
+    }
+    rr3_slot_test_env(std::env::var_os("RR3_OTA_TEST_ALLOW_REGULAR"))
 }
 
 /// 块设备判定（非 unix 平台只有普通文件形态）。
@@ -104,13 +118,10 @@ fn rr3_is_blk(_md: &std::fs::Metadata) -> bool {
 
 /// 目标形态门：生产面只收块设备；普通文件仅非生产构建+显式测试旗标放行。
 fn rr3_kind_chk(path: &Path, md: &std::fs::Metadata, allow_regular: bool) -> Result<(), String> {
-    if rr3_is_blk(md) {
+    if rr3_is_blk(md) | (allow_regular & md.is_file()) {
         return Ok(());
     }
     if md.is_file() {
-        if allow_regular {
-            return Ok(());
-        }
         return Err(format!(
             "槽位目标 {} 是普通文件：生产面只接受受控 dev_dir 下块设备（普通文件顶替仅限显式测试旗标+非生产构建）",
             path.display()
