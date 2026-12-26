@@ -91,7 +91,7 @@ fn rr3_online_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
     let [url, platform, board, version] = rr3_online_req(args)?;
     rr3_online_shape(&platform, &board, &version)?;
     let trust = Rr3FetchTrust::rr3_load();
-    let url = trust.rr3_url_chk(&rr3_url_check(&url)?)?;
+    let url = rr3_url_check(&url).and_then(|u| trust.rr3_url_chk(&u))?;
     let current = rr3_opt_arg(args, "--current-version").map_err(rr3_use)?;
     let allow_downgrade = rr3_flag(args, "--allow-downgrade");
     rr3_downgrade_ok(allow_downgrade, current.as_ref())?;
