@@ -82,14 +82,19 @@ fn rr3_pin_str_req(
     pin: &mut Rr3PinEntry,
     errs: &mut Vec<String>,
 ) {
-    match (k, v.as_str()) {
-        ("role", Some(s)) if !s.is_empty() => pin.role = s.to_string(),
-        ("role", _) => errs.push(format!("pin #{i}.role 缺失或为空（角色外键）")),
-        ("direction", Some(s)) if !s.is_empty() => pin.direction = s.to_string(),
-        ("direction", _) => errs.push(format!(
-            "pin #{i}.direction 缺失或为空（校验①缺失语义：direction 缺 → 红）"
-        )),
-        _ => {}
+    let (slot, what) = if k == "role" {
+        (&mut pin.role, "role 缺失或为空（角色外键）")
+    } else if k == "direction" {
+        (
+            &mut pin.direction,
+            "direction 缺失或为空（校验①缺失语义：direction 缺 → 红）",
+        )
+    } else {
+        return;
+    };
+    match v.as_str() {
+        Some(s) if !s.is_empty() => *slot = s.to_string(),
+        _ => errs.push(format!("pin #{i}.{what}")),
     }
 }
 

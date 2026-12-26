@@ -158,11 +158,15 @@ pub fn rr3_cfg_swap(path: &Path, old_text: &str, new_text: &str) -> Result<(), S
     rr3_atomic_store(&bak, &rr3_suffix(path, ".bak.tmp"), old_text.as_bytes())
         .map_err(|e| format!("写备份 {} 失败: {e}", bak.display()))?;
     rr3_atomic_store(path, &rr3_suffix(path, ".tmp"), new_text.as_bytes())?;
-    match crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX) {
-        Ok(t) if t == new_text => Ok(()),
-        Ok(_) => rr3_swap_fail(path, old_text, "回读内容不符"),
-        Err(e) => rr3_swap_fail(path, old_text, &format!("回读失败: {e}")),
+    let read = crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX);
+    let t = match read {
+        Ok(t) => t,
+        Err(e) => return rr3_swap_fail(path, old_text, &format!("回读失败: {e}")),
+    };
+    if t != new_text {
+        return rr3_swap_fail(path, old_text, "回读内容不符");
     }
+    Ok(())
 }
 
 /// 换写回读失败面：原子恢复旧全量并带因点名（恢复本身失败也如实转达）。

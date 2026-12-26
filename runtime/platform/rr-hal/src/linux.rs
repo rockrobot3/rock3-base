@@ -137,12 +137,12 @@ fn rr3_alsa_advance(
     stall: &mut u32,
 ) -> Result<(), Rr3HalError> {
     match got {
-        Ok(n) if n > 0 => {
-            *done += n;
-            *stall = 0;
-            Ok(())
-        }
-        Ok(_) => {
+        Ok(n) => {
+            if n > 0 {
+                *done += n;
+                *stall = 0;
+                return Ok(());
+            }
             rr3_alsa_stall(op, *done, frames, stall)?;
             std::thread::yield_now();
             Ok(())
