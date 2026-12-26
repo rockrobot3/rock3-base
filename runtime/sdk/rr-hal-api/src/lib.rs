@@ -56,3 +56,11 @@ pub(crate) fn rr3_word_of<T: PartialEq>(tbl: &[(T, &'static str)], v: &T) -> &'s
 pub(crate) fn rr3_word_parse<T: Copy>(tbl: &[(T, &'static str)], s: &str) -> Option<T> {
     tbl.iter().find(|(_, w)| *w == s).map(|(k, _)| *k)
 }
+
+/// 定长文本槽的只读视图单点：长度越界或非 UTF-8 一律折空串（不编造内容）。
+pub(crate) fn rr3_text_as_str(bytes: &[u8], len: u8) -> &str {
+    bytes
+        .get(..len as usize)
+        .and_then(|b| core::str::from_utf8(b).ok())
+        .unwrap_or("")
+}

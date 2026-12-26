@@ -21,9 +21,9 @@ use std::sync::Mutex;
 
 use crate::{Rr3BatteryState, Rr3ErrText, Rr3HalError, Rr3Power};
 
-mod i2c;
+pub(crate) mod i2c;
 
-use i2c::{rr3_bad_text, rr3_reg_read, rr3_reg_write_u16, rr3_slave_set};
+use i2c::{rr3_bad_text, rr3_dev_path, rr3_reg_read, rr3_reg_write_u16, rr3_slave_set};
 
 /// I2C chardev 设备根（构造参数是测试/夹具的根目录接缝；真实路径 = `{root}/i2c{N}`）
 pub const RR3_I2C_DEV_ROOT_DEFAULT: &str = "/dev";
@@ -135,10 +135,7 @@ impl Rr3LinuxIna219 {
     }
 
     fn bus_dev_path(&self) -> PathBuf {
-        // i2c-dev 的 UAPI 设备名带连字符（/dev/i2c-<bus>，i2c-dev.h：`/dev/i2c-%d`）——
-        // 漏掉连字符会打开不存在的 `/dev/i2c1`（真机实测：OLED 换装首启即暴露本路径
-        // 缺陷；INA219 档同源同修）。
-        self.dev_root.join(format!("i2c-{}", self.bus))
+        rr3_dev_path(&self.dev_root, self.bus)
     }
 
     /// 首次使用：打开总线 + `I2C_SLAVE` 定从地址 + 器件校验/校准。`slot` 由

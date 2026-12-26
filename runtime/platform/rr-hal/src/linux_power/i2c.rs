@@ -7,14 +7,21 @@
 //! 帧长 / errno）；errno 在 fd 关闭前就地取出（close 可能改写 errno）。
 //! 编译门随父模块：`target_os = "linux"`，无 feature。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{Rr3ErrText, Rr3HalError};
 
 /// `I2C_SLAVE`（i2c-dev.h `_IO(0x07, 0x03)` = 0x0703）：设从地址。libc 0.2
 /// 的 musl 面未导出 I2C 常量组（glibc/musl 差异），照 GPIO 批先例自定义
 /// 硬编码——i2c-dev.h 定值不随内核版本漂移，单测钉死。
-pub(super) const I2C_SLAVE_IOCTL: u32 = 0x0703;
+pub(crate) const I2C_SLAVE_IOCTL: u32 = 0x0703;
+
+/// i2c-dev UAPI 设备名（`/dev/i2c-<bus>`，连字符不可省——漏掉会打开不存在的
+/// `/dev/i2c1`，真机实测 OLED 换装首启即暴露本路径缺陷；INA219 同源同修）：
+/// 电源与 OLED 两个后端的总线路径单点。
+pub(crate) fn rr3_dev_path(dev_root: &Path, bus: u32) -> PathBuf {
+    dev_root.join(format!("i2c-{bus}"))
+}
 
 /// 统一错误构造：点名文案直进 `InvalidParam`（ioctl/IO 面共用同一出口）。
 pub(super) fn rr3_bad_text(msg: &str) -> Rr3HalError {

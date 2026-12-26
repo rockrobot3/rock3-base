@@ -38,7 +38,7 @@ impl Rr3SsidText {
 
     /// 文本视图
     pub fn rr3_ssid_text_as_str(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+        crate::rr3_text_as_str(&self.bytes, self.len)
     }
 }
 

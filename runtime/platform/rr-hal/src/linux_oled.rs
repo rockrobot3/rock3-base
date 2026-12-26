@@ -17,15 +17,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::linux_power::i2c::{rr3_dev_path, I2C_SLAVE_IOCTL};
 use crate::{Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3HalError};
 
 /// I2C chardev 设备根（构造参数是测试/夹具的根目录接缝；真实路径 = `{root}/i2c{N}`）
 pub const RR3_OLED_I2C_ROOT_DEFAULT: &str = "/dev";
-
-/// `I2C_SLAVE`（i2c-dev.h `_IO(0x07, 0x03)` = 0x0703）：设从地址。与
-/// [`crate::linux_power`] 同一常量（libc 未导出 I2C 常量组，i2c-dev.h 定值
-/// 不随内核版本漂移）。
-const I2C_SLAVE_IOCTL: u32 = 0x0703;
 
 /// 屏宽（列）
 const RR3_OLED_W: usize = 128;
@@ -200,9 +196,8 @@ impl Rr3Ssd1306I2cDisplay {
         }
     }
 
-    /// 总线设备路径（i2c-dev UAPI 名 = `/dev/i2c-<bus>`，连字符不可省）
     fn bus_dev_path(&self) -> PathBuf {
-        self.dev_root.join(format!("i2c-{}", self.bus))
+        rr3_dev_path(&self.dev_root, self.bus)
     }
 
     /// 首次使用：RDWR 开总线 + 定从地址 + init 序列。`slot` 由调用方在持锁

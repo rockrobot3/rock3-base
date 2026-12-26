@@ -52,7 +52,7 @@ impl Rr3ErrText {
 
     /// 文本视图（构造时已按 char 边界截断，恒合法）
     pub fn rr3_err_text_as_str(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+        crate::rr3_text_as_str(&self.bytes, self.len)
     }
 }
 
