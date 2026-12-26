@@ -11,7 +11,7 @@ use rr_ota::bootconf;
 use rr_ota::bootenv;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_fail, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_req_arg, rr3_use, rr3_val_arg};
 
 /// 引导配置/env 配置的上界（64 KiB）：两者都是行级短文本，超界即误指或坏档。
 pub(crate) const RR3_CFG_FILE_MAX: u64 = 64 * 1024;
@@ -121,12 +121,11 @@ fn rr3_limit_arg(args: &[String]) -> Result<u32, String> {
 /// 这不是提醒而是时序契约，故打在成功行里，不另设检查（检查不知道操作到哪一步）。
 pub(crate) fn rr3_cmd_rb_arm(args: &[String]) -> Result<String, (String, ExitCode)> {
     let limit = rr3_limit_arg(args).map_err(rr3_use)?;
-    let altcmd = rr3_val_arg(
+    let altcmd = rr3_req_arg(
         args,
         "--altcmd",
         "rollback arm 必须显式传 --altcmd <备援命令>",
-    )
-    .map_err(rr3_use)?;
+    )?;
     let mut prev = None;
     let dev = rr3_env_mutate(&rr3_env_arg(args)?, "上膛", |env| {
         prev = env.rr3_env_get("upgrade_available").map(str::to_string);

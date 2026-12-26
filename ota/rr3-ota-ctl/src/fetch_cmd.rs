@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use crate::args::{rr3_fail, rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_opt_use, rr3_req_arg, rr3_use};
 use crate::sign_cmd::{rr3_check_pkg, rr3_downgrade_ok, rr3_key_src, Rr3Checked, Rr3VerifyArgs};
 use crate::upgrade_cmd::{
     rr3_up_active, rr3_up_args, rr3_up_conf, rr3_up_confirm, rr3_up_exec, Rr3UpArgs,
@@ -48,16 +48,11 @@ struct Rr3OnlineArgs {
     pub_dir: Option<PathBuf>,
 }
 
-/// 必填字符串参数（缺一即用法错点名）。
-fn rr3_req(args: &[String], flag: &str, why: &str) -> Rr3Res<String> {
-    rr3_val_arg(args, flag, why).map_err(rr3_use)
-}
-
 /// 按表取四项必填参数（表驱动，缺项文案逐项点名）。
 fn rr3_online_req(args: &[String]) -> Rr3Res<[String; 4]> {
     let mut out: [String; 4] = std::array::from_fn(|_| String::new());
     for (i, (flag, why)) in RR3_ONLINE_REQ.iter().enumerate() {
-        out[i] = rr3_req(args, flag, why)?;
+        out[i] = rr3_req_arg(args, flag, why)?;
     }
     Ok(out)
 }
@@ -92,7 +87,7 @@ fn rr3_online_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
     rr3_online_shape(&platform, &board, &version)?;
     let trust = Rr3FetchTrust::rr3_load();
     let url = rr3_url_check(&url).and_then(|u| trust.rr3_url_chk(&u))?;
-    let current = rr3_opt_arg(args, "--current-version").map_err(rr3_use)?;
+    let current = rr3_opt_use(args, "--current-version")?;
     let allow_downgrade = rr3_flag(args, "--allow-downgrade");
     rr3_downgrade_ok(allow_downgrade, current.as_ref())?;
     let (pubkey, pub_dir) = rr3_online_key_src(args, &trust)?;
@@ -241,7 +236,7 @@ fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
 
 /// `fetch` 输出目录参数（必填 + 目录形制校验）。
 fn rr3_fetch_out(args: &[String]) -> Rr3Res<PathBuf> {
-    let raw = rr3_req(args, "--out-dir", "fetch 必须显式传 --out-dir <输出目录>")?;
+    let raw = rr3_req_arg(args, "--out-dir", "fetch 必须显式传 --out-dir <输出目录>")?;
     rr3_out_dir(&raw)
 }
 
@@ -277,13 +272,11 @@ pub(crate) fn rr3_cmd_fetch(args: &[String]) -> Rr3Res<String> {
 
 /// online-upgrade 拒 `--out-dir`（临时目录由工具独占管理）。
 fn rr3_no_out(args: &[String]) -> Rr3Res<()> {
-    rr3_opt_arg(args, "--out-dir")
-        .map_err(rr3_use)
-        .and_then(|v| {
-            v.is_none().then_some(()).ok_or_else(|| {
-                rr3_use("online-upgrade 不接受 --out-dir（使用独占临时工作目录并自动清理）".into())
-            })
+    rr3_opt_use(args, "--out-dir").and_then(|v| {
+        v.is_none().then_some(()).ok_or_else(|| {
+            rr3_use("online-upgrade 不接受 --out-dir（使用独占临时工作目录并自动清理）".into())
         })
+    })
 }
 
 /// online-upgrade 参数预检：拒 out-dir、解析在线参数、确认门、解析升级四步参数。
@@ -296,10 +289,8 @@ fn rr3_online_pre(args: &[String]) -> Rr3Res<(Rr3OnlineArgs, Rr3UpArgs)> {
 
 /// 读取 cmdline/bootconf 并执行标准四步升级（写槽+回读 → 上膛 → 切引导）。
 fn rr3_online_exec(args: &[String], up: &Rr3UpArgs, c: &Rr3Checked) -> Rr3Res<String> {
-    let cmdline =
-        rr3_val_arg(args, "--cmdline", "online-upgrade 必须显式传 --cmdline").map_err(rr3_use)?;
-    let bootconf =
-        rr3_val_arg(args, "--bootconf", "online-upgrade 必须显式传 --bootconf").map_err(rr3_use)?;
+    let cmdline = rr3_req_arg(args, "--cmdline", "online-upgrade 必须显式传 --cmdline")?;
+    let bootconf = rr3_req_arg(args, "--bootconf", "online-upgrade 必须显式传 --bootconf")?;
     let active = rr3_up_active(Path::new(&cmdline), up.test_allow_cmdline)?;
     rr3_up_conf(Path::new(&bootconf), active).and_then(|conf| rr3_up_exec(up, c, active, &conf))
 }

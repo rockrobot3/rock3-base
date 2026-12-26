@@ -15,7 +15,7 @@ use rr_ota::sign;
 use rr_ota::slot;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_fail, rr3_flag, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_req_arg, rr3_use};
 use crate::bootconf_cmd::RR3_CFG_FILE_MAX;
 use crate::sign_cmd::{rr3_check_pkg, rr3_verify_args, Rr3Checked};
 
@@ -41,8 +41,7 @@ pub(crate) struct Rr3UpArgs {
 
 /// 抓取 `--slot`：在册标签映射槽位；不在册属用法错（exit 2）。
 fn rr3_up_slot(args: &[String]) -> Result<Rr3Slot, (String, ExitCode)> {
-    let raw =
-        rr3_val_arg(args, "--slot", "upgrade 必须显式传 --slot <rr_a|rr_b>").map_err(rr3_use)?;
+    let raw = rr3_req_arg(args, "--slot", "upgrade 必须显式传 --slot <rr_a|rr_b>")?;
     crate::bootconf_cmd::rr3_slot_arg(&raw).map_err(rr3_use)
 }
 
@@ -53,7 +52,7 @@ pub(super) fn rr3_up_deny(msg: String) -> (String, ExitCode) {
 
 /// `--limit` 参数读取（解析归 [`rr3_up_limit_num`]）。
 fn rr3_up_limit(args: &[String]) -> Result<u32, (String, ExitCode)> {
-    let raw = rr3_val_arg(args, "--limit", "upgrade 必须显式传 --limit <次数>").map_err(rr3_use)?;
+    let raw = rr3_req_arg(args, "--limit", "upgrade 必须显式传 --limit <次数>")?;
     rr3_up_limit_num(&raw)
 }
 
@@ -78,7 +77,7 @@ const RR3_UP_FIELDS: [(&str, &str); 4] = [
 fn rr3_up_fields(args: &[String]) -> Result<[String; 4], (String, ExitCode)> {
     let mut out = Vec::with_capacity(RR3_UP_FIELDS.len());
     for (flag, why) in RR3_UP_FIELDS {
-        out.push(rr3_val_arg(args, flag, why).map_err(rr3_use)?);
+        out.push(rr3_req_arg(args, flag, why)?);
     }
     out.try_into()
         .map_err(|_| rr3_use("upgrade 参数面内部计数不符".into()))

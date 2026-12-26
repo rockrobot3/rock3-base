@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use rr_ota::slot;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_env_is_one, rr3_flag, rr3_opt_arg, rr3_use};
+use crate::args::{rr3_env_is_one, rr3_flag, rr3_opt_use, rr3_use};
 
 use super::rr3_up_deny;
 
@@ -118,8 +118,8 @@ pub(super) fn rr3_up_dev(
     slot: Rr3Slot,
     allow_regular: bool,
 ) -> Result<slot::Rr3SlotDev, (String, ExitCode)> {
-    let dev_path = rr3_opt_arg(args, "--slot-dev").map_err(rr3_use)?;
-    let dev_dir = rr3_opt_arg(args, "--dev-dir").map_err(rr3_use)?;
+    let dev_path = rr3_opt_use(args, "--slot-dev")?;
+    let dev_dir = rr3_opt_use(args, "--dev-dir")?;
     let dirs = rr3_up_dev_trust();
     match (&dev_path, &dev_dir) {
         (Some(p), None) => rr3_up_dev_chk("slot_dev", p, &dirs).and_then(|resolved| {

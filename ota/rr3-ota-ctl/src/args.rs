@@ -75,6 +75,23 @@ pub(crate) fn rr3_val_arg(args: &[String], flag: &str, why: &str) -> Result<Stri
     }
 }
 
+/// 必填值参数 + 用法错出口（缺参/缺值统一走 [`rr3_use`] 的退出码 2）。
+pub(crate) fn rr3_req_arg(
+    args: &[String],
+    flag: &str,
+    why: &str,
+) -> Result<String, (String, ExitCode)> {
+    rr3_val_arg(args, flag, why).map_err(rr3_use)
+}
+
+/// 可选值参数 + 用法错出口（整参缺席 = `Ok(None)`；有 flag 无值仍当场点名）。
+pub(crate) fn rr3_opt_use(
+    args: &[String],
+    flag: &str,
+) -> Result<Option<String>, (String, ExitCode)> {
+    rr3_opt_arg(args, flag).map_err(rr3_use)
+}
+
 /// 可选 `--<flag> <值>`：整参缺席 = `None`；有 flag 无值 = 当场点名。
 pub(crate) fn rr3_opt_arg(args: &[String], flag: &str) -> Result<Option<String>, String> {
     let mut it = args.iter();

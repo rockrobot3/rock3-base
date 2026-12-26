@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use crate::args::{rr3_fail, rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_opt_use, rr3_req_arg, rr3_use};
 
 mod verify;
 
@@ -33,14 +33,16 @@ pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String
 
 /// keypub：从种子派生公钥与 key_id（私钥不进任何输出）。
 pub(crate) fn rr3_cmd_keypub(args: &[String]) -> Result<String, (String, ExitCode)> {
-    let key = PathBuf::from(
-        rr3_val_arg(args, "--key-file", "keypub 必须显式传 --key-file").map_err(rr3_use)?,
-    );
+    let key = PathBuf::from(rr3_req_arg(
+        args,
+        "--key-file",
+        "keypub 必须显式传 --key-file",
+    )?);
     let seed = rr3_read_seed(&key)?;
     let pubkey = sign::rr3_pubkey(&seed);
     let pub_hex = sign::rr3_hex_encode(&pubkey);
     let key_id = sign::rr3_hex_encode(&sign::rr3_key_id(&pubkey));
-    let out = rr3_opt_arg(args, "--out-pub").map_err(rr3_use)?;
+    let out = rr3_opt_use(args, "--out-pub")?;
     if let Some(path) = out {
         let path = PathBuf::from(path);
         rr3_write_atomic(&path, format!("{pub_hex}\n").as_bytes())?;
@@ -61,16 +63,12 @@ struct Rr3ManifestArgs {
 }
 
 fn rr3_manifest_args(args: &[String]) -> Result<Rr3ManifestArgs, (String, ExitCode)> {
-    let image =
-        rr3_val_arg(args, "--image", "manifest 必须显式传 --image <镜像路径>").map_err(rr3_use)?;
-    let platform =
-        rr3_val_arg(args, "--platform", "manifest 必须显式传 --platform").map_err(rr3_use)?;
-    let board = rr3_val_arg(args, "--board", "manifest 必须显式传 --board").map_err(rr3_use)?;
-    let version =
-        rr3_val_arg(args, "--version", "manifest 必须显式传 --version").map_err(rr3_use)?;
-    let key = rr3_val_arg(args, "--key-file", "manifest 必须显式传 --key-file").map_err(rr3_use)?;
-    let out =
-        rr3_val_arg(args, "--out", "manifest 必须显式传 --out <manifest 路径>").map_err(rr3_use)?;
+    let image = rr3_req_arg(args, "--image", "manifest 必须显式传 --image <镜像路径>")?;
+    let platform = rr3_req_arg(args, "--platform", "manifest 必须显式传 --platform")?;
+    let board = rr3_req_arg(args, "--board", "manifest 必须显式传 --board")?;
+    let version = rr3_req_arg(args, "--version", "manifest 必须显式传 --version")?;
+    let key = rr3_req_arg(args, "--key-file", "manifest 必须显式传 --key-file")?;
+    let out = rr3_req_arg(args, "--out", "manifest 必须显式传 --out <manifest 路径>")?;
     Ok(Rr3ManifestArgs {
         image: PathBuf::from(image),
         platform,
@@ -127,15 +125,17 @@ struct Rr3SignArgs {
 }
 
 fn rr3_sign_args(args: &[String]) -> Result<Rr3SignArgs, (String, ExitCode)> {
-    let manifest = PathBuf::from(
-        rr3_val_arg(args, "--manifest", "sign 必须显式传 --manifest").map_err(rr3_use)?,
-    );
-    let key = PathBuf::from(
-        rr3_val_arg(args, "--key-file", "sign 必须显式传 --key-file").map_err(rr3_use)?,
-    );
-    let sig_out = PathBuf::from(
-        rr3_val_arg(args, "--sig-out", "sign 必须显式传 --sig-out").map_err(rr3_use)?,
-    );
+    let manifest = PathBuf::from(rr3_req_arg(
+        args,
+        "--manifest",
+        "sign 必须显式传 --manifest",
+    )?);
+    let key = PathBuf::from(rr3_req_arg(
+        args,
+        "--key-file",
+        "sign 必须显式传 --key-file",
+    )?);
+    let sig_out = PathBuf::from(rr3_req_arg(args, "--sig-out", "sign 必须显式传 --sig-out")?);
     Ok(Rr3SignArgs {
         manifest,
         key,
@@ -187,12 +187,8 @@ pub(crate) struct Rr3VerifyArgs {
 pub(crate) fn rr3_key_src(
     args: &[String],
 ) -> Result<(Option<PathBuf>, Option<PathBuf>), (String, ExitCode)> {
-    let pubkey = rr3_opt_arg(args, "--pub")
-        .map_err(rr3_use)?
-        .map(PathBuf::from);
-    let pub_dir = rr3_opt_arg(args, "--pub-dir")
-        .map_err(rr3_use)?
-        .map(PathBuf::from);
+    let pubkey = rr3_opt_use(args, "--pub")?.map(PathBuf::from);
+    let pub_dir = rr3_opt_use(args, "--pub-dir")?.map(PathBuf::from);
     if pubkey.is_some() == pub_dir.is_some() {
         return Err(rr3_use(
             "--pub 与 --pub-dir 必须二选一（单公钥文件，或按 key_id 查目录）".into(),
@@ -224,21 +220,20 @@ type Rr3VerifyOpt = (
 
 fn rr3_verify_opt(args: &[String]) -> Result<Rr3VerifyOpt, (String, ExitCode)> {
     Ok((
-        rr3_opt_arg(args, "--image")
-            .map_err(rr3_use)?
-            .map(PathBuf::from),
-        rr3_opt_arg(args, "--platform").map_err(rr3_use)?,
-        rr3_opt_arg(args, "--board").map_err(rr3_use)?,
-        rr3_opt_arg(args, "--current-version").map_err(rr3_use)?,
+        rr3_opt_use(args, "--image")?.map(PathBuf::from),
+        rr3_opt_use(args, "--platform")?,
+        rr3_opt_use(args, "--board")?,
+        rr3_opt_use(args, "--current-version")?,
     ))
 }
 
 pub(crate) fn rr3_verify_args(args: &[String]) -> Result<Rr3VerifyArgs, (String, ExitCode)> {
-    let manifest = PathBuf::from(
-        rr3_val_arg(args, "--manifest", "verify 必须显式传 --manifest").map_err(rr3_use)?,
-    );
-    let sig =
-        PathBuf::from(rr3_val_arg(args, "--sig", "verify 必须显式传 --sig").map_err(rr3_use)?);
+    let manifest = PathBuf::from(rr3_req_arg(
+        args,
+        "--manifest",
+        "verify 必须显式传 --manifest",
+    )?);
+    let sig = PathBuf::from(rr3_req_arg(args, "--sig", "verify 必须显式传 --sig")?);
     let (pubkey, pub_dir) = rr3_key_src(args)?;
     let (image, platform, board, current) = rr3_verify_opt(args)?;
     let allow_downgrade = rr3_flag(args, "--allow-downgrade");
@@ -274,9 +269,11 @@ pub(crate) fn rr3_cmd_verify(args: &[String]) -> Result<String, (String, ExitCod
 /// install：验签通过后把镜像装到**普通文件** staging 目标；块设备槽位走 upgrade。
 pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCode)> {
     let a = rr3_verify_args(args)?;
-    let target = PathBuf::from(
-        rr3_val_arg(args, "--target", "install 必须显式传 --target").map_err(rr3_use)?,
-    );
+    let target = PathBuf::from(rr3_req_arg(
+        args,
+        "--target",
+        "install 必须显式传 --target",
+    )?);
     if !rr3_flag(args, "--confirm") {
         return Err(rr3_use("install 会写目标文件，必须显式传 --confirm".into()));
     }
