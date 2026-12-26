@@ -230,3 +230,26 @@ fn probe_then_target() {
         assert!(!d.rr3_probe_slot("act.servo"), "非 linux 生产面恒缺");
     }
 }
+
+/// `RR3_PROBE` 非 UTF-8 收口（S49-258）：坏值点名后按未设回落平台默认，不把
+/// 乱码当"取值不认"送进选择面；合法显式值仍照旧生效。
+#[cfg(unix)]
+#[test]
+fn probe_env_non_utf8_note() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let bad = OsString::from_vec(vec![0xff]);
+    assert_eq!(
+        rr3_probe_env(Some(bad)).rr3_probe_slot("act.servo"),
+        rr3_probe_select(None).rr3_probe_slot("act.servo"),
+        "非 UTF-8 按未设 → 平台默认"
+    );
+    assert!(
+        rr3_probe_env(Some("sim".into())).rr3_probe_slot("act.servo"),
+        "合法显式 sim 仍生效"
+    );
+    assert!(
+        !rr3_probe_env(Some("absent".into())).rr3_probe_slot("act.servo"),
+        "合法显式 absent 仍生效"
+    );
+}

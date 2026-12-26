@@ -14,6 +14,7 @@
 //! 格位→面映射 [`rr3_slot_probe_face`]：有硬件面按面探；`cognition.*` 软件格、
 //! `net.wifi`/`net.bt` 运行期格与基础层回"在位"——"没有反证"与"拿不到答案"不同判。
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -249,14 +250,21 @@ fn rr3_probe_platform() -> Arc<dyn Rr3Probe> {
 /// test 面按目标分流**——linux → 五面真值探测（根 `/`）；其余生产面 → 恒缺。test 面
 /// 显式保留 sim（主机可测编排；生产路径不经此分支）。
 pub fn rr3_probe_default() -> Arc<dyn Rr3Probe> {
-    match std::env::var_os(RR3_PROBE_ENV) {
-        None => rr3_probe_select(None),
-        Some(v) => {
-            let v = v.to_string_lossy().into_owned();
-            rr3_probe_warn(&v);
-            rr3_probe_select(Some(&v))
-        }
-    }
+    rr3_probe_env(std::env::var_os(RR3_PROBE_ENV))
+}
+
+/// 探测 env 裁决（纯形，单测可直喂原始值）：未设 → 平台默认；已设但非 UTF-8
+/// 经 `rr_ipc::rr3_env_utf8` 点名后按未设（不拿乱码当取值送进选择面）。
+fn rr3_probe_env(raw: Option<OsString>) -> Arc<dyn Rr3Probe> {
+    let Some(v) = rr_ipc::rr3_env_utf8(RR3_PROBE_ENV, raw)
+        .map_err(|e| eprintln!("rrd: {e}（按未设处理，回落平台默认）"))
+        .ok()
+        .flatten()
+    else {
+        return rr3_probe_select(None);
+    };
+    rr3_probe_warn(&v);
+    rr3_probe_select(Some(&v))
 }
 
 /// 未知取值留痕（不拦启动，回落平台默认）。
