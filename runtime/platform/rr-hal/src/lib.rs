@@ -24,6 +24,11 @@ pub use rr_hal_api::{
     Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16, RR3_WIFI_SCAN_MAX,
 };
 
+/// 音频采样配置的共同下界（各后端共用判据）：16bit、采样率与声道数非零。
+pub(crate) fn rr3_cfg_bad(cfg: Rr3AudioCfg) -> bool {
+    cfg.sample_rate_hz == 0 || cfg.channels == 0 || cfg.bit_depth != 16
+}
+
 pub mod backend;
 /// 物理绑定描述符（ADR-0018 裁定 4、批D④）：引脚/总线/设备的唯一数据事实源，
 /// 描述符为底、env 应急覆盖、代码缺省 fail-closed。

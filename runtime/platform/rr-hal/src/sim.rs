@@ -27,7 +27,7 @@ use crate::{Rr3AudioCfg, Rr3ErrText, Rr3HalError};
 /// 契约层不拦的非法组合必须在这里拒，否则 sim 会产出"看起来在跑"的流——两处各写
 /// 一遍判据时，改一处就会留下一个后端放行非法 cfg。
 pub(crate) fn rr3_sim_cfg_chk(who: &str, cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
-    if cfg.sample_rate_hz == 0 || cfg.channels == 0 || cfg.bit_depth != 16 {
+    if crate::rr3_cfg_bad(cfg) {
         return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
             &format!("sim {who}要求 16bit 采样且 rate/channels 非零，收到 {cfg:?}"),
         )));

@@ -13,7 +13,7 @@
 //! token——板级拓扑只进 `rr-hal` 后端与描述符绑定表，策略与器件决策只经
 //! `ops`/config 数据化注入；禁词表是 rock3 自有清单，不搬外部模板。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use toml::Value;
 
 use crate::schema::{rr3_fields_parse, rr3_get_by_path, Rr3FieldSpec};
@@ -80,15 +80,6 @@ pub fn rr3_board_free_chk(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// 从 atom manifest 路径向上定位 `rock3-contracts/capability/slots.toml`（与 validate.rs 同构）
-fn rr3_atom_slots_path(manifest: &Path) -> PathBuf {
-    manifest
-        .ancestors()
-        .find(|a| a.join("rock3-contracts/capability/slots.toml").is_file())
-        .map(|root| root.join("rock3-contracts/capability/slots.toml"))
-        .unwrap_or_else(|| PathBuf::from("rock3-contracts/capability/slots.toml"))
-}
-
 /// 校验单个 atom.toml 文件：读文件 → 定位并解析 `rock3-contracts/capability/slots.toml` → 全量校验。
 /// 生成器（rock3-tools/cli/rr3-mkmod）staging 回灌与 CI 用；路径须位于仓内以找到契约。
 pub fn rr3_atom_gate(path: &Path) -> Vec<String> {
@@ -103,7 +94,7 @@ pub fn rr3_atom_gate(path: &Path) -> Vec<String> {
 fn rr3_atom_texts(path: &Path) -> Result<(String, String), Vec<String>> {
     let text = crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| vec![format!("无法读取 atom manifest {}: {e}", path.display())])?;
-    let slots_path = rr3_atom_slots_path(path);
+    let slots_path = crate::rr3_contract_file(path, "rock3-contracts/capability/slots.toml");
     let slots_text = crate::read::rr3_text_read(&slots_path, crate::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| {
             vec![format!(
@@ -124,7 +115,7 @@ pub fn rr3_atom_chk(text: &str, slots: &crate::slots::Rr3SlotTable) -> Vec<Strin
         return errs;
     }
 
-    let Some(root) = rr3_atom_root(text, &mut errs) else {
+    let Some(root) = crate::rr3_toml_root(text, &mut errs, "atom manifest") else {
         return errs;
     };
 
@@ -148,15 +139,6 @@ pub fn rr3_atom_chk(text: &str, slots: &crate::slots::Rr3SlotTable) -> Vec<Strin
     rr3_atom_one_slot(&root, &mut errs);
 
     errs
-}
-
-/// TOML 解析：失败入 errs 并回 None（调用方据此提前收兵）。
-fn rr3_atom_root(text: &str, errs: &mut Vec<String>) -> Option<Value> {
-    let parsed = toml::from_str(text);
-    if let Err(e) = &parsed {
-        errs.push(format!("atom manifest TOML 解析失败: {e}"));
-    }
-    parsed.ok()
 }
 
 /// 逐字段校验（字段集由调用方一次解析后传入）。

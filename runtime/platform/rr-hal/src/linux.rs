@@ -34,7 +34,7 @@ fn rr3_alsa_stall_err(op: &str, done: usize, frames: usize, n: u32) -> Rr3HalErr
 
 /// open 参数门禁：与 sim 后端同一套要求（16bit 采样且 rate/channels 非零）
 fn rr3_alsa_cfg_check(cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
-    if cfg.sample_rate_hz == 0 || cfg.channels == 0 || cfg.bit_depth != 16 {
+    if crate::rr3_cfg_bad(cfg) {
         return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
             &format!("alsa 后端要求 16bit 采样且 rate/channels 非零，收到 {cfg:?}"),
         )));

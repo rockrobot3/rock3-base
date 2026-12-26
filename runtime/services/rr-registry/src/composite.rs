@@ -56,19 +56,7 @@ pub fn rr3_composite_parse(text: &str) -> Result<Rr3CompositeFacts, Vec<String>>
     };
     rr3_comp_asm(asm, &mut facts, &mut errs);
 
-    rr3_comp_finish(facts, errs)
-}
-
-/// 终局：错误集空交表，否则整册拒（与旧内联分支逐字同形）。
-fn rr3_comp_finish(
-    facts: Rr3CompositeFacts,
-    errs: Vec<String>,
-) -> Result<Rr3CompositeFacts, Vec<String>> {
-    if errs.is_empty() {
-        Ok(facts)
-    } else {
-        Err(errs)
-    }
+    crate::rr3_finish(facts, errs)
 }
 
 /// 取 `[assemble]` 段（缺段点名回 None，调用方按 errs 收兵）。

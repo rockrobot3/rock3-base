@@ -22,6 +22,39 @@ pub mod slots;
 pub mod topics;
 pub mod validate;
 
+use std::path::{Path, PathBuf};
+
+/// 契约文件定位单点：从 manifest 向上找第一个含 `rel` 的仓根；找不到落相对路径。
+pub(crate) fn rr3_contract_file(manifest: &Path, rel: &str) -> PathBuf {
+    manifest
+        .ancestors()
+        .find(|a| a.join(rel).is_file())
+        .map(|root| root.join(rel))
+        .unwrap_or_else(|| PathBuf::from(rel))
+}
+
+/// TOML 根表解析单点：失败按 `label` 点名入 `errs` 并回 `None`。
+pub(crate) fn rr3_toml_root(
+    text: &str,
+    errs: &mut Vec<String>,
+    label: &str,
+) -> Option<toml::Value> {
+    let parsed = toml::from_str(text);
+    if let Err(e) = &parsed {
+        errs.push(format!("{label} TOML 解析失败: {e}"));
+    }
+    parsed.ok()
+}
+
+/// 事实收口单点：无错回 `Ok(facts)`，有错整册拒 `Err(errs)`。
+pub(crate) fn rr3_finish<T>(facts: T, errs: Vec<String>) -> Result<T, Vec<String>> {
+    if errs.is_empty() {
+        Ok(facts)
+    } else {
+        Err(errs)
+    }
+}
+
 pub use assemble::{
     rr3_assemble_parse, rr3_injection_gaps, Rr3AssembleDemand, Rr3AssembleFacts, Rr3AssembleHandle,
     Rr3AssembleOp, RR3_ASSEMBLE_DESC_KEYS, RR3_ASSEMBLE_HANDLE_TRAITS, RR3_ASSEMBLE_SCHEMA_VERSION,

@@ -13,15 +13,6 @@ mod unknown;
 
 pub use unknown::rr3_no_unknown_keys;
 
-/// 从 manifest 路径向上定位 `rock3-contracts/messaging/topics.toml`
-fn rr3_contract_path(manifest: &Path) -> PathBuf {
-    manifest
-        .ancestors()
-        .find(|a| a.join("rock3-contracts/messaging/topics.toml").is_file())
-        .map(|root| root.join("rock3-contracts/messaging/topics.toml"))
-        .unwrap_or_else(|| PathBuf::from("rock3-contracts/messaging/topics.toml"))
-}
-
 /// 校验单个 module.toml（与 rock3-contracts/messaging/topics.toml 交叉校验）——旧签名、旧行为
 pub fn rr3_manifest_gate(path: &Path) -> Rr3ValidationReport {
     let mut report = Rr3ValidationReport::default();
@@ -55,7 +46,7 @@ fn rr3_manifest_text(path: &Path, errs: &mut Vec<String>) -> Option<String> {
 
 /// 读主题契约文本（相对 manifest 定位）；读不到即点名。
 fn rr3_contract_read(path: &Path, errs: &mut Vec<String>) -> Option<(PathBuf, String)> {
-    let contract_path = rr3_contract_path(path);
+    let contract_path = crate::rr3_contract_file(path, "rock3-contracts/messaging/topics.toml");
     let read = crate::read::rr3_text_read(&contract_path, crate::read::RR3_TEXT_FILE_MAX);
     if let Err(e) = &read {
         errs.push(format!(
@@ -87,7 +78,7 @@ pub fn rr3_manifest_chk(text: &str, topics: &crate::topics::Rr3TopicSet) -> Rr3V
 fn rr3_validate_inner(text: &str, topics: &crate::topics::Rr3TopicSet) -> Vec<String> {
     let mut report = Rr3ValidationReport::default();
 
-    let Some(root) = rr3_toml_root(text, &mut report.errors) else {
+    let Some(root) = crate::rr3_toml_root(text, &mut report.errors, "manifest") else {
         return report.errors;
     };
 
@@ -118,14 +109,6 @@ fn rr3_validate_inner(text: &str, topics: &crate::topics::Rr3TopicSet) -> Vec<St
 }
 
 /// manifest 文本的 TOML 根：解析失败即点名并入 `errs`（返回 `None`）。
-fn rr3_toml_root(text: &str, errs: &mut Vec<String>) -> Option<Value> {
-    let parsed = toml::from_str(text);
-    if let Err(e) = &parsed {
-        errs.push(format!("manifest TOML 解析失败: {e}"));
-    }
-    parsed.ok()
-}
-
 /// 跨字段：heartbeat_ms 必须小于 watchdog_timeout_ms（两键都在才判）。
 fn rr3_hb_lt_wd(root: &Value, errs: &mut Vec<String>) {
     let hb = rr3_get_by_path(root, "health.heartbeat_ms").and_then(Value::as_integer);

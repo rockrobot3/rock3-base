@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::slots::{rr3_slot_parse, Rr3SlotTable};
+use std::path::PathBuf;
 
 // 仓内文件一律以 CARGO_MANIFEST_DIR 定位（模块目录搬家不再改相对层级）。
 macro_rules! repo_file {

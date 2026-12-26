@@ -184,25 +184,13 @@ pub fn rr3_assemble_parse(text: &str) -> Result<Rr3AssembleFacts, Vec<String>> {
         facts.no_injection,
     ));
 
-    rr3_asm_finish(facts, errs)
-}
-
-/// 终局：错误集空交表，否则整册拒（与旧内联分支逐字同形）。
-fn rr3_asm_finish(
-    facts: Rr3AssembleFacts,
-    errs: Vec<String>,
-) -> Result<Rr3AssembleFacts, Vec<String>> {
-    if errs.is_empty() {
-        Ok(facts)
-    } else {
-        Err(errs)
-    }
+    crate::rr3_finish(facts, errs)
 }
 
 /// 缺 `[assemble]` 段的终局：点名后按错误集判（与旧内联分支逐字同形）。
 fn rr3_asm_no_table(mut errs: Vec<String>) -> Result<Rr3AssembleFacts, Vec<String>> {
     errs.push("装配清单缺 [assemble] 表（handles / ops 两键都必填，空数组合法）".into());
-    rr3_asm_finish(Rr3AssembleFacts::default(), errs)
+    crate::rr3_finish(Rr3AssembleFacts::default(), errs)
 }
 
 /// 注入缺校验：ops 的每条 `src_key` 必须能在 `config_text`（模块 config.toml）上
