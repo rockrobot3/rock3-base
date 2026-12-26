@@ -11,10 +11,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-/// 签名面统一失败构造：错误文案 + 退出码 1（失败一律非零退出）。
-pub(super) fn rr3_fail(msg: String) -> (String, ExitCode) {
-    (msg, ExitCode::from(1))
-}
+use crate::args::rr3_fail;
 
 /// 私钥文件：32 字节种子的 64 位十六进制，unix 上必须 0600。打开即核形制：
 /// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞）＋

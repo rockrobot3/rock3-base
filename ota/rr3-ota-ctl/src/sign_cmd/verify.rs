@@ -8,7 +8,9 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use super::io::{rr3_fail, rr3_read_bytes, rr3_read_trimmed};
+use crate::args::rr3_fail;
+
+use super::io::{rr3_read_bytes, rr3_read_trimmed};
 use super::Rr3VerifyArgs;
 
 /// 公钥路径：显式文件优先，否则按 manifest 的 key_id 在目录中查 `<key_id>.pub`。

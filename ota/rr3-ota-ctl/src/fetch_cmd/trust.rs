@@ -10,7 +10,9 @@ use rr_ipc::url::rr3_url_host;
 
 use crate::args::rr3_use;
 
-use super::http::{rr3_fail, Rr3Res};
+use crate::args::rr3_fail;
+
+use super::http::Rr3Res;
 
 /// 在线命令信任表（装配数据注入；测试构建放行本地回环 http 与临时目录）。
 pub(super) struct Rr3FetchTrust {

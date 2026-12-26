@@ -15,7 +15,7 @@ use rr_ota::sign;
 use rr_ota::slot;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_flag, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_use, rr3_val_arg};
 use crate::bootconf_cmd::RR3_CFG_FILE_MAX;
 use crate::sign_cmd::{rr3_check_pkg, rr3_verify_args, Rr3Checked};
 
@@ -48,7 +48,7 @@ fn rr3_up_slot(args: &[String]) -> Result<Rr3Slot, (String, ExitCode)> {
 
 /// 业务拒绝文案统一前缀（exit 1，区别于用法错 exit 2）。
 pub(super) fn rr3_up_deny(msg: String) -> (String, ExitCode) {
-    (format!("拒绝升级：{msg}"), ExitCode::from(1))
+    rr3_fail(format!("拒绝升级：{msg}"))
 }
 
 /// `--limit` 参数读取（解析归 [`rr3_up_limit_num`]）。
@@ -119,12 +119,8 @@ pub(super) fn rr3_up_read_text(
     max: u64,
     what: &str,
 ) -> Result<String, (String, ExitCode)> {
-    rr_ipc::read::rr3_text_read(path, max).map_err(|e| {
-        (
-            format!("读 {what} {} 失败：{e}", path.display()),
-            ExitCode::from(1),
-        )
-    })
+    rr_ipc::read::rr3_text_read(path, max)
+        .map_err(|e| rr3_fail(format!("读 {what} {} 失败：{e}", path.display())))
 }
 
 /// 读引导配置并核对当前槽与运行槽一致（防配置漂移/上次切换未重启）。
@@ -143,7 +139,7 @@ pub(crate) fn rr3_up_conf(path: &Path, active: Rr3Slot) -> Result<String, (Strin
 
 /// 解析已验签 manifest 字节（不重新验签，只取摘要/字节数判据）。
 fn rr3_up_manifest(bytes: &[u8]) -> Result<sign::Rr3OtaManifest<'_>, (String, ExitCode)> {
-    sign::rr3_manifest_parse(bytes).map_err(|e| (format!("manifest 非法：{e}"), ExitCode::from(1)))
+    sign::rr3_manifest_parse(bytes).map_err(|e| rr3_fail(format!("manifest 非法：{e}")))
 }
 
 /// 取 env 写锁（跨进程单写者，持有至升级编排结束）。
@@ -158,12 +154,8 @@ fn rr3_up_write(
     active: Rr3Slot,
     m: &sign::Rr3OtaManifest<'_>,
 ) -> Result<u64, (String, ExitCode)> {
-    slot::rr3_slot_write(&a.dev, active, &c.image, m).map_err(|e| {
-        (
-            format!("升级写槽失败（引导未切、env 未动）：{e}"),
-            ExitCode::from(1),
-        )
-    })
+    slot::rr3_slot_write(&a.dev, active, &c.image, m)
+        .map_err(|e| rr3_fail(format!("升级写槽失败（引导未切、env 未动）：{e}")))
 }
 
 /// 回滚链上膛（调用方已持 env 锁）：读 env → arm → 写回（含 fsync+回读）。
@@ -173,12 +165,11 @@ fn rr3_up_arm(
     altcmd: &str,
 ) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
     let dev = crate::bootconf_cmd::rr3_env_dev(cfg)?;
-    let mut env = bootenv::rr3_env_read(&dev)
-        .map_err(|e| (format!("读 env 区失败：{e}"), ExitCode::from(1)))?;
+    let mut env =
+        bootenv::rr3_env_read(&dev).map_err(|e| rr3_fail(format!("读 env 区失败：{e}")))?;
     env.rr3_rollback_arm(limit, altcmd)
-        .map_err(|e| (format!("拒绝上膛：{e}"), ExitCode::from(1)))?;
-    bootenv::rr3_env_write(&dev, &env)
-        .map_err(|e| (format!("写回 env 区失败：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝上膛：{e}")))?;
+    bootenv::rr3_env_write(&dev, &env).map_err(|e| rr3_fail(format!("写回 env 区失败：{e}")))?;
     Ok(dev)
 }
 
@@ -198,14 +189,11 @@ fn rr3_up_switch(
     conf_text: &str,
 ) -> Result<(), (String, ExitCode)> {
     let out = bootconf::rr3_bootconf_switch(conf_text, a.slot).map_err(|e| {
-        (
-            format!(
-                "槽位已写入且已上膛，但拒绝切换引导配置：{e}——引导未切；修复后重试 switch {} --bootconf {}",
-                a.slot.rr3_slot_label(),
-                a.bootconf
-            ),
-            ExitCode::from(1),
-        )
+        rr3_fail(format!(
+            "槽位已写入且已上膛，但拒绝切换引导配置：{e}——引导未切；修复后重试 switch {} --bootconf {}",
+            a.slot.rr3_slot_label(),
+            a.bootconf
+        ))
     })?;
     rr3_up_store(a, active, &out)
 }
@@ -213,16 +201,13 @@ fn rr3_up_switch(
 /// 引导配置原子落盘：失败文案点名已上膛与核对路径。
 fn rr3_up_store(a: &Rr3UpArgs, active: Rr3Slot, out: &str) -> Result<(), (String, ExitCode)> {
     bootconf::rr3_bootconf_store(Path::new(&a.bootconf), out).map_err(|e| {
-        (
-            format!(
-                "槽位已写入且已上膛，但引导配置落盘失败：{e}——引导可能仍指 {}；重启前先核对 {}，可重试 switch {} --bootconf {}",
-                active.rr3_slot_label(),
-                a.bootconf,
-                a.slot.rr3_slot_label(),
-                a.bootconf
-            ),
-            ExitCode::from(1),
-        )
+        rr3_fail(format!(
+            "槽位已写入且已上膛，但引导配置落盘失败：{e}——引导可能仍指 {}；重启前先核对 {}，可重试 switch {} --bootconf {}",
+            active.rr3_slot_label(),
+            a.bootconf,
+            a.slot.rr3_slot_label(),
+            a.bootconf
+        ))
     })
 }
 

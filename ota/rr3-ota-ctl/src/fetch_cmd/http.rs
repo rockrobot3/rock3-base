@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use crate::args::rr3_use;
+use crate::args::{rr3_fail, rr3_use};
 
 /// 在线命令统一结果型（业务/IO 错 exit 1，用法错 exit 2）。
 pub(super) type Rr3Res<T> = Result<T, (String, ExitCode)>;
@@ -25,11 +25,6 @@ pub(super) const RR3_FETCH_TEXT_MAX: u64 = 64 * 1024;
 const RR3_FETCH_CONNECT_SECS: u64 = 15;
 /// 单次读超时（流式下载按块续读）。
 const RR3_FETCH_READ_SECS: u64 = 60;
-
-/// 业务/IO 失败（exit 1）。
-pub(super) fn rr3_fail(msg: String) -> (String, ExitCode) {
-    (msg, ExitCode::from(1))
-}
 
 /// URL 形制判据：http/https 且不含空白/控制字符。
 fn rr3_url_ok(raw: &str) -> bool {

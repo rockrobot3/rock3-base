@@ -62,6 +62,11 @@ pub(crate) fn rr3_use(e: String) -> (String, ExitCode) {
     (format!("{e}\n{RR3_USAGE}"), ExitCode::from(2))
 }
 
+/// 业务/校验失败统一出口（退出码 1；与用法错 [`rr3_use`] 的 2 区分）。
+pub(crate) fn rr3_fail(msg: String) -> (String, ExitCode) {
+    (msg, ExitCode::from(1))
+}
+
 /// 分离式 `--<flag> <值>` 取值：整参缺席按 `why` 点名，有 flag 无值当场点名。
 pub(crate) fn rr3_val_arg(args: &[String], flag: &str, why: &str) -> Result<String, String> {
     match rr3_opt_arg(args, flag)? {

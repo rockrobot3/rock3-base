@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use crate::args::{rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
 
 mod verify;
 
@@ -82,7 +82,7 @@ pub(crate) fn rr3_cmd_manifest(args: &[String]) -> Result<String, (String, ExitC
     let a = rr3_manifest_args(args)?;
     let seed = rr3_read_seed(&a.key)?;
     let (sha256, bytes) = sign::rr3_image_digest(&a.image)
-        .map_err(|e| (format!("拒绝生成 manifest：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝生成 manifest：{e}")))?;
     let image_name = rr3_image_name(&a.image)?;
     let m = sign::Rr3OtaManifest {
         kind: sign::RR3_OTA_KIND_ROOTFS,
@@ -96,7 +96,7 @@ pub(crate) fn rr3_cmd_manifest(args: &[String]) -> Result<String, (String, ExitC
     };
     let text = sign::rr3_manifest_render(&m);
     sign::rr3_manifest_parse(text.as_bytes())
-        .map_err(|e| (format!("拒绝生成 manifest：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝生成 manifest：{e}")))?;
     rr3_write_atomic(&a.out, text.as_bytes())?;
     Ok(format!(
         "manifest 已生成：{}（image={image_name} bytes={bytes} sha256={} key_id={}）",
@@ -112,12 +112,7 @@ fn rr3_image_name(image: &Path) -> Result<String, (String, ExitCode)> {
         .file_name()
         .and_then(|s| s.to_str())
         .map(str::to_string)
-        .ok_or_else(|| {
-            (
-                format!("镜像路径没有合法文件名：{image:?}"),
-                ExitCode::from(1),
-            )
-        })
+        .ok_or_else(|| rr3_fail(format!("镜像路径没有合法文件名：{image:?}")))
 }
 
 /// sign 的参数面（三个必填；解析与执行分离，主流程只做校验与落盘）。
@@ -149,19 +144,16 @@ pub(crate) fn rr3_cmd_sign(args: &[String]) -> Result<String, (String, ExitCode)
     let a = rr3_sign_args(args)?;
     let bytes = rr3_read_bytes(&a.manifest, "manifest")?;
     let m = sign::rr3_manifest_parse(&bytes)
-        .map_err(|e| (format!("拒绝签名：manifest 非法：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝签名：manifest 非法：{e}")))?;
     let seed = rr3_read_seed(&a.key)?;
     let pubkey = sign::rr3_pubkey(&seed);
     let key_id = sign::rr3_key_id(&pubkey);
     if key_id != m.key_id {
-        return Err((
-            format!(
-                "拒绝签名：manifest key_id={} 与私钥派生 key_id={} 不一致",
-                sign::rr3_hex_encode(&m.key_id),
-                sign::rr3_hex_encode(&key_id)
-            ),
-            ExitCode::from(1),
-        ));
+        return Err(rr3_fail(format!(
+            "拒绝签名：manifest key_id={} 与私钥派生 key_id={} 不一致",
+            sign::rr3_hex_encode(&m.key_id),
+            sign::rr3_hex_encode(&key_id)
+        )));
     }
     let sig = sign::rr3_sign(&bytes, &seed);
     let sig_hex = sign::rr3_hex_encode(&sig);
@@ -288,7 +280,7 @@ pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCo
     // 原样再解析一次已验签的 manifest：install 的临时件复核要拿它做摘要判据，
     // 不是第二次验签（验签与策略已在上一步一次完成）。
     let m = sign::rr3_manifest_parse(&c.manifest)
-        .map_err(|e| (format!("manifest 非法：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("manifest 非法：{e}")))?;
     rr3_install_file(&c.image, &target, &m)?;
     Ok(format!(
         "安装完成：{} → {}（version={} bytes={} key_id={}；目标为 staging 文件，槽位写入走 upgrade）",
@@ -305,25 +297,22 @@ pub(crate) fn rr3_cmd_install(args: &[String]) -> Result<String, (String, ExitCo
 /// 安装前置门：源≠目标、目标若存在须为普通文件、父目录必须存在。
 fn rr3_install_precheck(src: &Path, target: &Path) -> Result<(), (String, ExitCode)> {
     if src == target {
-        return Err(("拒绝安装：源镜像与目标路径相同".into(), ExitCode::from(1)));
+        return Err(rr3_fail("拒绝安装：源镜像与目标路径相同".into()));
     }
     if let Ok(md) = std::fs::symlink_metadata(target) {
         if !md.file_type().is_file() {
-            return Err((
-                format!(
-                    "拒绝安装：目标 {} 不是普通文件或为符号链接（块设备/槽位写入走 upgrade）",
-                    target.display()
-                ),
-                ExitCode::from(1),
-            ));
+            return Err(rr3_fail(format!(
+                "拒绝安装：目标 {} 不是普通文件或为符号链接（块设备/槽位写入走 upgrade）",
+                target.display()
+            )));
         }
     }
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     if !parent.is_dir() {
-        return Err((
-            format!("拒绝安装：目标目录不存在 {}", parent.display()),
-            ExitCode::from(1),
-        ));
+        return Err(rr3_fail(format!(
+            "拒绝安装：目标目录不存在 {}",
+            parent.display()
+        )));
     }
     Ok(())
 }
@@ -342,7 +331,7 @@ fn rr3_install_file(
     let tmp = parent.join(format!(".{name}.{}.rr3-install", std::process::id()));
     let cleanup = |e: String| {
         let _ = std::fs::remove_file(&tmp);
-        (e, ExitCode::from(1))
+        rr3_fail(e)
     };
     let mut src_f = rr_ipc::read::rr3_open_regular(src)
         .map_err(|e| cleanup(format!("打开源镜像 {} 失败：{e}", src.display())))?;
@@ -356,13 +345,10 @@ fn rr3_install_file(
     // 目录项落盘走 rr-ipc 的单一机制；这里选**严格策略**：staging 的用途就是
     // 掉电后仍在，目录 fsync 失败就不能把"已安装"报成成功。
     rr_ipc::persist::rr3_sync_dir(target).map_err(|e| {
-        (
-            format!(
-                "目录 fsync 失败（{}）：{e}——rename 已生效，但断电后目录项可能丢失",
-                parent.display()
-            ),
-            ExitCode::from(1),
-        )
+        rr3_fail(format!(
+            "目录 fsync 失败（{}）：{e}——rename 已生效，但断电后目录项可能丢失",
+            parent.display()
+        ))
     })
 }
 

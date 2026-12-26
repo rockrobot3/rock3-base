@@ -10,6 +10,8 @@ use std::process::ExitCode;
 use rr_ota::bootconf;
 use rr_ota::Rr3Slot;
 
+use crate::args::rr3_fail;
+
 use super::rr3_up_deny;
 
 /// cmdline 读取上界（内核启动行很短，16 KiB 已远大于实际）。
@@ -89,24 +91,16 @@ fn rr3_up_cmdline_meta(_file: &std::fs::File, path: &Path) -> Result<(), String>
 fn rr3_cmd_read(file: std::fs::File, path: &Path) -> Result<String, (String, ExitCode)> {
     let mut buf = Vec::new();
     let mut src = file.take(RR3_CMDLINE_MAX + 1);
-    src.read_to_end(&mut buf).map_err(|e| {
-        (
-            format!("读 cmdline {} 失败：{e}", path.display()),
-            ExitCode::from(1),
-        )
-    })?;
+    src.read_to_end(&mut buf)
+        .map_err(|e| rr3_fail(format!("读 cmdline {} 失败：{e}", path.display())))?;
     if buf.len() as u64 > RR3_CMDLINE_MAX {
-        return Err((
-            format!("cmdline {} 超过上界 {RR3_CMDLINE_MAX}B", path.display()),
-            ExitCode::from(1),
-        ));
+        return Err(rr3_fail(format!(
+            "cmdline {} 超过上界 {RR3_CMDLINE_MAX}B",
+            path.display()
+        )));
     }
-    String::from_utf8(buf).map_err(|e| {
-        (
-            format!("cmdline {} 非 UTF-8：{e}", path.display()),
-            ExitCode::from(1),
-        )
-    })
+    String::from_utf8(buf)
+        .map_err(|e| rr3_fail(format!("cmdline {} 非 UTF-8：{e}", path.display())))
 }
 
 /// 读 cmdline 定运行槽（权威来源；先过来源校验，rr_factory 运行态由写槽门拒绝）。

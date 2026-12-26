@@ -11,7 +11,7 @@ use rr_ota::bootconf;
 use rr_ota::bootenv;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_use, rr3_val_arg};
 
 /// 引导配置/env 配置的上界（64 KiB）：两者都是行级短文本，超界即误指或坏档。
 pub(crate) const RR3_CFG_FILE_MAX: u64 = 64 * 1024;
@@ -59,7 +59,7 @@ pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String
 pub(crate) fn rr3_cmd_switch(target: Rr3Slot, path: &Path) -> Result<String, (String, ExitCode)> {
     let (text, from) = rr3_conf_slot(path, "拒绝切换")?;
     let out = bootconf::rr3_bootconf_switch(&text, target)
-        .map_err(|e| (format!("拒绝切换：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝切换：{e}")))?;
     rr3_conf_store(path, &out)?;
     Ok(format!(
         "引导配置已改写：root=LABEL={} → {}（持久切换，重启后生效）",
@@ -72,7 +72,7 @@ pub(crate) fn rr3_cmd_switch(target: Rr3Slot, path: &Path) -> Result<String, (St
 fn rr3_cmd_factory(path: &Path) -> Result<String, (String, ExitCode)> {
     let (text, from) = rr3_conf_slot(path, "拒绝恢复出厂")?;
     let out = bootconf::rr3_bootconf_factory(&text)
-        .map_err(|e| (format!("拒绝恢复出厂：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝恢复出厂：{e}")))?;
     rr3_conf_store(path, &out)?;
     Ok(format!(
         "引导配置已改写：root=LABEL={} → rr_factory（一次性出厂引导，重启后生效；rr_factory 分区本体不写）",
@@ -84,20 +84,15 @@ fn rr3_cmd_factory(path: &Path) -> Result<String, (String, ExitCode)> {
 fn rr3_conf_slot(path: &Path, why: &str) -> Result<(String, Rr3Slot), (String, ExitCode)> {
     // 批832：读面机制收口到 `rr_ipc::read`（与密钥/签名面同一入口）。
     let text = rr_ipc::read::rr3_text_read(path, RR3_CFG_FILE_MAX)
-        .map_err(|e| (format!("读引导配置 {path:?} 失败: {e}"), ExitCode::from(1)))?;
-    let from = bootconf::rr3_bootconf_slot(&text)
-        .map_err(|e| (format!("{why}：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("读引导配置 {path:?} 失败: {e}")))?;
+    let from = bootconf::rr3_bootconf_slot(&text).map_err(|e| rr3_fail(format!("{why}：{e}")))?;
     Ok((text, from))
 }
 
 /// 原子写回引导配置（失败点名路径与原因）。
 fn rr3_conf_store(path: &Path, out: &str) -> Result<(), (String, ExitCode)> {
-    bootconf::rr3_bootconf_store(path, out).map_err(|e| {
-        (
-            format!("引导配置 {path:?} 原子落盘失败: {e}"),
-            ExitCode::from(1),
-        )
-    })
+    bootconf::rr3_bootconf_store(path, out)
+        .map_err(|e| rr3_fail(format!("引导配置 {path:?} 原子落盘失败: {e}")))
 }
 
 /// rollback：arm 上膛 / ok 解除（`rock3-docs/design/分区布局与OTA槽位.md` 标准序第 4/6 步）。
@@ -182,14 +177,13 @@ fn rr3_env_mutate(
     f: impl FnOnce(&mut bootenv::Rr3BootEnv) -> Result<(), String>,
 ) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
     // 单写者保护（M6）：读-改-写全程持跨进程锁，另一写者立即失败不覆盖。
-    let _lock =
-        bootenv::rr3_env_lock(cfg).map_err(|e| (format!("{act}：{e}"), ExitCode::from(1)))?;
+    let _lock = bootenv::rr3_env_lock(cfg).map_err(|e| rr3_fail(format!("{act}：{e}")))?;
     let dev = rr3_env_dev(cfg)?;
-    let mut env = bootenv::rr3_env_read(&dev)
-        .map_err(|e| (format!("{act}：读 env 区失败：{e}"), ExitCode::from(1)))?;
-    f(&mut env).map_err(|e| (format!("拒绝{act}：{e}"), ExitCode::from(1)))?;
+    let mut env =
+        bootenv::rr3_env_read(&dev).map_err(|e| rr3_fail(format!("{act}：读 env 区失败：{e}")))?;
+    f(&mut env).map_err(|e| rr3_fail(format!("拒绝{act}：{e}")))?;
     bootenv::rr3_env_write(&dev, &env)
-        .map_err(|e| (format!("{act}：写回 env 区失败：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("{act}：写回 env 区失败：{e}")))?;
     Ok(dev)
 }
 
@@ -201,19 +195,16 @@ fn rr3_env_mutate(
 pub(crate) fn rr3_env_dev(cfg: &Path) -> Result<bootenv::Rr3EnvDev, (String, ExitCode)> {
     // 批832：env 配置读入走同一带帽入口（多副本布局拒逻辑不变）。
     let text = rr_ipc::read::rr3_text_read(cfg, RR3_CFG_FILE_MAX)
-        .map_err(|e| (format!("读 env 配置 {cfg:?} 失败: {e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("读 env 配置 {cfg:?} 失败: {e}")))?;
     let mut devs = bootenv::rr3_env_cfg_parse(&text)
-        .map_err(|e| (format!("拒绝 env 配置 {cfg:?}：{e}"), ExitCode::from(1)))?;
+        .map_err(|e| rr3_fail(format!("拒绝 env 配置 {cfg:?}：{e}")))?;
     if devs.len() > 1 {
-        return Err((
-            format!(
-                "拒绝 env 配置 {cfg:?}：共 {} 条（冗余双份 env 布局），本工具只实现单份整区写——\
-                 多副本写未落地前继续会假绿（U-Boot 可能读另一份）；请改用 U-Boot 的 \
-                 fw_setenv/fw_printenv，或核对/改为单份布局后再试",
-                devs.len()
-            ),
-            ExitCode::from(1),
-        ));
+        return Err(rr3_fail(format!(
+            "拒绝 env 配置 {cfg:?}：共 {} 条（冗余双份 env 布局），本工具只实现单份整区写——\
+             多副本写未落地前继续会假绿（U-Boot 可能读另一份）；请改用 U-Boot 的 \
+             fw_setenv/fw_printenv，或核对/改为单份布局后再试",
+            devs.len()
+        )));
     }
     Ok(devs.remove(0))
 }

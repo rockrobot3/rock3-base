@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use rr_ota::sign;
 
-use crate::args::{rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
+use crate::args::{rr3_fail, rr3_flag, rr3_opt_arg, rr3_use, rr3_val_arg};
 use crate::sign_cmd::{rr3_check_pkg, rr3_downgrade_ok, rr3_key_src, Rr3Checked, Rr3VerifyArgs};
 use crate::upgrade_cmd::{
     rr3_up_active, rr3_up_args, rr3_up_conf, rr3_up_confirm, rr3_up_exec, Rr3UpArgs,
