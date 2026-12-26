@@ -205,17 +205,16 @@ pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> 
                 // 汇总——节流只压打印，不压真实次数。
                 rr3_lock(&ctx.shared)
                     .rr3_reg_ctr_bump(crate::counters::RR3_COUNTERS_REFUSED_KEY, 1);
-                if let Some(line) = gate.rr3_refuse_note(Instant::now(), live_n, RR3_MAX_CONNS) {
-                    rr3_log(&line);
-                }
+                gate.rr3_refuse_note(Instant::now(), live_n, RR3_MAX_CONNS)
+                    .inspect(|line| rr3_log(line));
                 thread::sleep(RR3_FULL_BACKOFF);
             }
             // accept 失败：日志按窗口节流，退避固定 200ms——持续 EMFILE/ENFILE 时
             // 逐次打印会以 5 行/秒写穿同步日志（拒连路径同样理由已有节流）。
             Rr3AcceptGain::Retry(err) => {
-                if let Some(line) = err_gate.rr3_accept_err_note(Instant::now(), &err) {
-                    rr3_log(&line);
-                }
+                err_gate
+                    .rr3_accept_err_note(Instant::now(), &err)
+                    .inspect(|line| rr3_log(line));
                 thread::sleep(RR3_ACCEPT_ERR_BACKOFF);
             }
         }
