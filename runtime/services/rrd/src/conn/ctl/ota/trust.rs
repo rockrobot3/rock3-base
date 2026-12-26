@@ -123,16 +123,15 @@ fn rr3_text_chk(key: &str, val: &str) -> Rr3OtaRes<()> {
     Ok(())
 }
 
-/// 信任面环境读口（单一裁决）：未设 → 空串；非 UTF-8 → 点名后按未设（fail-closed
-/// 空表，不静默误报「装配数据未注入」）。
+/// 信任面环境读口（单一裁决，UTF-8 判定收口到 `rr_ipc::rr3_env_utf8`）：未设 →
+/// 空串；非 UTF-8 → 点名后按未设（fail-closed 空表，不静默误报「装配数据未注入」）。
 fn rr3_env_raw(name: &str, raw: Option<std::ffi::OsString>) -> String {
-    let Some(os) = raw else {
-        return String::new();
-    };
-    os.into_string().unwrap_or_else(|_| {
-        eprintln!("环境变量 {name} 已设置但非 UTF-8（按未注入处理，fail-closed 拒）");
-        String::new()
-    })
+    rr_ipc::rr3_env_utf8(name, raw)
+        .unwrap_or_else(|e| {
+            eprintln!("{e}（按未注入处理，fail-closed 空表）");
+            None
+        })
+        .unwrap_or_default()
 }
 
 /// 环境变量路径表（冒号分隔；空项丢弃）。
