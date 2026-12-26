@@ -78,25 +78,25 @@ pub fn rr3_domain_apply(
     let lines: Vec<String> = text.lines().map(str::to_string).collect();
     let heads = rr3_domain_heads(&lines);
     let matched = rr3_domain_spans(&lines, &heads, domain);
-    match matched.len() {
-        0 => Err(format!(
+    let (s, e) = *matched.first().ok_or_else(|| {
+        format!(
             "域 {domain:?} 不在 [[supplies.domain]] 在册（缺域拒——新域是契约事件，不经写口注册）"
-        )),
-        1 => {
-            let (s, e) = matched[0];
-            let mut out = lines;
-            for (key, new_raw) in updates {
-                // 替换限定在命中块行范围内——全文本替换依赖"域块键名不在他处出现"
-                // 的隐式前提，不依赖（批N22 件一 self-review 修正）
-                rr3_key_line_replace(&mut out[s..e], key, new_raw)
-                    .map_err(|e| format!("域 {domain:?} 键行手术拒: {e}"))?;
-            }
-            Ok(out.join("\n") + if text.ends_with('\n') { "\n" } else { "" })
-        }
-        n => Err(format!(
-            "域名 {domain:?} 命中 {n} 个 [[supplies.domain]] 块（装载期域名唯一判据破，档已病），拒绝手术"
-        )),
+        )
+    })?;
+    if matched.len() > 1 {
+        return Err(format!(
+            "域名 {domain:?} 命中 {} 个 [[supplies.domain]] 块（装载期域名唯一判据破，档已病），拒绝手术",
+            matched.len()
+        ));
     }
+    let mut out = lines;
+    for (key, new_raw) in updates {
+        // 替换限定在命中块行范围内——全文本替换依赖"域块键名不在他处出现"
+        // 的隐式前提，不依赖（批N22 件一 self-review 修正）
+        rr3_key_line_replace(&mut out[s..e], key, new_raw)
+            .map_err(|e| format!("域 {domain:?} 键行手术拒: {e}"))?;
+    }
+    Ok(out.join("\n") + if text.ends_with('\n') { "\n" } else { "" })
 }
 
 /// 块头行扫描（两段式之一）：`[` 起头行收序号，`[[supplies.domain]]` 精确等值
