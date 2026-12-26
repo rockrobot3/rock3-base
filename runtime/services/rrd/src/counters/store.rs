@@ -102,11 +102,15 @@ pub fn rr3_counters_load(path: &Path) -> (BTreeMap<String, u64>, Option<String>)
 fn rr3_counters_text(path: &Path) -> Result<String, Option<String>> {
     match crate::read::rr3_text_read(path, RR3_CTR_FILE_MAX) {
         Ok(t) => Ok(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(None),
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            Err(Some(format!("{COUNTERS_FILE} 读失败（{e}），按坏档起空账")))
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                return Err(None);
+            }
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                return Err(Some(format!("{COUNTERS_FILE} 读失败（{e}），按坏档起空账")));
+            }
+            Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}")))
         }
-        Err(e) => Err(Some(format!("读 {COUNTERS_FILE} 失败: {e}"))),
     }
 }
 
@@ -116,14 +120,11 @@ fn rr3_counters_text(path: &Path) -> Result<String, Option<String>> {
 fn rr3_counters_parse(text: &str) -> (BTreeMap<String, u64>, Option<String>) {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => rr3_ctr_rows(map),
-        other => (
+        _ => (
             BTreeMap::new(),
             Some(format!(
                 "{COUNTERS_FILE} 不是 JSON 对象，按空表起账（读到 {} 字节）",
-                {
-                    let _ = other;
-                    text.len()
-                }
+                text.len()
             )),
         ),
     }

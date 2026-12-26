@@ -49,14 +49,18 @@ impl RrdRegistry {
     /// 运维动作，日志不得再把它们合成一句。换代优先于判死——名字已被新实例接替时，
     /// 读日志的人先要知道"现在是谁"。
     pub fn rr3_reg_pub_gate(&self, name: &str, src_task: u64) -> Result<(), Rr3Stale> {
-        match self.modules.get(name) {
-            None => Err(Rr3Stale::Absent),
-            Some(e) if e.src_task != src_task => Err(Rr3Stale::Replaced {
+        let Some(e) = self.modules.get(name) else {
+            return Err(Rr3Stale::Absent);
+        };
+        if e.src_task != src_task {
+            return Err(Rr3Stale::Replaced {
                 live_task: e.src_task,
-            }),
-            Some(e) if e.phase == Rr3Phase::Failed => Err(Rr3Stale::Failed),
-            Some(_) => Ok(()),
+            });
         }
+        if e.phase == Rr3Phase::Failed {
+            return Err(Rr3Stale::Failed);
+        }
+        Ok(())
     }
 
     /// 投给除 `exclude_task` 外的所有**活**连接；返回成功入队数。接收者已 drop 不算错。
