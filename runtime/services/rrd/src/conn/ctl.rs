@@ -292,6 +292,26 @@ mod tests {
         assert_eq!(keys.len(), arms.len(), "分派表不得有重复键");
     }
 
+    /// reboot 解锁环境裁决：未设/非 1 保持锁定；坏 UTF-8 点名拒（不静默当未设）。
+    #[test]
+    fn reboot_env_bad_named() {
+        use std::ffi::OsString;
+        assert!(super::reboot::rr3_reboot_env(None).unwrap().is_none());
+        assert!(super::reboot::rr3_reboot_env(Some(OsString::from("1")))
+            .unwrap()
+            .is_some());
+        assert!(super::reboot::rr3_reboot_env(Some(OsString::from("0")))
+            .unwrap()
+            .is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let e =
+                super::reboot::rr3_reboot_env(Some(OsString::from_vec(vec![0xff]))).unwrap_err();
+            assert!(e.contains("RR3_REBOOT_OK") && e.contains("非 UTF-8"), "{e}");
+        }
+    }
+
     /// 应答体两分支的线形：Ok 出 `result` 信封、Err 出 `error` 信封，id 原样回传。
     /// e2e 只覆盖"臂成功"与"参数坏形被拒"两路；ctl 臂自身的 Err（如 logs 超帽）
     /// 线上难构造——这里直接钉构造器，两个 builders 被对调时单测即红。
