@@ -261,6 +261,27 @@ fn axis_dir_symlink_rej() {
     );
 }
 
+/// 轴档案目录不可读（无读权限）不得当"无副本"放行：同 pin 唯一性门无法核，
+/// fail-closed 拒写（此前 `read_dir().ok()?` 静默当无副本，写会绕开副本门）。
+#[test]
+fn axis_dir_unreadable_rej() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("dirnoread");
+    let profile = root.profile();
+    let candidate = root.write_candidate(&candidate_text(90));
+    let axis = root.axis_dir();
+    std::fs::create_dir_all(&axis).unwrap();
+    let mut perm = std::fs::metadata(&axis).unwrap().permissions();
+    perm.set_mode(0o300);
+    std::fs::set_permissions(&axis, perm).unwrap();
+    let e = rr3_axis_write_run(&args_of(&profile, &candidate)).expect_err("不可读目录必须拒写");
+    let mut back = std::fs::metadata(&axis).unwrap().permissions();
+    back.set_mode(0o700);
+    std::fs::set_permissions(&axis, back).unwrap();
+    assert!(e.contains("读轴档案目录") && e.contains("拒写"), "{e}");
+    assert!(!root.target().exists(), "不可读目录下不许落档案");
+}
+
 /// 超界候选档案按坏档拒（批818）：判据面先拒，目标位一个字节都不动
 #[test]
 fn candidate_oversize_rej() {

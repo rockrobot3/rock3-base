@@ -263,7 +263,9 @@ fn rr3_aw_dup_msg(p: &Path, target: &Path, file: &Rr3AxisFile) -> String {
     )
 }
 
-/// 拒绝面 b：同 pin 异名副本不制造（boot 链恰一份合法才投影；装载红散件不越权判）
+/// 拒绝面 b：同 pin 异名副本不制造（boot 链恰一份合法才投影；装载红散件不越权判）。
+/// 目录不存在 = 尚无副本；目录读不到 / 条目读失败 = 无法核副本，fail-closed 拒写
+/// （此前 `read_dir().ok()?` 与 `flatten()` 静默当无副本，会在不可读目录上绕开本门）。
 #[cfg(unix)]
 fn rr3_aw_duplicates(
     axis_dir: &Path,
@@ -272,24 +274,25 @@ fn rr3_aw_duplicates(
     file: &Rr3AxisFile,
     pin_ids: &BTreeSet<String>,
 ) -> Result<(), String> {
-    if let Some(msg) = rr3_aw_scan(axis_dir, machine, target, file, pin_ids) {
-        return Err(msg);
+    if !axis_dir.exists() {
+        return Ok(());
+    }
+    let entries = std::fs::read_dir(axis_dir).map_err(|e| rr3_aw_dir_err(axis_dir, &e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| rr3_aw_dir_err(axis_dir, &e))?;
+        if let Some(msg) = rr3_aw_same_pin(&entry.path(), machine, target, file, pin_ids) {
+            return Err(msg);
+        }
     }
     Ok(())
 }
 
-/// 扫 axis/ 目录：本机前缀档案中首个同 pin 副本即交出拒写原因（目录读不到 = 无副本可判）。
-fn rr3_aw_scan(
-    axis_dir: &Path,
-    machine: &str,
-    target: &Path,
-    file: &Rr3AxisFile,
-    pin_ids: &BTreeSet<String>,
-) -> Option<String> {
-    let entries = std::fs::read_dir(axis_dir).ok()?;
-    entries
-        .flatten()
-        .find_map(|e| rr3_aw_same_pin(&e.path(), machine, target, file, pin_ids))
+/// 轴档案目录读失败文案（副本门无法核，点名拒写与病灶路径）。
+fn rr3_aw_dir_err(axis_dir: &Path, e: &std::io::Error) -> String {
+    format!(
+        "读轴档案目录 {} 失败（无法核同 pin 副本，拒写）: {e}",
+        axis_dir.display()
+    )
 }
 
 /// 原子落盘（tmp→fsync→rename 唯一写路径）并回显写入路径与档案要点
