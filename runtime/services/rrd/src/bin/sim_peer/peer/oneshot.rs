@@ -27,11 +27,9 @@ pub(super) fn rr3_peer_once(stream: &mut UnixStream, task: u64, text: &str) -> R
 pub(super) fn rr3_peer_call(stream: &mut UnixStream, task: u64) -> Result<(), String> {
     let topic = rr3_peer_env("RR3_SIM_PEER_CALL_TOPIC")
         .ok_or_else(|| "call_once 需要 RR3_SIM_PEER_CALL_TOPIC".to_string())?;
-    let args: Value = match rr3_peer_env("RR3_SIM_PEER_CALL_ARGS") {
-        Some(s) => serde_json::from_str(&s)
-            .map_err(|e| format!("RR3_SIM_PEER_CALL_ARGS 不是合法 JSON: {e}"))?,
-        None => Value::Null,
-    };
+    let args: Value = rr3_peer_env("RR3_SIM_PEER_CALL_ARGS").map_or(Ok(Value::Null), |s| {
+        serde_json::from_str(&s).map_err(|e| format!("RR3_SIM_PEER_CALL_ARGS 不是合法 JSON: {e}"))
+    })?;
     rr3_send(
         stream,
         Rr3PayloadType::Request,
