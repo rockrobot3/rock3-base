@@ -22,6 +22,8 @@ fn topics_toml() -> String {
 mod assemble;
 #[path = "contract/depends.rs"]
 mod depends;
+#[path = "contract/desc_keys.rs"]
+mod desc_keys;
 #[path = "contract/failopen.rs"]
 mod failopen;
 #[path = "contract/manifest.rs"]

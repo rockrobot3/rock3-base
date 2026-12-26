@@ -164,3 +164,28 @@ fn compose_fail_cause() {
         "无描述符无覆盖 = 空绑定（fail-closed 不回落某板）"
     );
 }
+
+/// 描述符 env 裁决（S49-199）：非 UTF-8 点名拒，不静默当未设；空串合法（空绑定）。
+#[test]
+fn bindings_env_named() {
+    assert_eq!(rr3_bindings_env(None).unwrap(), None);
+    assert_eq!(
+        rr3_bindings_env(Some(String::new().into()))
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+    let ok = rr3_bindings_env(Some("pwm_chip = \"0\"".into())).unwrap();
+    assert_eq!(ok.as_deref(), Some("pwm_chip = \"0\""));
+    #[cfg(unix)]
+    {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![0xff]);
+        let e = rr3_bindings_env(Some(bad)).unwrap_err();
+        assert!(
+            e.contains(RR3_HAL_BINDINGS_ENV) && e.contains("非 UTF-8"),
+            "{e}"
+        );
+    }
+}

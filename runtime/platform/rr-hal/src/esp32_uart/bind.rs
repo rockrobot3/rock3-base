@@ -17,7 +17,9 @@ use rr_ipc::{
 };
 use serde_json::{json, Map, Value};
 
-use crate::descriptor::{rr3_bindings_parse, Rr3HalBindings, RR3_HAL_BINDINGS_ENV};
+use crate::descriptor::{
+    rr3_bindings_env, rr3_bindings_parse, Rr3HalBindings, RR3_HAL_BINDINGS_ENV,
+};
 
 /// 轴 env 取值裁决：只认 `pan` / `tilt`（trim 后）。独立纯函数：裁决可单测。
 pub fn rr3_axis_parse(s: &str) -> Option<&'static str> {
@@ -84,7 +86,9 @@ pub(super) fn rr3_board_pins(m: &mut Map<String, Value>, b: &Rr3HalBindings) {
 ///   fail-closed，此处兜底点名不静默放行坏值）；
 /// - 三键全缺 = 无板侧配置可注（host 档描述符本就无板侧键）。
 pub(super) fn rr3_env_bindings() -> Option<Value> {
-    let text = std::env::var(RR3_HAL_BINDINGS_ENV).ok()?;
+    let text = rr3_bindings_env(std::env::var_os(RR3_HAL_BINDINGS_ENV))
+        .map_err(|e| eprintln!("rr-hal-esp32: {e}，跳过板侧绑定推送"))
+        .ok()??;
     let b = rr3_bindings_of(&text)?;
     rr3_board_payload(&b)
 }

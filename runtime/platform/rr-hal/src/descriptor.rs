@@ -16,6 +16,7 @@
 //! `ledc_*`/`i2s_*`/`cred_store` 等）不进派生集、不设 `RR3_HAL_*` 覆盖位。
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 
 use rr_ipc::{rr3_cred_store_parse, rr3_gpio_num_parse, Rr3BoardBindings};
 
@@ -341,10 +342,25 @@ pub fn rr3_env_override_map() -> BTreeMap<String, String> {
     m
 }
 
+/// 描述符 env 裁决（单一读点）：未设 → `Ok(None)`；已设但非 UTF-8 → 点名拒，
+/// 不静默当未设（旧 `.ok()` 把坏值折叠成"无描述符"，应急覆盖或空绑定顶替，
+/// 报错变成"缺键"而非"坏值"）。空串合法（= 空绑定，装配单未给 `[hardware]`）。
+pub fn rr3_bindings_env(raw: Option<OsString>) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str() else {
+        return Err(format!(
+            "环境变量 {RR3_HAL_BINDINGS_ENV} 已设置但非 UTF-8（拒绝当未设：描述符为底不可静默丢弃）"
+        ));
+    };
+    Ok(Some(s.to_string()))
+}
+
 /// 进程外壳：`RR3_HAL_BINDINGS` 描述符 + `RR3_HAL_*` 应急 env 一次合成生效绑定。
 /// 选择函数在 linux 分支调用它；`Err` 或键缺失 → 落占位后端显式回错（fail-closed）。
 pub fn rr3_bindings_eff() -> Result<Rr3HalBindings, String> {
-    let descriptor = std::env::var(RR3_HAL_BINDINGS_ENV).ok();
+    let descriptor = rr3_bindings_env(std::env::var_os(RR3_HAL_BINDINGS_ENV))?;
     rr3_bindings_compose(descriptor.as_deref(), &rr3_env_override_map())
 }
 
