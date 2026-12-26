@@ -49,13 +49,19 @@ impl Rr3OtaTrust {
 
     /// 按参数键校验值域：路径键验受控目录前缀，url 验 https+host 允许表。
     pub(super) fn rr3_val_chk(&self, key: &str, val: &str) -> Rr3OtaRes<()> {
+        let dirs = [
+            ("bootconf", &self.bootconf),
+            ("env", &self.env),
+            ("cmdline", &self.cmdline),
+            ("slot_dev", &self.slot_dev),
+            ("dev_dir", &self.slot_dev),
+        ];
+        if let Some((_, d)) = dirs.iter().find(|(k, _)| *k == key) {
+            return self.rr3_path_chk(key, val, d).map(|_| ());
+        }
         match key {
             "url" => self.rr3_url_chk(val),
-            "bootconf" => self.rr3_path_chk(key, val, &self.bootconf).map(|_| ()),
-            "env" => self.rr3_path_chk(key, val, &self.env).map(|_| ()),
-            "cmdline" => self.rr3_path_chk(key, val, &self.cmdline).map(|_| ()),
             "pub" | "pub_dir" => self.rr3_key_chk(key, val),
-            "slot_dev" | "dev_dir" => self.rr3_path_chk(key, val, &self.slot_dev).map(|_| ()),
             _ => rr3_text_chk(key, val),
         }
     }
