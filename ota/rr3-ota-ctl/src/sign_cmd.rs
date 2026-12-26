@@ -17,14 +17,18 @@ pub(crate) use verify::{rr3_check_pkg, Rr3Checked};
 
 /// 签名面子命令分派：keypub / manifest / sign / verify / install。
 pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String, ExitCode)> {
-    match cmd {
-        "keypub" => rr3_cmd_keypub(args),
-        "manifest" => rr3_cmd_manifest(args),
-        "sign" => rr3_cmd_sign(args),
-        "verify" => rr3_cmd_verify(args),
-        "install" => rr3_cmd_install(args),
-        other => Err(rr3_use(format!("未知签名子命令 {other:?}"))),
-    }
+    type SignCmd = fn(&[String]) -> Result<String, (String, ExitCode)>;
+    let table: [(&str, SignCmd); 5] = [
+        ("keypub", rr3_cmd_keypub),
+        ("manifest", rr3_cmd_manifest),
+        ("sign", rr3_cmd_sign),
+        ("verify", rr3_cmd_verify),
+        ("install", rr3_cmd_install),
+    ];
+    let Some((_, run)) = table.iter().find(|(name, _)| *name == cmd) else {
+        return Err(rr3_use(format!("未知签名子命令 {cmd:?}")));
+    };
+    run(args)
 }
 
 /// keypub：从种子派生公钥与 key_id（私钥不进任何输出）。
