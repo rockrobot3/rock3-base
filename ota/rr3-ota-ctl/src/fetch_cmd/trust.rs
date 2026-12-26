@@ -98,14 +98,13 @@ impl Rr3FetchTrust {
 
     /// 公钥路径：词法拒 `..` → 解析符号链接 → 受控密钥目录 + 对象自身形制校验。
     pub(super) fn rr3_key_chk(&self, key: &str, path: &Path) -> Rr3Res<()> {
-        let raw = path.to_string_lossy().into_owned();
-        let p = PathBuf::from(&raw);
-        if rr3_key_path_bad(&raw, &p) {
+        let raw = path.to_string_lossy();
+        if rr3_key_path_bad(&raw, path) {
             return Err(rr3_fail(format!(
                 "--{key} 路径 {raw} 非法（须绝对路径且不得含 .. 穿越分量）"
             )));
         }
-        let resolved = rr3_fetch_resolve(&p, key)?;
+        let resolved = rr3_fetch_resolve(path, key)?;
         let base = self.rr3_key_base(&resolved, key)?;
         self.rr3_key_meta(&base, &resolved, key)
     }

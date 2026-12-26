@@ -236,10 +236,7 @@ fn rr3_pin_chan_take(
 
 /// 通道占位键的前件：controller 非空且 channel 在场（缺席不占通道维，F-7）。
 fn rr3_chan_of(pin: &Rr3PinEntry) -> Option<i64> {
-    match (!pin.controller.is_empty(), pin.channel) {
-        (true, Some(ch)) => Some(ch),
-        _ => None,
-    }
+    pin.channel.filter(|_| !pin.controller.is_empty())
 }
 
 /// ③-b 双占点名（首占者与本次同一条 pin 不算）。
