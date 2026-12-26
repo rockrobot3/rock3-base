@@ -324,3 +324,29 @@ fn ota_no_trust() {
     assert_eq!(code, Rr3StatusCode::Invalid);
     assert!(msg.contains("为空"), "拒因: {msg}");
 }
+
+/// 工具路径环境裁决（S49-221）：未设/空串 → 装机缺省；非 UTF-8 点名拒（不静默落缺省）。
+#[test]
+fn ota_bin_env_bad_named() {
+    assert_eq!(rr3_ota_bin_of(None).unwrap(), "/usr/bin/rr3-ota-ctl");
+    assert_eq!(
+        rr3_ota_bin_of(Some("".into())).unwrap(),
+        "/usr/bin/rr3-ota-ctl"
+    );
+    assert_eq!(
+        rr3_ota_bin_of(Some("/opt/rr3-ota-ctl".into())).unwrap(),
+        "/opt/rr3-ota-ctl"
+    );
+    #[cfg(unix)]
+    {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![0xff, b'x']);
+        let (code, msg) = rr3_ota_bin_of(Some(bad)).unwrap_err();
+        assert_eq!(code, Rr3StatusCode::Invalid);
+        assert!(
+            msg.contains("RR3_OTA_CTL") && msg.contains("非 UTF-8"),
+            "{msg}"
+        );
+    }
+}

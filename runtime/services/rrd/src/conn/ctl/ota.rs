@@ -59,12 +59,27 @@ fn rr3_ota_err(msg: impl Into<String>) -> (Rr3StatusCode, String) {
     (Rr3StatusCode::Invalid, msg.into())
 }
 
+/// 工具路径裁决（单一读点）：默认装机路径；env `RR3_OTA_CTL` 非空覆盖；非 UTF-8
+/// 点名拒（不静默落装机路径：坏注入会调用到另一份 OTA 工具）。
+fn rr3_ota_bin_of(raw: Option<std::ffi::OsString>) -> Rr3OtaRes<String> {
+    let Some(os) = raw else {
+        return Ok("/usr/bin/rr3-ota-ctl".to_string());
+    };
+    let Some(s) = os.to_str() else {
+        return Err(rr3_ota_err(
+            "环境变量 RR3_OTA_CTL 已设置但非 UTF-8（拒绝回落装机工具路径）",
+        ));
+    };
+    Ok(if s.is_empty() {
+        "/usr/bin/rr3-ota-ctl".to_string()
+    } else {
+        s.to_string()
+    })
+}
+
 /// 工具路径：默认装机路径，env `RR3_OTA_CTL` 可覆盖（测试/排障）。
-fn rr3_ota_bin() -> String {
-    std::env::var("RR3_OTA_CTL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/bin/rr3-ota-ctl".to_string())
+fn rr3_ota_bin() -> Rr3OtaRes<String> {
+    rr3_ota_bin_of(std::env::var_os("RR3_OTA_CTL"))
 }
 
 /// 参数对象必须只含白名单键。
@@ -300,7 +315,7 @@ pub(super) fn rr3_ctl_ota(_ctx: &Rr3ConnCtx, params: &Value) -> Rr3OtaRes<Value>
     rr3_ota_confirm(params)?;
     let args = rr3_ota_args(params)?;
     rr3_ota_log_start(params);
-    let out = rr3_ota_spawn(&rr3_ota_bin(), &args)?;
+    let out = rr3_ota_spawn(&rr3_ota_bin()?, &args)?;
     rr3_ota_reply(out)
 }
 
