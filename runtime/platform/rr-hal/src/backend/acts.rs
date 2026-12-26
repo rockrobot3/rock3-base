@@ -27,7 +27,9 @@ fn rr3_servo_linux() -> Option<(Box<dyn Rr3PwmServo>, &'static str)> {
 fn rr3_servo_esp32() -> (Box<dyn Rr3PwmServo>, &'static str) {
     match rr3_periph_uart_path() {
         Some(p) => {
-            let axis = rr3_periph_axis();
+            let Some(axis) = rr3_periph_axis() else {
+                return (Box::new(Rr3UnavailableSource), RR3_BACKEND_PLACEHOLDER);
+            };
             let baud = rr3_periph_baud();
             (
                 Box::new(crate::esp32_uart::Rr3Esp32UartServo::rr3_esp32_servo_baud(
@@ -57,9 +59,13 @@ pub(super) fn rr3_periph_uart_path() -> Option<String> {
     if let Some(p) = rr3_periph_binding() {
         return Some(p);
     }
-    std::env::var(rr_periph_proto::consts::RR3_HAL_PERIPH_UART_ENV)
+    let name = rr_periph_proto::consts::RR3_HAL_PERIPH_UART_ENV;
+    crate::esp32_uart::rr3_periph_env(name, std::env::var_os(name))
+        .unwrap_or_else(|e| {
+            eprintln!("{e}，按未注入处理（舵机/音频/显示面落占位）");
+            None
+        })
         .map(|p| p.trim().to_string())
-        .ok()
         .filter(|p| !p.is_empty())
 }
 
@@ -71,21 +77,35 @@ fn rr3_periph_binding() -> Option<String> {
         .and_then(|b| b.periph_uart)
 }
 
-/// 舵机轴 env 裁决（只认 pan/tilt，缺省 [`rr_hal_api::RR3_PERIPH_AXIS_DEFAULT`]）。
+/// 舵机轴 env 裁决（只认 pan/tilt；未设/空/坏词 → 缺省轴；非 UTF-8 → 点名后
+/// 不猜轴（None，调用方落占位，不把坏注入当 pan 驱动））。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn rr3_periph_axis() -> &'static str {
-    std::env::var(crate::esp32_uart::RR3_HAL_PERIPH_AXIS_ENV)
-        .ok()
-        .and_then(|v| crate::esp32_uart::rr3_axis_parse(&v))
-        .unwrap_or(rr_hal_api::RR3_PERIPH_AXIS_DEFAULT)
+fn rr3_periph_axis() -> Option<&'static str> {
+    let name = crate::esp32_uart::RR3_HAL_PERIPH_AXIS_ENV;
+    match crate::esp32_uart::rr3_periph_env(name, std::env::var_os(name)) {
+        Ok(v) => Some(
+            v.as_deref()
+                .and_then(crate::esp32_uart::rr3_axis_parse)
+                .unwrap_or(rr_hal_api::RR3_PERIPH_AXIS_DEFAULT),
+        ),
+        Err(e) => {
+            eprintln!("{e}，不猜轴（舵机面落占位）");
+            None
+        }
+    }
 }
 
-/// 桥面波特 env 裁决（白名单在 rr-ipc；缺省 = 板固件同档 RR3_BRIDGE_BAUD）。
+/// 桥面波特 env 裁决（白名单在 rr-ipc；缺省 = 板固件同档 RR3_BRIDGE_BAUD；
+/// 非 UTF-8 点名后按缺省，不静默当未设）。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn rr3_periph_baud() -> u32 {
-    std::env::var(crate::esp32_uart::RR3_HAL_PERIPH_BAUD_ENV)
-        .ok()
-        .and_then(|v| crate::esp32_uart::rr3_baud_parse(&v))
+pub(super) fn rr3_periph_baud() -> u32 {
+    let name = crate::esp32_uart::RR3_HAL_PERIPH_BAUD_ENV;
+    let raw = crate::esp32_uart::rr3_periph_env(name, std::env::var_os(name)).unwrap_or_else(|e| {
+        eprintln!("{e}，按缺省波特率");
+        None
+    });
+    raw.as_deref()
+        .and_then(crate::esp32_uart::rr3_baud_parse)
         .unwrap_or(crate::esp32_uart::RR3_BRIDGE_BAUD)
 }
 

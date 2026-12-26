@@ -4,7 +4,7 @@
 use crate::{Rr3AudioSink, Rr3AudioSource, Rr3UnavailableSource};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::acts::rr3_periph_uart_path;
+use super::acts::{rr3_periph_baud, rr3_periph_uart_path};
 #[cfg(all(target_os = "linux", feature = "alsa"))]
 use super::selector::rr3_bindings_eff_log;
 use super::*;
@@ -154,10 +154,7 @@ fn rr3_src_esp32() -> Rr3SrcPick {
         );
         return rr3_src_na();
     };
-    let baud = std::env::var(crate::esp32_uart::RR3_HAL_PERIPH_BAUD_ENV)
-        .ok()
-        .and_then(|v| crate::esp32_uart::rr3_baud_parse(&v))
-        .unwrap_or(crate::esp32_uart::RR3_BRIDGE_BAUD);
+    let baud = rr3_periph_baud();
     let (src, producer) = crate::esp32audio::Rr3Esp32UartAudioSource::rr3_esp32_source_cmd(
         std::path::PathBuf::from(p),
         baud,
