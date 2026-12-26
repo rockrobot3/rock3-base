@@ -241,6 +241,19 @@ fn never_cancel_impl() {
 }
 
 #[test]
+fn quota_402_text() {
+    let e = Rr3CloudErr::Http {
+        status: 402,
+        class: Rr3HttpClass::Client,
+    };
+    assert_eq!(rr3_kind_of_cloud(&e), Rr3ErrKind::Quota);
+    assert!(!rr3_err_retryable(&e), "额度不足不重试");
+    let text = rr3_err_text(&e);
+    assert!(text.contains("额度不足"), "402 须点额度而非参数: {text}");
+    assert!(!text.contains("检查参数"), "402 不得误导查参数: {text}");
+}
+
+#[test]
 fn policy_asr_contract_delays() {
     let p = rr3_policy_asr();
     assert_eq!(p.max_attempts, 3);

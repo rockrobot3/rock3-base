@@ -281,6 +281,9 @@ fn rr3_class_row(c: Rr3HttpClass) -> (&'static str, &'static str) {
 }
 
 fn rr3_http_text(status: i32, class: Rr3HttpClass) -> String {
+    if status == 402 {
+        return "云 HTTP 402（额度不足：检查账户余额/配额）".to_string();
+    }
     let (name, hint) = rr3_class_row(class);
     format!("云 HTTP {status}（{name}：{hint}）")
 }
