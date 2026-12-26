@@ -43,16 +43,16 @@ pub fn rr3_req_parse(frame: &Rr3Frame) -> Result<Rr3PeriphRequest, String> {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let (topic, args) = match v.get("params") {
-        Some(p) => (
-            p.get("topic")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-            p.get("args").cloned().unwrap_or(Value::Null),
-        ),
-        None => (String::new(), Value::Null),
-    };
+    let params = v.get("params");
+    let topic = params
+        .and_then(|p| p.get("topic"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let args = params
+        .and_then(|p| p.get("args"))
+        .cloned()
+        .unwrap_or(Value::Null);
     Ok(Rr3PeriphRequest {
         id,
         method,

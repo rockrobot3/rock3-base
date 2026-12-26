@@ -98,37 +98,25 @@ pub const RR3_PARITY_EXPECTED: Rr3ParityOutputs = Rr3ParityOutputs {
 /// 真跑一轮（宿主与板上同一份代码）：各原语按输入序列过一遍，返回实际输出。
 pub fn rr3_parity_run() -> Rr3ParityOutputs {
     let mut gate = Rr3RateGate::rr3_gate_new(RR3_RATE_MIN_INTERVAL_MS);
-    let mut rate = [false; 8];
-    for (i, now) in RR3_RATE_NOW_MS.iter().enumerate() {
-        rate[i] = gate.rr3_gate_allow(*now);
-    }
+    let rate = core::array::from_fn(|i| gate.rr3_gate_allow(RR3_RATE_NOW_MS[i]));
     let mut edge = Rr3LowEdge::rr3_low_edge_new(RR3_LOW_THRESHOLD_MV);
-    let mut low = [false; 8];
-    for (i, mv) in RR3_LOW_VOLTAGES.iter().enumerate() {
-        low[i] = edge.rr3_low_edge_cross(*mv);
-    }
+    let low = core::array::from_fn(|i| edge.rr3_low_edge_cross(RR3_LOW_VOLTAGES[i]));
     let (_, need, _) = rr3_reflex_plan(&RR3_SAT_CFGS[0]);
     let mut det = Rr3SaturationDetector::rr3_detector_new(need);
-    let mut sat = [false; 6];
-    for (i, s) in RR3_SAT_WINDOWS.iter().enumerate() {
-        sat[i] = det.rr3_detector_feed(*s);
-    }
-    let mut plan = [(0u64, 0u32, 0u64); 3];
-    for (i, cfg) in RR3_SAT_CFGS.iter().enumerate() {
-        plan[i] = rr3_reflex_plan(cfg);
-    }
-    let mut wsat = [false; 3];
-    for (i, (ticks, expect)) in RR3_WSAT_TICKS.iter().enumerate() {
-        wsat[i] = rr3_reflex_saturated(*ticks, *expect);
-    }
-    let mut rhz = [0u64; 3];
-    for (i, (ticks, window)) in RR3_RHZ_CASES.iter().enumerate() {
-        rhz[i] = rr3_reflex_rate_hz(*ticks, *window);
-    }
-    let mut clamp = [0u16; 5];
-    for (i, (angle, lo, hi)) in RR3_CLAMP_CASES.iter().enumerate() {
-        clamp[i] = rr3_travel_clamp(*angle, *lo, *hi);
-    }
+    let sat = core::array::from_fn(|i| det.rr3_detector_feed(RR3_SAT_WINDOWS[i]));
+    let plan = core::array::from_fn(|i| rr3_reflex_plan(&RR3_SAT_CFGS[i]));
+    let wsat = core::array::from_fn(|i| {
+        let (ticks, expect) = RR3_WSAT_TICKS[i];
+        rr3_reflex_saturated(ticks, expect)
+    });
+    let rhz = core::array::from_fn(|i| {
+        let (ticks, window) = RR3_RHZ_CASES[i];
+        rr3_reflex_rate_hz(ticks, window)
+    });
+    let clamp = core::array::from_fn(|i| {
+        let (angle, lo, hi) = RR3_CLAMP_CASES[i];
+        rr3_travel_clamp(angle, lo, hi)
+    });
     Rr3ParityOutputs {
         rate,
         low,

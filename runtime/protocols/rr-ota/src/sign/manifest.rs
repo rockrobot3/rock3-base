@@ -205,17 +205,16 @@ fn rr3_image_name_check(s: &str) -> Result<(), String> {
     if s.len() > 128 {
         return Err(format!("image 名过长（{} > 128）", s.len()));
     }
+    let bad = |what: &str| format!("image {what}: {s:?}");
     let first = s.as_bytes()[0];
     if !first.is_ascii_alphanumeric() {
-        return Err(format!("image 必须以字母/数字开头: {s:?}"));
+        return Err(bad("必须以字母/数字开头"));
     }
     if s == "." || s.contains("..") {
-        return Err(format!("image 不得含 '..'（路径穿越）: {s:?}"));
+        return Err(bad("不得含 '..'（路径穿越）"));
     }
     if !s.bytes().all(rr3_image_byte) {
-        return Err(format!(
-            "image 只允许单一路径分量（字母/数字/'.'/'-'/'_'）: {s:?}"
-        ));
+        return Err(bad("只允许单一路径分量（字母/数字/'.'/'-'/'_'）"));
     }
     Ok(())
 }
