@@ -112,6 +112,28 @@ fn axis_two_present() {
     assert!(boot.axis_notes.is_empty(), "{:?}", boot.axis_notes);
 }
 
+/// 轴档案目录不可读不得安静当"无档案"：boot 仍降级放行，但 notes 须点名读目录失败。
+#[cfg(unix)]
+#[test]
+fn axis_dir_err_noted() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("axis-dir-err");
+    let p = root.write_profile("full.toml", GOOD);
+    root.write_axis(&p, "pan", &axis_text("act.axis.pwm.pan", true, "yes"));
+    let axis = root.dir.join("hardware/machines/axis");
+    std::fs::set_permissions(&axis, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let boot = boot_inputs(&p).expect("目录不可读仍降级放行（不拒 boot）");
+    std::fs::set_permissions(&axis, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(boot.axis_state.is_empty(), "读不到目录不得投影");
+    assert!(
+        boot.axis_notes
+            .iter()
+            .any(|n| n.contains("读轴档案目录") && n.contains("失败")),
+        "读目录失败必须点名进 notes: {:?}",
+        boot.axis_notes
+    );
+}
+
 /// 执行轴状态投影·轴读数与档案 instance 错配（批N3 件五）：装配单只挂 tilt
 /// pin、档案只有 tilt，轴读数 = 缺省 pan → 单份也对轴，"注入 tilt 行程、驱动
 /// pan 轴"是错配，宁可空串折保守缺省并点名。

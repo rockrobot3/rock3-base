@@ -34,7 +34,7 @@ pub(crate) fn rr3_axis_files_load(
     pin_ids: &BTreeSet<String>,
 ) -> (Vec<crate::axis::Rr3AxisFile>, Vec<String>) {
     let mut notes = Vec::new();
-    let files = rr3_axis_paths(axis_dir, machine);
+    let files = rr3_axis_paths(axis_dir, machine, &mut notes);
     let mut found = Vec::new();
     for f in &files {
         rr3_axis_file_take(f, pin_ids, &mut found, &mut notes);
@@ -42,16 +42,36 @@ pub(crate) fn rr3_axis_files_load(
     (found, notes)
 }
 
-/// axis 目录下的本机 `.toml` 档路径（读不到目录 = 零份），排序保确定性。
+/// axis 目录下的本机 `.toml` 档路径（目录不存在 = 安静零份；目录/条目读失败 =
+/// 零份并点名进 notes——不冒称"无档案"），排序保确定性。
 /// 共享 `rock3-hardware/machines/axis/` 后按文件名 `<machine>-` 前缀隔离：只取本机型的
 /// 轴档案（`<machine>-<axis>.toml`），别机档案不参与本机投影。
-fn rr3_axis_paths(axis_dir: &Path, machine: &str) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(axis_dir) else {
+fn rr3_axis_paths(axis_dir: &Path, machine: &str, notes: &mut Vec<String>) -> Vec<PathBuf> {
+    let rd = std::fs::read_dir(axis_dir);
+    let Ok(rd) = rd else {
+        let err = rd.err();
+        let why = err.as_ref().map(|e| e.to_string()).unwrap_or_default();
+        let missing = err.is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        (!missing).then(|| {
+            notes.push(format!(
+                "读轴档案目录 {} 失败（不注入轴状态）: {why}",
+                axis_dir.display()
+            ))
+        });
+        return Vec::new();
+    };
+    let entries = rd.collect::<Result<Vec<_>, _>>();
+    let Ok(entries) = entries else {
+        let why = entries.err().map(|e| e.to_string()).unwrap_or_default();
+        notes.push(format!(
+            "读轴档案目录 {} 条目失败（不注入轴状态）: {why}",
+            axis_dir.display()
+        ));
         return Vec::new();
     };
     let prefix = format!("{machine}-");
     let mut files: Vec<PathBuf> = entries
-        .flatten()
+        .into_iter()
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("toml"))
         .filter(|p| {
