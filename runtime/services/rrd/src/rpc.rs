@@ -91,7 +91,7 @@ impl Rr3RpcMethod {
     /// 名字 → 变体：核心四方法直配，ctl 族按 [`RR3_CTL_METHODS`] 反查
     /// [`Self::as_str`]（解析面不另立 ctl 字面表——两张字面表并存必漂移）。
     fn parse(s: &str) -> Option<Self> {
-        // 核心三方法查表（字面名 → 变体），ctl 族按 [`RR3_CTL_METHODS`] 反查
+        // 核心四方法：前三者查表、`rr3.call` 走 rr-bus 常量单臂；ctl 族按 [`RR3_CTL_METHODS`] 反查
         const CORE: [(&str, Rr3RpcMethod); 3] = [
             ("rr3.register", Rr3RpcMethod::Register),
             ("rr3.heartbeat", Rr3RpcMethod::Heartbeat),
@@ -126,22 +126,13 @@ pub fn rr3_rpc_parse(payload: &[u8]) -> Result<Rr3RpcRequest, (i32, String)> {
     let v: Value = rr3_rpc_body(payload)?;
     rr3_rpc_ver(&v)?;
     let Some(id) = v["id"].as_u64() else {
-        return Err((
-            Rr3StatusCode::Invalid as i32,
-            "缺 id（要求无符号整数）".to_string(),
-        ));
+        return Err(rr3_invalid("缺 id（要求无符号整数）"));
     };
     let Some(method_str) = v["method"].as_str() else {
-        return Err((
-            Rr3StatusCode::Invalid as i32,
-            "缺 method（要求字符串）".to_string(),
-        ));
+        return Err(rr3_invalid("缺 method（要求字符串）"));
     };
     let Some(method) = Rr3RpcMethod::parse(method_str) else {
-        return Err((
-            Rr3StatusCode::Invalid as i32,
-            format!("未知方法 {method_str}"),
-        ));
+        return Err(rr3_invalid(format!("未知方法 {method_str}")));
     };
     Ok(Rr3RpcRequest {
         id,
@@ -150,31 +141,24 @@ pub fn rr3_rpc_parse(payload: &[u8]) -> Result<Rr3RpcRequest, (i32, String)> {
     })
 }
 
+/// 上行 RPC 形制错统一出口：`Invalid` 状态码 + 点名文案（码值转换单点）。
+fn rr3_invalid(msg: impl Into<String>) -> (i32, String) {
+    (Rr3StatusCode::Invalid as i32, msg.into())
+}
+
 /// 协议版本门：jsonrpc 必须等于 "2.0"。
 fn rr3_rpc_ver(v: &Value) -> Result<(), (i32, String)> {
     if v["jsonrpc"] == "2.0" {
         return Ok(());
     }
-    Err((
-        Rr3StatusCode::Invalid as i32,
-        "jsonrpc 必须等于 \"2.0\"".to_string(),
-    ))
+    Err(rr3_invalid("jsonrpc 必须等于 \"2.0\""))
 }
 
 /// 传输层解码：UTF-8 文本 → JSON 值（两步形状错都折 Invalid 与逐字文案）。
 fn rr3_rpc_body(payload: &[u8]) -> Result<Value, (i32, String)> {
-    let text = std::str::from_utf8(payload).map_err(|e| {
-        (
-            Rr3StatusCode::Invalid as i32,
-            format!("payload 非 UTF-8: {e}"),
-        )
-    })?;
-    serde_json::from_str(text).map_err(|e| {
-        (
-            Rr3StatusCode::Invalid as i32,
-            format!("JSON-RPC 解析失败: {e}"),
-        )
-    })
+    let text =
+        std::str::from_utf8(payload).map_err(|e| rr3_invalid(format!("payload 非 UTF-8: {e}")))?;
+    serde_json::from_str(text).map_err(|e| rr3_invalid(format!("JSON-RPC 解析失败: {e}")))
 }
 
 /// 字符串参数（借用取法）：形状判据单点在 `param_ref`，拥有版 `param_str` 只
@@ -184,12 +168,7 @@ fn param_ref<'a>(params: &'a Value, key: &str) -> Result<&'a str, (i32, String)>
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            (
-                Rr3StatusCode::Invalid as i32,
-                format!("缺 params.{key}（要求非空字符串）"),
-            )
-        })
+        .ok_or_else(|| rr3_invalid(format!("缺 params.{key}（要求非空字符串）")))
 }
 
 fn param_str(params: &Value, key: &str) -> Result<String, (i32, String)> {
