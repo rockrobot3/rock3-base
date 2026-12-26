@@ -10,9 +10,9 @@ use super::selector::rr3_bindings_eff_log;
 use super::*;
 
 fn rr3_hal_sim_wave() -> crate::sim::Rr3SimWave {
-    std::env::var(RR3_HAL_SIM_WAVE_ENV)
-        .ok()
-        .and_then(|v| crate::sim::Rr3SimWave::rr3_sim_wave_parse(&v))
+    rr3_sim_env(RR3_HAL_SIM_WAVE_ENV)
+        .as_deref()
+        .and_then(crate::sim::Rr3SimWave::rr3_sim_wave_parse)
         .unwrap_or(crate::sim::Rr3SimWave::Sine)
 }
 
@@ -104,9 +104,9 @@ fn rr3_src_mac() -> Option<Rr3SrcPick> {
 
 /// sim 采集面（波形与可选方位注入）。
 fn rr3_src_sim() -> Rr3SrcPick {
-    let doa = std::env::var(RR3_HAL_SIM_DOA_DEG_ENV)
-        .ok()
-        .and_then(|v| rr3_sim_doa_parse(&v))
+    let doa = rr3_sim_env(RR3_HAL_SIM_DOA_DEG_ENV)
+        .as_deref()
+        .and_then(rr3_sim_doa_parse)
         .and_then(crate::sim::Rr3SimDoa::rr3_sim_doa_new);
     (
         Box::new(crate::sim::Rr3SimAudioSource::rr3_sim_source_doa(

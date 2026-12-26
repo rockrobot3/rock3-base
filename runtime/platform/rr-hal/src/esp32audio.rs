@@ -18,6 +18,7 @@ mod core;
 mod evt;
 mod reader;
 mod ring;
+mod tee;
 
 #[cfg(test)]
 mod tests;

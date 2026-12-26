@@ -19,27 +19,6 @@ fn periph_ok_pan_tilt() {
     }
 }
 
-/// 桥面 env 裁决（S49-215）：未设 `Ok(None)`；非 UTF-8 点名 Err，不静默当未设。
-#[test]
-fn periph_env_bad_named() {
-    assert_eq!(rr3_periph_env("RR3_HAL_PERIPH_AXIS", None), Ok(None));
-    assert_eq!(
-        rr3_periph_env("RR3_HAL_PERIPH_AXIS", Some("tilt".into())),
-        Ok(Some("tilt".into()))
-    );
-    #[cfg(unix)]
-    {
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt;
-        let bad = OsString::from_vec(vec![0xff]);
-        let e = rr3_periph_env("RR3_HAL_PERIPH_AXIS", Some(bad)).unwrap_err();
-        assert!(
-            e.contains("RR3_HAL_PERIPH_AXIS") && e.contains("非 UTF-8"),
-            "{e}"
-        );
-    }
-}
-
 /// 波特率 env 取值裁决（批D②）：档位表内放行、trim 宽容；档位外/垃圾全拒
 /// （真值单点在 rr-ipc 档位表，本侧只做解析）。
 #[test]

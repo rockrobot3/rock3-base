@@ -70,8 +70,9 @@ pub use rr_hal_api::RR3_PERIPH_AXIS_ENV as RR3_HAL_PERIPH_AXIS_ENV;
 
 mod bind;
 mod bridge;
+pub use crate::periph_env::rr3_periph_env;
 use bind::*;
-pub use bind::{rr3_axis_parse, rr3_baud_parse, rr3_periph_env};
+pub use bind::{rr3_axis_parse, rr3_baud_parse};
 use bridge::Rr3BridgeConn;
 
 /// 锁面：HAL trait 的 `&self` 读面（angle/frame）也要求触链路——Mutex 内部可

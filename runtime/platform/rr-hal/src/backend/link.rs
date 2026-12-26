@@ -46,17 +46,16 @@ pub fn rr3_hal_link(
             unreachable!("上面 guard 已保证只在本分支编译")
         }
         RR3_BACKEND_SIM => {
-            let up = std::env::var(RR3_HAL_SIM_LINK_UP_ENV)
-                .ok()
-                .and_then(|v| rr3_sim_up_parse(&v))
+            let up = rr3_sim_env(RR3_HAL_SIM_LINK_UP_ENV)
+                .as_deref()
+                .and_then(rr3_sim_up_parse)
                 .unwrap_or(true);
-            let ssid = std::env::var(RR3_HAL_SIM_LINK_SSID_ENV)
-                .ok()
+            let ssid = rr3_sim_env(RR3_HAL_SIM_LINK_SSID_ENV)
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| RR3_HAL_SIM_LINK_SSID_DEFAULT.to_string());
-            let rssi = std::env::var(RR3_HAL_SIM_LINK_RSSI_ENV)
-                .ok()
-                .and_then(|v| rr3_sim_rssi_parse(&v))
+            let rssi = rr3_sim_env(RR3_HAL_SIM_LINK_RSSI_ENV)
+                .as_deref()
+                .and_then(rr3_sim_rssi_parse)
                 .unwrap_or(RR3_HAL_SIM_LINK_RSSI_DEFAULT);
             let dev = crate::sim::Rr3SimLink::rr3_sim_link_new(up, &ssid, rssi);
             (Box::new(dev), RR3_BACKEND_SIM)

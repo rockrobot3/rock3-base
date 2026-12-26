@@ -155,6 +155,20 @@ pub const RR3_HAL_SIM_LINK_SSID_DEFAULT: &str = "rock-sim";
 /// sim 链路信号强度的缺省值（dBm）
 pub const RR3_HAL_SIM_LINK_RSSI_DEFAULT: i8 = -50;
 
+/// sim 档环境读口（统一收口）：经 [`crate::periph_env::rr3_periph_env`] 单一裁决；
+/// 非 UTF-8 点名后按未注入处理（各面回落缺省），不静默吞掉坏值。
+fn rr3_sim_env(name: &str) -> Option<String> {
+    rr3_sim_env_of(name, std::env::var_os(name))
+}
+
+/// 纯裁决面（单测锚点）：未设 → `None`；非 UTF-8 → 点名后 `None`。
+fn rr3_sim_env_of(name: &str, raw: Option<std::ffi::OsString>) -> Option<String> {
+    crate::periph_env::rr3_periph_env(name, raw).unwrap_or_else(|e| {
+        eprintln!("{e}，按未注入处理（sim 档回落缺省）");
+        None
+    })
+}
+
 /// 板外设命令帧承载符号经 backend 装配面 re-export（⑨-w 依赖面白名单：单元侧
 /// `rr_hal::` 引用只许四类，命令旁路消费方走 `rr_hal::backend::` 同面引用——
 /// backend 面就是板外设命令下行的职责面，见 [`rr3_audio_source_cmd`]）。

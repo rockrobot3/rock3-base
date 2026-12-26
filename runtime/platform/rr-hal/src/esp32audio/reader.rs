@@ -12,12 +12,13 @@ use rr_periph_proto::cmd::Rr3PeriphCmd;
 
 use super::cmd::Rr3AudioCmdConsumer;
 use super::core::{
-    rr3_esp32_reconnect, rr3_stat_tick, rr3_tee_open, rr3_tee_write, Rr3Esp32AudioCore,
-    Rr3StatMark, RR3_BRIDGE_STAT_PERIOD, RR3_PING_PERIOD,
+    rr3_esp32_reconnect, rr3_stat_tick, Rr3Esp32AudioCore, Rr3StatMark, RR3_BRIDGE_STAT_PERIOD,
+    RR3_PING_PERIOD,
 };
 use super::evt::{rr3_err_log_now, rr3_esp32_classify, Rr3BoardFrameIn, Rr3Esp32AudioChunk};
 use super::ring::rr3_s16le_decode;
 use super::rr3_esp32_cmd_frame;
+use super::tee::{rr3_tee_open, rr3_tee_write};
 
 mod ingest;
 use ingest::{rr3_esp32_frames, Rr3IngestLog};
@@ -74,7 +75,7 @@ struct Rr3ReaderState {
 impl Rr3ReaderState {
     fn rr3_new() -> Self {
         Self {
-            // 取证 tee（批N12 件二）：线程级开口一次，重连续写同一文件（见 [`rr3_tee_open`](super::core::rr3_tee_open)）
+            // 取证 tee（批N12 件二）：线程级开口一次，重连续写同一文件（见 [`rr3_tee_open`](super::tee::rr3_tee_open)）
             tee: rr3_tee_open(),
             once: Rr3IngestLog::default(),
             // 命令旁路请求 id 计数（读线程局部；fire-and-forget 面只服务回执对账日志，

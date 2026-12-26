@@ -6,6 +6,7 @@ use super::core::*;
 use super::evt::*;
 use super::reader::*;
 use super::ring::*;
+use super::tee::*;
 
 use crate::esp32audio::*;
 use crate::{Rr3AudioCfg, Rr3HalError};
@@ -309,7 +310,7 @@ fn classify_reply_audio() {
 /// 批N12 件二（敞口 16 对表 tee 工具面）：tee 关（None）＝no-op 零副作用；
 /// tee 开＝多笔写入**逐字节一致**且按序追加（tee 流 == 消费流判据的单测
 /// 锚点）。关闭态"零落盘"由构造面保证（env 未设不 open，见
-/// [`rr3_tee_open`](super::core::rr3_tee_open)），无路径可断言，不在此冒领。
+/// [`rr3_tee_open`](super::tee::rr3_tee_open)），无路径可断言，不在此冒领。
 #[test]
 fn tee_noop_bytes_order() {
     // 关闭态：喂两笔零副作用（无 panic 即 no-op；无 fd 无文件可证）

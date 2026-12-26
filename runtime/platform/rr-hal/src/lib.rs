@@ -76,6 +76,8 @@ pub mod macaudio;
 /// （provision_store，MC-6）两后端共用一份真值。全平台编译（非阻塞读的
 /// libc 依赖按平台 cfg 分叉，守护本体是纯 std）。
 pub mod nmcli_support;
+/// 板外设/仿真档环境读口（S49-227）：跨平台单一裁决，不挂宿主档门。
+pub mod periph_env;
 /// 配网凭据存储后端（0.0.5 批M M-γ，MC-6）：凭据由后端承载持久化（linux =
 /// NetworkManager 连接配置，nmcli 子进程；sim = 内存档），件内不自写文件。
 /// 全平台编译——"connect → 重启 → 仍在册"用 NMCONF_HOME 假脚本夹具主机可测。

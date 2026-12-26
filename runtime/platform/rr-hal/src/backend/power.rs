@@ -52,13 +52,13 @@ pub fn rr3_hal_power() -> (Box<dyn Rr3Power>, &'static str) {
             unreachable!("上面 guard 已保证只在本分支编译")
         }
         RR3_BACKEND_SIM => {
-            let percent = std::env::var(RR3_HAL_SIM_BATTERY_PERCENT_ENV)
-                .ok()
-                .and_then(|v| rr3_sim_batt_parse(&v))
+            let percent = rr3_sim_env(RR3_HAL_SIM_BATTERY_PERCENT_ENV)
+                .as_deref()
+                .and_then(rr3_sim_batt_parse)
                 .unwrap_or(80);
-            let charging = std::env::var(RR3_HAL_SIM_BATTERY_CHARGING_ENV)
-                .ok()
-                .and_then(|v| rr3_sim_chg_parse(&v))
+            let charging = rr3_sim_env(RR3_HAL_SIM_BATTERY_CHARGING_ENV)
+                .as_deref()
+                .and_then(rr3_sim_chg_parse)
                 .unwrap_or(false);
             let dev = crate::sim::Rr3SimBattery::rr3_sim_battery_new(percent, charging);
             (Box::new(dev), RR3_BACKEND_SIM)

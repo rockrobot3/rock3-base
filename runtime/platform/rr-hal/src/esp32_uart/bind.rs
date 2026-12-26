@@ -21,20 +21,6 @@ use crate::descriptor::{
     rr3_bindings_env, rr3_bindings_parse, Rr3HalBindings, RR3_HAL_BINDINGS_ENV,
 };
 
-/// 桥面 env 读口（单一裁决）：未设 → `Ok(None)`；非 UTF-8 → 点名 `Err`（不静默
-/// 当未设：坏值当缺席会落缺省轴/波特/占位而现场不知是注入编码问题）。
-pub fn rr3_periph_env(
-    name: &str,
-    raw: Option<std::ffi::OsString>,
-) -> Result<Option<String>, String> {
-    let Some(os) = raw else {
-        return Ok(None);
-    };
-    os.into_string()
-        .map(Some)
-        .map_err(|_| format!("环境变量 {name} 已设置但非 UTF-8（拒绝当未设）"))
-}
-
 /// 轴 env 取值裁决：只认 `pan` / `tilt`（trim 后）。独立纯函数：裁决可单测。
 pub fn rr3_axis_parse(s: &str) -> Option<&'static str> {
     ["pan", "tilt"].iter().copied().find(|a| *a == s.trim())

@@ -322,3 +322,21 @@ fn sim_doa_deg_env_def() {
     assert_eq!(rr3_sim_doa_parse("nan"), None, "NaN 不认");
     assert_eq!(rr3_sim_doa_parse("inf"), None, "inf 不认");
 }
+
+/// sim 档统一 env 读口：未设/非 UTF-8 均落 `None`（坏值点名后按未注入），
+/// 合法值原样透传给各面解析函数。
+#[test]
+fn sim_env_of_bad_named() {
+    use std::ffi::OsString;
+    assert!(rr3_sim_env_of("RR3_HAL_SIM_WAVE", None).is_none());
+    assert_eq!(
+        rr3_sim_env_of("RR3_HAL_SIM_WAVE", Some(OsString::from("noise"))).as_deref(),
+        Some("noise")
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![0xff]);
+        assert!(rr3_sim_env_of("RR3_HAL_SIM_WAVE", Some(bad)).is_none());
+    }
+}

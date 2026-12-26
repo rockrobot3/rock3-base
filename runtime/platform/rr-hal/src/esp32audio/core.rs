@@ -184,69 +184,6 @@ pub(super) fn rr3_recon_log_now(fails: u64) -> bool {
     fails == 1 || fails % RR3_RECON_LOG_EVERY == 0
 }
 
-/// 取证 tee 开关 env（批N12 件二，批N10 件二定案"原始流 tee 双录板面/宿主读面"
-/// 的**宿主读面**半边）：值＝落盘文件路径，设了即开——读线程把宿主从串口读到的
-/// **原始字节流**（拆帧前镜像，含帧间残渣/线噪——批N10 件二病灶取证层）逐字节
-/// 追加写入。默认关（未设/空＝无 fd 无文件）。板面半边由取证会话并行走板面
-/// USB 口外部录，不进本件（flock 单消费者，宿主 fd 唯一，第二 opener fail-closed）。
-pub(crate) const RR3_HAL_ESP32_TEE_ENV: &str = "RR3_HAL_ESP32_TEE";
-
-/// tee 开口（读线程起点一次；断流重连**续写同一文件**——一次取证会话内的重连
-/// 是同一原始流的中断续传，换文件会撕账）。env 未设/空 = `None`：关闭态零落盘
-/// 由**构造面**保证（不 open 即无 fd 无文件，非运行期判断）。打开失败 = tee
-/// 缺席（打一条不挡链路——tee 是观测面，不是链路面）。
-pub(super) fn rr3_tee_open() -> Option<std::fs::File> {
-    let path = rr3_tee_path()?;
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        Ok(f) => {
-            eprintln!("rr-hal-esp32-audio: 取证 tee 开（原始流追加 → {path}）");
-            Some(f)
-        }
-        Err(e) => {
-            eprintln!("rr-hal-esp32-audio: 取证 tee 打开失败（tee 缺席，链路不受影响）: {e}");
-            None
-        }
-    }
-}
-
-/// tee 目标路径：env 未设或为空即无（关闭态零落盘）。
-fn rr3_tee_path() -> Option<String> {
-    let path = std::env::var(RR3_HAL_ESP32_TEE_ENV).ok()?;
-    if path.is_empty() {
-        return None;
-    }
-    Some(path)
-}
-
-/// tee 单文件上限（真板实录 2026-11-09）：取证开关被留在 systemd drop-in 里时，
-/// 无界追加会填满宿主 tmpfs（实测 923MB 塞满 /tmp，直接阻断部署/OTA）。上限到点
-/// 停 tee 并留一条日志——观测面降级，链路面不受影响。
-pub(super) const RR3_TEE_MAX_BYTES: u64 = 64 * 1024 * 1024;
-
-/// tee 写入面（单测锚点）：`sink = None`（tee 关）即 no-op 零副作用；打开时逐
-/// 字节镜像追加。写失败 = 观测面降级（打一条后停 tee），**绝不反噬链路面**——
-/// 音频链 fail-closed 纪律管的是链路判定，观测面降级不构成链路故障。
-pub(super) fn rr3_tee_write(sink: &mut Option<std::fs::File>, bytes: &[u8]) {
-    let Some(f) = sink.as_mut() else { return };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    if len + bytes.len() as u64 > RR3_TEE_MAX_BYTES {
-        eprintln!(
-            "rr-hal-esp32-audio: 取证 tee 达上限 {RR3_TEE_MAX_BYTES}B（tee 停用，链路不受影响）"
-        );
-        *sink = None;
-        return;
-    }
-    use std::io::Write;
-    if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
-        eprintln!("rr-hal-esp32-audio: tee 写失败（tee 停用，链路不受影响）: {e}");
-        *sink = None;
-    }
-}
-
 /// 本窗坏帧率告警判据：>0.1%（千分之一）即尾标 `[注意]`，异常窗一眼可见。
 pub(super) fn rr3_bad_alert(frames: u64, bad: u64) -> bool {
     frames > 0 && bad.saturating_mul(1000) > frames
