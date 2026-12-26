@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::boot::{rr3_backend_summary, rr3_boot_summary, rr3_degrade_json};
 use super::ctl::rr3_socket_acl_grant;
-use super::task::{rr3_conn_acquire, Rr3AcceptErrGate, Rr3RefuseGate};
+use super::task::{rr3_conn_acquire, Rr3LogGate};
 use super::tick::{rr3_fan_degraded, rr3_power_frame};
 use crate::manifest::Rr3ManifestFacts;
 use crate::registry::{Rr3Beat, RrdRegistry, RR3_FAN_CAP};
@@ -37,7 +37,7 @@ fn conn_rej_limit_drop() {
 /// 拒连退避本身（50ms）不进单测——它是时间行为，由这里的状态机覆盖"不刷屏"。
 #[test]
 fn refuse_summarizes() {
-    let mut g = Rr3RefuseGate::default();
+    let mut g = Rr3LogGate::default();
     let t0 = Instant::now();
     let first = g.rr3_refuse_note(t0, 64, 64).expect("首条必须即时打印");
     assert!(first.contains("在服 64 条"), "首条须带在服数: {first}");
@@ -76,7 +76,7 @@ fn refuse_summarizes() {
 /// ——被压的那几次可能发生在几小时前，写"过去 5s"会误导排障（把旧峰值当成当前态）。
 #[test]
 fn refuse_span_honest() {
-    let mut g = Rr3RefuseGate::default();
+    let mut g = Rr3LogGate::default();
     let t0 = Instant::now();
     assert!(g.rr3_refuse_note(t0, 64, 64).is_some());
     for _ in 0..3 {
@@ -98,7 +98,7 @@ fn refuse_span_honest() {
 /// （持续 EMFILE 时逐次打印会以 5 行/秒写穿同步日志）。
 #[test]
 fn accept_err_summarizes() {
-    let mut g = Rr3AcceptErrGate::default();
+    let mut g = Rr3LogGate::default();
     let t0 = Instant::now();
     let first = g
         .rr3_accept_err_note(t0, "Too many open files")

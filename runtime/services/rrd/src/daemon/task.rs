@@ -191,8 +191,8 @@ pub(super) struct Rr3AcceptCtx {
 pub(super) fn rr3_daemon_accept(listener: Rr3UdsListener, ctx: Rr3AcceptCtx) -> ! {
     const RR3_MAX_CONNS: usize = 64;
     let live = Arc::new(AtomicUsize::new(0));
-    let mut gate = Rr3RefuseGate::default();
-    let mut err_gate = Rr3AcceptErrGate::default();
+    let mut gate = Rr3LogGate::default();
+    let mut err_gate = Rr3LogGate::default();
     loop {
         match rr3_accept_pair(&listener, &live, RR3_MAX_CONNS) {
             Rr3AcceptGain::Conn(stream, slot) => rr3_spawn_conn(stream, ctx.rr3_conn_ctx(), slot),
@@ -235,7 +235,7 @@ const RR3_LOG_WINDOW: Duration = Duration::from_secs(5);
 /// 跨度是"距上次打印"的真实间隔，不是窗口常量——风暴中断后再来一条时，被压的那些
 /// 可能发生在很久以前，汇总必须说真话（批635）。
 #[derive(Default)]
-struct Rr3LogGate {
+pub(super) struct Rr3LogGate {
     last: Option<Instant>,
     suppressed: u64,
 }
@@ -260,28 +260,17 @@ impl Rr3LogGate {
             }
         }
     }
-}
 
-/// 满员拒连的日志节流器。
-///
-/// 为什么需要它：拒连日志本身是同步 append，重连风暴下"每条一行"等于把
-/// 可观测性通道变成写放大源——磁盘被写满后 journal/OTA/配置写全灭。
-/// 首条必须即时可见（运维要知道"现在满员"），窗口内的次数不丢账（汇总时报），
-/// 这样既不会被刷屏，也不会把真实规模报小。
-#[derive(Default)]
-pub(super) struct Rr3RefuseGate {
-    gate: Rr3LogGate,
-}
-
-impl Rr3RefuseGate {
-    /// 记一次拒连：应打印时返回文案，否则计入被压掉的次数并返回 `None`。
+    /// 记一次满员拒连：应打印时返回文案，否则计入被压次数并返回 `None`。
+    /// 拒连日志是同步 append，风暴下逐条打印会把可观测性通道变成写放大源；
+    /// 首条即时可见、窗口内只计数、到点汇总报真实次数与跨度。
     pub(super) fn rr3_refuse_note(
         &mut self,
         now: Instant,
         live: usize,
         max: usize,
     ) -> Option<String> {
-        let (n, span) = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        let (n, span) = self.rr3_note(now, RR3_LOG_WINDOW)?;
         Some(if n == 0 {
             format!("连接数超上限 {max}，拒绝新连接（在服 {live} 条）")
         } else {
@@ -291,18 +280,10 @@ impl Rr3RefuseGate {
             )
         })
     }
-}
 
-/// accept 失败的日志节流器（与拒连同窗口）：持续 fd 耗尽等错误只留首条与 5s 汇总。
-#[derive(Default)]
-pub(super) struct Rr3AcceptErrGate {
-    gate: Rr3LogGate,
-}
-
-impl Rr3AcceptErrGate {
-    /// 记一次 accept 失败：应打印时返回文案，否则计入被压次数并返回 `None`。
+    /// 记一次 accept 失败（与拒连同窗口）：持续 fd 耗尽等错误只留首条与汇总。
     pub(super) fn rr3_accept_err_note(&mut self, now: Instant, err: &str) -> Option<String> {
-        let (n, span) = self.gate.rr3_note(now, RR3_LOG_WINDOW)?;
+        let (n, span) = self.rr3_note(now, RR3_LOG_WINDOW)?;
         Some(if n == 0 {
             format!("accept 失败（继续服务）: {err}")
         } else {
