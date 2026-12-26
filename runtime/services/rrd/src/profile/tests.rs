@@ -229,3 +229,26 @@ fn assemble_scan_oversize() {
         "{out:?}"
     );
 }
+
+/// atoms 目录不可读不得安静当"无件"：点名读目录失败，不冒称缺 assemble.toml。
+#[cfg(unix)]
+#[test]
+fn atoms_dir_err_noted() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("atoms-dir-err");
+    let m = root.dir.join("m");
+    std::fs::create_dir_all(m.join("atoms/led")).unwrap();
+    let atoms = m.join("atoms");
+    std::fs::set_permissions(&atoms, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let out = rr3_assemble_scan(&m).1;
+    std::fs::set_permissions(&atoms, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].contains("读装配件目录") && out[0].contains("失败"),
+        "读目录失败必须点名: {out:?}"
+    );
+    assert!(
+        !out[0].contains("缺 assemble.toml"),
+        "不得误报缺件: {out:?}"
+    );
+}

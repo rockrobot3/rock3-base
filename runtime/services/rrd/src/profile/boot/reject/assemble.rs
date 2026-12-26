@@ -19,7 +19,7 @@ pub(crate) fn rr3_assemble_scan(
     let atoms_dir = module_dir.join("atoms");
     let mut facts_out: Vec<(String, Rr3AssembleFacts)> = Vec::new();
     let mut out: Vec<String> = Vec::new();
-    for atom in rr3_atom_names(&atoms_dir) {
+    for atom in rr3_atom_names(&atoms_dir, &mut out) {
         if let Some(one) = rr3_atom_scan(module_dir, &atoms_dir, &atom, &mut out) {
             facts_out.push(one);
         }
@@ -27,14 +27,34 @@ pub(crate) fn rr3_assemble_scan(
     (facts_out, out)
 }
 
-/// 件目录名集（升序）：无 atoms/ 目录回空（夹具树/两件式形态），
-/// 坏条目按 `file_name` 非 UTF-8 跳过——目录名不是判据面，缺件由扫描逐件点名。
-fn rr3_atom_names(atoms_dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(atoms_dir) else {
+/// 件目录名集（升序）：无 atoms/ 目录（NotFound）回空且安静（夹具树/两件式形态）；
+/// 目录不可读或条目读错点名进 out（不冒称"无件"）。坏条目按 `file_name` 非 UTF-8
+/// 跳过——目录名不是判据面，缺件由扫描逐件点名。
+fn rr3_atom_names(atoms_dir: &Path, out: &mut Vec<String>) -> Vec<String> {
+    let rd = std::fs::read_dir(atoms_dir);
+    let Ok(rd) = rd else {
+        let err = rd.err();
+        let why = err.as_ref().map(|e| e.to_string()).unwrap_or_default();
+        let missing = err.is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        (!missing).then(|| {
+            out.push(format!(
+                "读装配件目录 {} 失败（无法枚举 atoms）: {why}",
+                atoms_dir.display()
+            ))
+        });
+        return Vec::new();
+    };
+    let entries = rd.collect::<Result<Vec<_>, _>>();
+    let Ok(entries) = entries else {
+        let why = entries.err().map(|e| e.to_string()).unwrap_or_default();
+        out.push(format!(
+            "读装配件目录 {} 条目失败（无法枚举 atoms）: {why}",
+            atoms_dir.display()
+        ));
         return Vec::new();
     };
     let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
+        .into_iter()
         .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
         .collect();
