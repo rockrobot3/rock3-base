@@ -234,25 +234,20 @@ fn rr3_backfill_tail(path: &std::path::Path) -> Option<(String, bool)> {
         .ok()
         .filter(|m| m.is_file())
         .and_then(|_| std::fs::File::open(path).ok())?;
-    let md = f.metadata().ok()?;
-    if !md.is_file() {
-        return None;
-    }
+    let md = f.metadata().ok().filter(|m| m.is_file())?;
     let len = md.len();
     // 从尾块取（append 不轮转下文件无界，整读违背"有界"本意）；起点不在文件头
     // 时块首行可能截断，丢弃（rr3_backfill_lines 的 drop_first）。
     let start = len.saturating_sub(RR3_LOG_BACKFILL_TAIL_BYTES);
     // 起点前一个字节决定块首行是否残行：上一行以 '\n' 收尾即块首行完整，
     // 不必丢（旧序无条件丢，每重启白丢一行历史）；读不到按残行保守处理。
-    let prev = if start > 0 {
+    let prev = start.checked_sub(1).and_then(|at| {
         let mut one = [0u8; 1];
-        f.seek(SeekFrom::Start(start - 1))
+        f.seek(SeekFrom::Start(at))
             .and_then(|_| f.read_exact(&mut one))
             .ok()
             .map(|()| one[0])
-    } else {
-        None
-    };
+    });
     f.seek(SeekFrom::Start(start)).ok()?;
     let bytes = rr3_tail_read(&mut f)?;
     // 有损解码：尾块起点常落在多字节字符中间（中文日志每行都可能是），旧序

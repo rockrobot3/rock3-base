@@ -59,19 +59,14 @@ enum Rr3CallEnd {
 fn rr3_call_fwd(ctx: &Rr3ConnCtx, me: &Rr3Peer, id: u64, topic: &str, body: &[u8]) -> Rr3CallEnd {
     let (name, task, sent) = {
         let mut g = rr3_lock(&ctx.shared);
-        let (name, task) = match g.rr3_reg_callee_for(topic) {
-            None => {
-                return Rr3CallEnd::Deny(format!(
+        let Some((name, task)) = g.rr3_reg_callee_for(topic) else {
+            return Rr3CallEnd::Deny(format!(
                 "没有在册模块 exposes 主题 {topic}（被调方须在 manifest 的 [rpc].exposes 里声明）"
-            ))
-            }
-            Some((_, task)) if task == me.task => {
-                return Rr3CallEnd::Deny(format!(
-                    "主题 {topic} 的唯一被调方就是调用方自己，拒绝自呼"
-                ))
-            }
-            Some((name, task)) => (name, task),
+            ));
         };
+        if task == me.task {
+            return Rr3CallEnd::Deny(format!("主题 {topic} 的唯一被调方就是调用方自己，拒绝自呼"));
+        }
         let frame = rr3_req_frame(me, task, body);
         let sent = g.rr3_reg_send_to(task, frame);
         let _ = sent.is_ok().then(|| g.rr3_reg_call_bind(me.task, id, task));

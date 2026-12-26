@@ -281,22 +281,17 @@ pub(super) fn rr3_log_sink_append(line: &str) {
     let mut note = None;
     let res = sink.rr3_append(line);
     sink.lat.observe(t0.elapsed().as_micros() as u64);
-    match res {
-        Ok(()) => {
-            if sink.gate.on_ok() {
-                note = Some(format!("日志落盘恢复（{}）", sink.path.display()));
-            }
+    if let Some(e) = res.err() {
+        if sink.gate.on_fail(now) {
+            // 先记账再点名：rr3_log 会再进本函数，此刻已在冷却窗内 → 只走
+            // stdout 与日志环，不会再碰出错的落盘路径（无递归、无重入锁）。
+            note = Some(format!(
+                "日志落盘写失败（{}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复",
+                sink.path.display()
+            ));
         }
-        Err(e) => {
-            if sink.gate.on_fail(now) {
-                // 先记账再点名：rr3_log 会再进本函数，此刻已在冷却窗内 → 只走
-                // stdout 与日志环，不会再碰出错的落盘路径（无递归、无重入锁）。
-                note = Some(format!(
-                    "日志落盘写失败（{}）: {e} —— {RR3_SINK_RETRY_MS}ms 后重试，成功即恢复",
-                    sink.path.display()
-                ));
-            }
-        }
+    } else if sink.gate.on_ok() {
+        note = Some(format!("日志落盘恢复（{}）", sink.path.display()));
     }
     let extra = sink.note.take();
     drop(sink);

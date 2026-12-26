@@ -51,41 +51,39 @@ pub(super) fn rr3_daemon_counters(
     shared: &Arc<Mutex<RrdRegistry>>,
 ) -> Result<Option<PathBuf>, String> {
     let counters_path = crate::counters::rr3_counters_path()?;
-    match &counters_path {
-        Some(path) => {
-            let (mut table, note) = crate::counters::rr3_counters_load(path);
-            if let Some(n) = note {
-                // 批775：note 现在也覆盖"部分键被跳过"（表非空），旧文案"按空表起账"
-                // 在那个分支上就是假话。
-                rr3_log(&format!("counters 启动加载异常（其余照常起账）: {n}"));
-            }
-            crate::counters::rr3_ctr_boot_bump(&mut table);
-            rr3_lock(shared).rr3_reg_ctr_replace(table.clone());
-            // 键数封面（可定位）：正常六模块远低于上界；逼近/超界说明历史异常键
-            // 或故障模块换键，启动一行即见，不必等首拍心跳的拒键日志。
-            let cap = crate::registry::RR3_CTR_KEY_CAP;
-            if table.len() > cap {
-                rr3_log(&format!(
-                    "counters 启动加载 {} 键，已超上界 {cap}：新键将被拒（查历史异常键）",
-                    table.len()
-                ));
-            } else {
-                rr3_log(&format!(
-                    "counters 启动加载 {} 键（上界 {cap}）",
-                    table.len()
-                ));
-            }
-            match crate::counters::rr3_counters_store(path, &table) {
-                Ok(()) => rr3_log(&format!(
-                    "counters 持久化已启用: {}（boots 自增已回写）",
-                    path.display()
-                )),
-                Err(e) => rr3_log(&format!("counters 回写失败（心跳拍会自然重试）: {e}")),
-            }
-        }
-        None => rr3_log(
-            "counters 不持久化（无 RR3_DATA_DIR 且非 linux 缺省面）: 计数仅内存账，断电不保",
-        ),
+    let Some(path) = &counters_path else {
+        rr3_log("counters 不持久化（无 RR3_DATA_DIR 且非 linux 缺省面）: 计数仅内存账，断电不保");
+        return Ok(counters_path);
+    };
+    let (mut table, note) = crate::counters::rr3_counters_load(path);
+    if let Some(n) = note {
+        // 批775：note 现在也覆盖"部分键被跳过"（表非空），旧文案"按空表起账"
+        // 在那个分支上就是假话。
+        rr3_log(&format!("counters 启动加载异常（其余照常起账）: {n}"));
+    }
+    crate::counters::rr3_ctr_boot_bump(&mut table);
+    rr3_lock(shared).rr3_reg_ctr_replace(table.clone());
+    // 键数封面（可定位）：正常六模块远低于上界；逼近/超界说明历史异常键
+    // 或故障模块换键，启动一行即见，不必等首拍心跳的拒键日志。
+    let cap = crate::registry::RR3_CTR_KEY_CAP;
+    if table.len() > cap {
+        rr3_log(&format!(
+            "counters 启动加载 {} 键，已超上界 {cap}：新键将被拒（查历史异常键）",
+            table.len()
+        ));
+    } else {
+        rr3_log(&format!(
+            "counters 启动加载 {} 键（上界 {cap}）",
+            table.len()
+        ));
+    }
+    if let Err(e) = crate::counters::rr3_counters_store(path, &table) {
+        rr3_log(&format!("counters 回写失败（心跳拍会自然重试）: {e}"));
+    } else {
+        rr3_log(&format!(
+            "counters 持久化已启用: {}（boots 自增已回写）",
+            path.display()
+        ));
     }
     Ok(counters_path)
 }
