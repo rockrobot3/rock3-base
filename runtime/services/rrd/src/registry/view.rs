@@ -98,10 +98,8 @@ impl RrdRegistry {
         let frame = Arc::new(frame);
         let mut n = 0;
         for (name, e) in &mut self.modules {
-            if e.src_task == exclude_task {
-                continue;
-            }
-            let Some(tx) = e.tx.as_ref() else {
+            let skip = e.src_task == exclude_task;
+            let Some(tx) = e.tx.as_ref().filter(|_| !skip) else {
                 continue;
             };
             match tx.try_send(Arc::clone(&frame)) {
