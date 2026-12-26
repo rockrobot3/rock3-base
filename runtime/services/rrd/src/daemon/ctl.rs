@@ -87,15 +87,13 @@ fn rr3_flush_spawn(
 /// 默认杀进程语义，不致命）。
 fn rr3_flush_arm() -> Option<std::os::unix::net::UnixStream> {
     use std::os::unix::io::IntoRawFd;
-    let (tx, rx) = match std::os::unix::net::UnixStream::pair() {
-        Ok(pair) => pair,
-        Err(e) => {
+    let (tx, rx) = std::os::unix::net::UnixStream::pair()
+        .map_err(|e| {
             rr3_log(&format!(
                 "counters 关停 flush 未装上（self-pipe 失败）: {e}"
             ));
-            return None;
-        }
-    };
+        })
+        .ok()?;
     // 发送端交给处理器：取裸 fd 后刻意不 close（进程生命期一根管，泄漏即设计）
     RR3_TERM_PIPE_FD.store(tx.into_raw_fd(), Ordering::Relaxed);
     rr3_term_signals();
@@ -130,19 +128,8 @@ fn rr3_flush_wait(
     use std::io::Read;
     let mut one = [0u8; 1];
     loop {
-        match rx.read(&mut one) {
-            Ok(1) => {
-                rr3_flush_store(&shared, path.as_deref());
-                std::process::exit(0);
-            }
-            Ok(_) => {
-                // self-pipe 写端是进程生命期的静态 fd，EOF 理论上不发生；
-                // 真发生则恢复默认信号处置后收场——宁可让 SIGTERM 回到
-                // "直接杀进程"，也不能留一个吞信号的空壳线程。
-                rr3_log("counters 关停 flush 线程异常收场（self-pipe EOF），恢复默认信号处置");
-                rr3_term_default();
-                return;
-            }
+        let n = match rx.read(&mut one) {
+            Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 rr3_log(&format!(
@@ -151,7 +138,17 @@ fn rr3_flush_wait(
                 rr3_term_default();
                 return;
             }
+        };
+        if n == 1 {
+            rr3_flush_store(&shared, path.as_deref());
+            std::process::exit(0);
         }
+        // self-pipe 写端是进程生命期的静态 fd，EOF 理论上不发生；
+        // 真发生则恢复默认信号处置后收场——宁可让 SIGTERM 回到
+        // "直接杀进程"，也不能留一个吞信号的空壳线程。
+        rr3_log("counters 关停 flush 线程异常收场（self-pipe EOF），恢复默认信号处置");
+        rr3_term_default();
+        return;
     }
 }
 
