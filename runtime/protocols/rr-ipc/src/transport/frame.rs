@@ -125,8 +125,11 @@ pub fn rr3_frame_write_io(w: &mut impl std::io::Write, f: &Rr3Frame) -> std::io:
         match w.write_vectored(rest) {
             Ok(0) => return Err(std::io::Error::from(std::io::ErrorKind::WriteZero)),
             Ok(n) => std::io::IoSlice::advance_slices(&mut rest, n),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::Interrupted {
+                    return Err(e);
+                }
+            }
         }
     }
     w.flush()

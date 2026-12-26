@@ -130,15 +130,15 @@ impl RrdRegistry {
     /// （帧×连接总数）、`fanout_shadow/<topic>`（主题分账）。主题首次出现时点名
     /// 一条日志；后续由计数面读取，不逐帧刷屏。返回本帧本应过滤的连接数。
     pub fn rr3_reg_shadow(&mut self, topic: &str, exclude_task: u64) -> u64 {
-        let mut n = 0u64;
-        for e in self.modules.values() {
-            if e.src_task == exclude_task || e.tx.is_none() {
-                continue;
-            }
-            if !e.facts.subscribes.iter().any(|t| t == topic) {
-                n += 1;
-            }
-        }
+        let n = self
+            .modules
+            .values()
+            .filter(|e| {
+                e.src_task != exclude_task
+                    && e.tx.is_some()
+                    && !e.facts.subscribes.iter().any(|t| t == topic)
+            })
+            .count() as u64;
         if n == 0 {
             return 0;
         }

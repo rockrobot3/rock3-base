@@ -28,13 +28,14 @@ impl Rr3TopicSet {
                 errs.push(format!("topic {name} 的 kind 非法: {kind}"));
             }
         }
-        for (name, status) in &self.statuses {
-            if !RR3_TOPIC_STATUS.contains(&status.as_str()) {
-                errs.push(format!(
-                    "topic {name} 的 status 非法: {status}（只允许 {RR3_TOPIC_STATUS:?}）"
-                ));
-            }
-        }
+        errs.extend(
+            self.statuses
+                .iter()
+                .filter(|(_, status)| !RR3_TOPIC_STATUS.contains(&status.as_str()))
+                .map(|(name, status)| {
+                    format!("topic {name} 的 status 非法: {status}（只允许 {RR3_TOPIC_STATUS:?}）")
+                }),
+        );
         errs
     }
 }

@@ -66,10 +66,10 @@ pub fn rr3_bridge_decode(
         return Err(format!("id 回显不一致（要 {want_id}）"));
     }
     let result = v.get("result").cloned().ok_or("缺 result")?;
-    if let Some(e) = rr3_result_err(&result).map_err(|m| format!("板侧业务失败: {m}"))? {
-        return Err(format!("板侧业务失败: {e}"));
-    }
-    Ok(result)
+    let err = rr3_result_err(&result)
+        .map_err(|m| format!("板侧业务失败: {m}"))?
+        .map(str::to_string);
+    err.map_or(Ok(result), |e| Err(format!("板侧业务失败: {e}")))
 }
 
 #[cfg(test)]
