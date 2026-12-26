@@ -28,9 +28,17 @@ const REPLY_SCAN_BUDGET: usize = 64;
 /// 只会让 abort 支多等一会儿，不影响任何判据（本轮用例都不测时长）。
 const DRAIN_READ_TIMEOUT: Duration = Duration::from_millis(150);
 
+/// 夹具 env 读口：非 UTF-8 先点名打一行再按未设处理（不让坏值静默变缺省）。
+pub(super) fn rr3_peer_env(name: &str) -> Option<String> {
+    rr_ipc::rr3_env_utf8(name, env::var_os(name))
+        .map_err(|e| eprintln!("{e}（sim-peer 按未设处理）"))
+        .ok()
+        .flatten()
+}
+
 /// 身份只从 manifest 来；role 只选行为。见 support 的约定 1。
 pub fn rr3_peer_main() -> Result<(), String> {
-    let role = env::var("RR3_SIM_PEER_ROLE").unwrap_or_else(|_| "resident".to_string());
+    let role = rr3_peer_env("RR3_SIM_PEER_ROLE").unwrap_or_else(|| "resident".to_string());
     let (mut stream, task, facts, text) = rr3_peer_setup()?;
     match role.as_str() {
         // 常驻类：喂狗/静默后长期不退出
@@ -88,7 +96,7 @@ fn rr3_peer_oneshot(
 /// manifest 来（support 约定 1），role 只选行为。注册前的每个失败点都点名
 /// 原因（夹具退出并打一行，不挂 cargo test）；读超时 5s 同理。
 fn rr3_peer_setup() -> Result<(UnixStream, u64, Rr3ManifestFacts, String), String> {
-    let bus = env::var("RR3_BUS_PATH").map_err(|_| "缺 RR3_BUS_PATH".to_string())?;
+    let bus = rr3_peer_env("RR3_BUS_PATH").ok_or_else(|| "缺 RR3_BUS_PATH".to_string())?;
     let (text, facts) = rr3_peer_facts()?;
     let mut stream = rr3_peer_connect(&bus)?;
     let task = rr3_peer_register(&mut stream, &facts, &text)?;
@@ -136,7 +144,8 @@ fn rr3_reg_task(reply: &Value, name: &str) -> Result<u64, String> {
 
 /// manifest 取得段：路径 env → 读文 → 解析 facts；身份只从 manifest 来。
 fn rr3_peer_facts() -> Result<(String, Rr3ManifestFacts), String> {
-    let manifest_path = env::var("RR3_MANIFEST").map_err(|_| "缺 RR3_MANIFEST".to_string())?;
+    let manifest_path =
+        rr3_peer_env("RR3_MANIFEST").ok_or_else(|| "缺 RR3_MANIFEST".to_string())?;
     // 批823：夹具 bin 与守护同守读面纪律——manifest 整读带上界。
     let text = rrd::read::rr3_text_read(
         std::path::Path::new(&manifest_path),

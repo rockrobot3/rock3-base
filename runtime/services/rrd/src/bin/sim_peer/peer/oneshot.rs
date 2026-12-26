@@ -2,13 +2,12 @@
 //! 一次性类角色（批904 自 `sim_peer` 拆出）：`publish_once`/`call_once`/
 //! `exit_clean`/`abort` 四臂，做完一件事即退场。收帧/喂狗原语在父册。
 
-use std::env;
 use std::os::unix::net::UnixStream;
 
 use rr_ipc::Rr3PayloadType;
 use serde_json::{json, Value};
 
-use super::{rr3_beat, rr3_drain_incoming, rr3_send, rr3_wait_reply};
+use super::{rr3_beat, rr3_drain_incoming, rr3_peer_env, rr3_send, rr3_wait_reply};
 
 /// publish_once：主题名从自己的 manifest 取（约定 2），不硬编码；发一帧后喂一颗
 /// 心跳退出。
@@ -26,12 +25,12 @@ pub(super) fn rr3_peer_once(stream: &mut UnixStream, task: u64, text: &str) -> R
 
 /// call_once：发 `rr3.call` 并等 Response 回路；error 应答即 Err（负向判据靠它）。
 pub(super) fn rr3_peer_call(stream: &mut UnixStream, task: u64) -> Result<(), String> {
-    let topic = env::var("RR3_SIM_PEER_CALL_TOPIC")
-        .map_err(|_| "call_once 需要 RR3_SIM_PEER_CALL_TOPIC".to_string())?;
-    let args: Value = match env::var("RR3_SIM_PEER_CALL_ARGS") {
-        Ok(s) => serde_json::from_str(&s)
+    let topic = rr3_peer_env("RR3_SIM_PEER_CALL_TOPIC")
+        .ok_or_else(|| "call_once 需要 RR3_SIM_PEER_CALL_TOPIC".to_string())?;
+    let args: Value = match rr3_peer_env("RR3_SIM_PEER_CALL_ARGS") {
+        Some(s) => serde_json::from_str(&s)
             .map_err(|e| format!("RR3_SIM_PEER_CALL_ARGS 不是合法 JSON: {e}"))?,
-        Err(_) => Value::Null,
+        None => Value::Null,
     };
     rr3_send(
         stream,
