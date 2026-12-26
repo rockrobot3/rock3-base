@@ -14,10 +14,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const RR3_AUDIT_MAX: u64 = 64 * 1024;
 pub const RR3_AUDIT_DETAIL: usize = 160;
 
-/// 当前总线实例的审计目录（`<RR3_BUS_PATH>.log`）；模块未注入总线路径时返回 None。
+/// 当前总线实例的审计目录（`<RR3_BUS_PATH>.log`）：未注入总线路径 → None；
+/// 已设但空/非 UTF-8 → 点名 stderr 后 None（审计侧通道不阻断业务，但坏配置不静默）。
 pub fn rr3_audit_dir_env() -> Option<PathBuf> {
-    let bus = std::env::var(crate::RR3_BUS_PATH_ENV).ok()?;
-    Some(PathBuf::from(format!("{bus}.log")))
+    rr3_audit_dir_of(std::env::var_os(crate::RR3_BUS_PATH_ENV))
+}
+
+/// 目录裁决核心（env 值注入，单测不碰进程环境）。
+fn rr3_audit_dir_of(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let res = crate::rr3_bus_env(raw);
+    if let Err(e) = &res {
+        std::eprintln!("{e}；模块侧审计不落盘");
+    }
+    res.ok()
+        .flatten()
+        .map(|bus| PathBuf::from(format!("{bus}.log")))
 }
 
 const RR3_AUDIT_ESC: [(char, &str); 4] =
@@ -319,5 +330,23 @@ mod tests {
         want.sort();
         assert_eq!(got, want, "并发追加的每行都在现行档，一行不丢");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 审计目录 env 裁决：未设不写；合法值落 `<bus>.log`；空/非 UTF-8 点名后不写
+    /// （旧写法 `env::var().ok()` 把坏配置当未设，模块审计静默丢失）。
+    #[test]
+    fn dir_env_bad_named() {
+        assert_eq!(rr3_audit_dir_of(None), None);
+        assert_eq!(
+            rr3_audit_dir_of(Some("/tmp/bus.sock".into())),
+            Some(PathBuf::from("/tmp/bus.sock.log"))
+        );
+        assert_eq!(rr3_audit_dir_of(Some("  ".into())), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(alloc::vec![0xff]);
+            assert_eq!(rr3_audit_dir_of(Some(bad)), None);
+        }
     }
 }

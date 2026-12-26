@@ -2,7 +2,7 @@
 //! 总线客户端用例：假 rrd 的帧面夹具（请求/事件/心跳）、注册与心跳、
 //! 上行调用与订阅分发——判据只读线上字节，不碰真实 rrd。
 
-use super::conn::rr3_now_ns;
+use super::conn::{rr3_bus_path, rr3_now_ns};
 
 use super::*;
 
@@ -10,7 +10,7 @@ use rr_core::{RR3_METHOD_CALL, RR3_TASK_RRD};
 
 use rr_ipc::{
     opcode, rr3_body_encode, rr3_body_split, rr3_frame_read, rr3_frame_write, Rr3Frame, Rr3Header,
-    Rr3PayloadType, RR3_FRAMING_PLEN_CAP_DEFAULT,
+    Rr3PayloadType, RR3_BUS_PATH_ENV, RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_UDS_PATH_DEFAULT,
 };
 
 use serde_json::{json, Value};
@@ -240,6 +240,28 @@ fn spawn_dead_rrd(listener: UnixListener, close_rx: mpsc::Receiver<()>) {
         }
         let _ = close_rx.recv(); // 挂到测试发令再退场（drop stream → 对端 EOF）
     });
+}
+
+/// 总线端点 env 裁决：未设走缺省端点；合法值 trim 后生效；空/非 UTF-8 点名拒
+/// （旧写法 `env::var().unwrap_or_else(缺省)` 把坏配置静默连到缺省总线）。
+#[test]
+fn bus_env_bad_named() {
+    assert_eq!(rr3_bus_path(None).unwrap(), RR3_UDS_PATH_DEFAULT);
+    assert_eq!(
+        rr3_bus_path(Some(" /tmp/bus.sock ".into())).unwrap(),
+        "/tmp/bus.sock"
+    );
+    let e = rr3_bus_path(Some("  ".into())).unwrap_err();
+    assert!(
+        e.contains(RR3_BUS_PATH_ENV) && e.contains("拒绝回落"),
+        "{e}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        assert!(rr3_bus_path(Some(bad)).unwrap_err().contains("非 UTF-8"));
+    }
 }
 
 mod connect;

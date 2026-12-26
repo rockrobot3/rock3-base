@@ -234,6 +234,11 @@ impl Rr3Inner {
     }
 }
 
+/// 总线端点裁决：`RR3_BUS_PATH` 未设走缺省端点；坏值点名拒（不静默回落缺省总线）。
+pub(super) fn rr3_bus_path(raw: Option<std::ffi::OsString>) -> Result<String, String> {
+    rr_ipc::rr3_bus_env(raw).map(|o| o.unwrap_or_else(|| RR3_UDS_PATH_DEFAULT.to_string()))
+}
+
 /// 模块侧总线客户端。`Clone` 是同一连接的另一个句柄（Arc 共享；句柄计数令牌
 /// 决定"最后一个句柄析构才拆连接"——短生命周期线程的克隆不得带走整条连接）。
 pub struct Rr3BusClient {
@@ -269,9 +274,8 @@ impl Rr3BusClient {
     /// 一站式连接：读环境变量 → 取身份 → 绝对化 entry → 连接 → 注册 → 起心跳。
     /// 模块 main 的第一行就该是它；失败即返回 `Err`，由调用方决定退出。
     pub fn rr3_connect(manifest_text: &str) -> Result<Self, String> {
-        let path =
-            std::env::var(RR3_BUS_PATH_ENV).unwrap_or_else(|_| RR3_UDS_PATH_DEFAULT.to_string());
-        Self::rr3_connect_at(&path, manifest_text)
+        rr3_bus_path(std::env::var_os(RR3_BUS_PATH_ENV))
+            .and_then(|path| Self::rr3_connect_at(&path, manifest_text))
     }
 
     /// 显式端点的一站式连接（`rr3_connect` 的路径注入口）：默认路径的选取策略

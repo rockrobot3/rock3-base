@@ -27,6 +27,8 @@ pub mod uart;
 
 // no_std 显式化（0.0.7 批B 口径）：std prelude 不随 `#![no_std]` 隐式注入
 use alloc::format;
+#[cfg(not(target_os = "none"))]
+use alloc::string::{String, ToString};
 
 use crate::protocol::wire::Rr3FrameError;
 use crate::transport::buf::{rr3_framebuf_read, Rr3FrameBuf};
@@ -37,6 +39,22 @@ pub const RR3_UDS_PATH_DEFAULT: &str = "/var/run/rock3-ipc.sock";
 
 /// 覆盖 UDS 路径的环境变量键（naming.md：`RR3_` 大写前缀）
 pub const RR3_BUS_PATH_ENV: &str = "RR3_BUS_PATH";
+
+/// `RR3_BUS_PATH` 裁决（全仓单一读点）：未设 → `Ok(None)`（调用方走缺省端点）；
+/// 已设但空/全空白/非 UTF-8 → `Err` 点名（禁止静默回落缺省总线：错连别处或
+/// 审计落错目录）。合法值返回 trim 后的串。
+#[cfg(not(target_os = "none"))]
+pub fn rr3_bus_env(raw: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(format!(
+            "环境变量 {RR3_BUS_PATH_ENV} 已设置但为空或非 UTF-8（拒绝回落缺省总线路径）"
+        ));
+    };
+    Ok(Some(s.to_string()))
+}
 
 /// 连接侧：同步阻塞、所有权移交（ADR-0007 §裁定 3 / ADR-0008）。
 ///
@@ -278,5 +296,29 @@ mod tests {
             conn.rr3_recv_buf(),
             Err(Rr3FrameError::PayloadCap { len: over, cap })
         );
+    }
+
+    /// 总线端点 env 裁决：未设 → None；合法值 trim 后生效；空/非 UTF-8 点名拒
+    /// （不得把坏配置当未设静默回落缺省总线）。
+    #[test]
+    fn bus_env_named() {
+        assert_eq!(rr3_bus_env(None).unwrap(), None);
+        assert_eq!(
+            rr3_bus_env(Some(" /tmp/bus.sock ".into()))
+                .unwrap()
+                .as_deref(),
+            Some("/tmp/bus.sock")
+        );
+        let e = rr3_bus_env(Some("   ".into())).unwrap_err();
+        assert!(
+            e.contains(RR3_BUS_PATH_ENV) && e.contains("拒绝回落"),
+            "{e}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(alloc::vec![0xff]);
+            assert!(rr3_bus_env(Some(bad)).unwrap_err().contains("非 UTF-8"));
+        }
     }
 }
