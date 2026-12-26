@@ -60,6 +60,10 @@ pub mod persist;
 // 消费面（rrd、rr3-ota-ctl）与 persist 同径，故 cfg 门一致。
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod read;
+// 系统熵随机串（令牌/会话/挑战单点）：与 persist 同址的文件面机制，消费面
+// （rr3-ctl 令牌轮换、rr3-interact 会话与确认挑战）同径，故 cfg 门一致。
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub mod rand;
 // transport 层拆门（批J G1，ADR-0018 修订 3 ①）：窄缝 bytestream（Rr3ByteStream）
 // 与帧缓冲 buf（alloc 面）在裸金属目标（target_os="none"，如 0.0.7 层① 的
 // xtensa-esp32-none-elf）上可达——"板侧接总线 = 实现两个 usize 方法"由此成立；
@@ -97,6 +101,8 @@ pub use protocol::header::{
     Rr3HdrError, Rr3Header, Rr3PayloadType, Rr3StatusCode, MAGIC, MAX_PAYLOAD_LEN,
     RR3_IPC_HDR_SIZE,
 };
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub use rand::rr3_rand_hex;
 pub use redact::rr3_redact_secrets;
 // 窄缝与帧缓冲（no_std 可达，无条件导出）；帧数据形状（Rr3Frame / 编码）住
 // protocol::wire；io 半边（读写）依赖 std::io，随门控。
