@@ -229,13 +229,14 @@ fn rr3_nm_spawn(nmcli: &Path, args: &[&str]) -> Result<std::process::Child, Rr3H
             .spawn();
         match spawned {
             Ok(c) => return Ok(c),
-            Err(e) if tries < 2 && e.raw_os_error() == Some(26) => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
             Err(e) => {
+                if tries < 2 && e.raw_os_error() == Some(26) {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
                 return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
                     &format!("起 nmcli 失败: {e}（NetworkManager/nmcli 不在位？）"),
-                )))
+                )));
             }
         }
     }
