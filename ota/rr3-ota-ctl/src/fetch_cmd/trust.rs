@@ -34,17 +34,20 @@ impl Rr3FetchTrust {
         }
         #[cfg(not(test))]
         {
+            use crate::args::{rr3_env_is_one, rr3_env_of};
+
             let split = |var: &str, sep: char| -> Vec<String> {
-                std::env::var(var)
-                    .ok()
-                    .map(|v| {
-                        v.split(sep)
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string)
-                            .collect()
+                rr3_env_of(var, std::env::var_os(var))
+                    .unwrap_or_else(|e| {
+                        eprintln!("{e}");
+                        None
                     })
                     .unwrap_or_default()
+                    .split(sep)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
             };
             Self {
                 hosts: split("RR3_OTA_TRUST_HOSTS", ',')
@@ -52,7 +55,7 @@ impl Rr3FetchTrust {
                     .map(|h| h.to_ascii_lowercase())
                     .collect(),
                 // 回环 HTTP 显式装配开关（仅本地冒烟/离线演练显式设 1；缺省 false）。
-                allow_http: std::env::var("RR3_OTA_TRUST_ALLOW_HTTP").is_ok_and(|v| v == "1"),
+                allow_http: rr3_env_is_one("RR3_OTA_TRUST_ALLOW_HTTP"),
                 key_dirs: split("RR3_OTA_TRUST_KEYS", ':')
                     .into_iter()
                     .map(PathBuf::from)

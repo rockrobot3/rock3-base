@@ -89,3 +89,27 @@ pub(crate) fn rr3_opt_arg(args: &[String], flag: &str) -> Result<Option<String>,
 pub(crate) fn rr3_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
+
+/// 信任面环境读口（单一裁决）：未设 → `Ok(None)`；非 UTF-8 → 点名 `Err`（不静默
+/// 当未设：坏值当缺席会误报「装配数据未注入」，排查方向错）。
+pub(crate) fn rr3_env_of(
+    name: &str,
+    raw: Option<std::ffi::OsString>,
+) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    os.into_string()
+        .map(Some)
+        .map_err(|_| format!("环境变量 {name} 已设置但非 UTF-8（按未注入处理，fail-closed 拒）"))
+}
+
+/// 环境开关读口（`= "1"` 为开）：非 UTF-8 点名后按关处理（fail-closed）。
+pub(crate) fn rr3_env_is_one(name: &str) -> bool {
+    rr3_env_of(name, std::env::var_os(name))
+        .map(|v| v.as_deref() == Some("1"))
+        .unwrap_or_else(|e| {
+            eprintln!("{e}");
+            false
+        })
+}

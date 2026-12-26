@@ -6,6 +6,30 @@ use crate::bootconf_cmd::*;
 use rr_ota::bootenv;
 use std::path::PathBuf;
 
+/// 信任面环境裁决（S49-214）：非 UTF-8 点名 Err，不当未设误报「装配数据未注入」。
+#[test]
+fn trust_env_bad_named() {
+    assert_eq!(
+        crate::args::rr3_env_of("RR3_OTA_TRUST_HOSTS", None),
+        Ok(None)
+    );
+    assert_eq!(
+        crate::args::rr3_env_of("RR3_OTA_TRUST_HOSTS", Some("a,b".into())),
+        Ok(Some("a,b".into()))
+    );
+    #[cfg(unix)]
+    {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![0xff]);
+        let e = crate::args::rr3_env_of("RR3_OTA_TRUST_HOSTS", Some(bad)).unwrap_err();
+        assert!(
+            e.contains("RR3_OTA_TRUST_HOSTS") && e.contains("非 UTF-8"),
+            "{e}"
+        );
+    }
+}
+
 /// 打印的标签必须与 rr-ota 常量逐一对应（否则文档与代码就分家了）
 #[test]
 fn slot_rr_constants() {

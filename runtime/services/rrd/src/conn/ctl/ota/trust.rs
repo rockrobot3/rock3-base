@@ -123,31 +123,35 @@ fn rr3_text_chk(key: &str, val: &str) -> Rr3OtaRes<()> {
     Ok(())
 }
 
+/// 信任面环境读口（单一裁决）：未设 → 空串；非 UTF-8 → 点名后按未设（fail-closed
+/// 空表，不静默误报「装配数据未注入」）。
+fn rr3_env_raw(name: &str, raw: Option<std::ffi::OsString>) -> String {
+    let Some(os) = raw else {
+        return String::new();
+    };
+    os.into_string().unwrap_or_else(|_| {
+        eprintln!("环境变量 {name} 已设置但非 UTF-8（按未注入处理，fail-closed 拒）");
+        String::new()
+    })
+}
+
 /// 环境变量路径表（冒号分隔；空项丢弃）。
 fn rr3_env_paths(var: &str) -> Vec<PathBuf> {
-    std::env::var(var)
-        .ok()
-        .map(|v| {
-            v.split(':')
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default()
+    rr3_env_raw(var, std::env::var_os(var))
+        .split(':')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// 环境变量 host 允许表（逗号分隔；小写归一）。
 fn rr3_env_hosts(var: &str) -> Vec<String> {
-    std::env::var(var)
-        .ok()
-        .map(|v| {
-            v.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_ascii_lowercase())
-                .collect()
-        })
-        .unwrap_or_default()
+    rr3_env_raw(var, std::env::var_os(var))
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase())
+        .collect()
 }
 
 /// 词法门：必须绝对路径、拒 NUL 与 `..` 穿越分量。
@@ -250,4 +254,29 @@ fn rr3_dir_chk(dir: &Path, require_root: bool) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trust_env_bad_named() {
+        assert_eq!(rr3_env_raw("RR3_OTA_TRUST_HOSTS", None), "");
+        assert_eq!(
+            rr3_env_raw("RR3_OTA_TRUST_HOSTS", Some("a,b".into())),
+            "a,b"
+        );
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+            let bad = OsString::from_vec(vec![0xff]);
+            assert_eq!(
+                rr3_env_raw("RR3_OTA_TRUST_HOSTS", Some(bad)),
+                "",
+                "坏值点名后按未注入（fail-closed 空表）"
+            );
+        }
+    }
 }

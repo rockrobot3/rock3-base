@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use rr_ota::slot;
 use rr_ota::Rr3Slot;
 
-use crate::args::{rr3_flag, rr3_opt_arg, rr3_use};
+use crate::args::{rr3_env_is_one, rr3_flag, rr3_opt_arg, rr3_use};
 
 use super::rr3_up_deny;
 
@@ -20,8 +20,7 @@ pub(super) const RR3_TEST_SLOT: &str = "--test-allow-regular-slot";
 /// 由部署侧/CI 注入，客户端经 ctl.ota 无法设置环境）且显式给出旗标时生效；
 /// 生产缺省忽略（生产面拒任意普通文件槽位，双条件防止单面绕过）。
 pub(super) fn rr3_up_test_flag(args: &[String], flag: &str) -> bool {
-    rr3_flag(args, flag)
-        && (cfg!(test) || std::env::var("RR3_OTA_TEST_ALLOW_REGULAR").is_ok_and(|v| v == "1"))
+    rr3_flag(args, flag) && (cfg!(test) || rr3_env_is_one("RR3_OTA_TEST_ALLOW_REGULAR"))
 }
 
 /// 受控槽位设备目录表（装配数据注入；测试构建取临时目录）。
@@ -32,15 +31,21 @@ fn rr3_up_dev_trust() -> Vec<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        std::env::var("RR3_OTA_TRUST_SLOT_DEV")
-            .ok()
-            .map(|v| {
-                v.split(':')
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-                    .collect()
-            })
-            .unwrap_or_default()
+        use crate::args::rr3_env_of;
+
+        rr3_env_of(
+            "RR3_OTA_TRUST_SLOT_DEV",
+            std::env::var_os("RR3_OTA_TRUST_SLOT_DEV"),
+        )
+        .unwrap_or_else(|e| {
+            eprintln!("{e}");
+            None
+        })
+        .unwrap_or_default()
+        .split(':')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect()
     }
 }
 
