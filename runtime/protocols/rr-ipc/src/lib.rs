@@ -33,6 +33,9 @@ pub fn rr3_build_version() -> &'static str {
 // （rr-hal 下发腿）与板侧（esp32-periph-base 接收腿）两侧消费；JSON 遍历留
 // 各自消费面（本 crate 不引 serde_json——no_std 纪律）。
 pub mod bindings;
+// 环境变量 UTF-8 裁决（S49-228）：std::ffi 面，裸金属目标不载。
+#[cfg(not(target_os = "none"))]
+pub mod env;
 // 证据引用校验（brain B-15，批N4 件一）：std::fs 文件面，裸金属目标不载文件
 // 系统；消费面（面板写面/装载期）都在 std 语境。批N21 件四：门拓 windows——
 // rrd 装载期半边（校验⑥-e）无条件消费本模块，原 any(linux,macos) 门令 rrd 在
@@ -97,6 +100,8 @@ pub use protocol::header::{
 pub use redact::rr3_redact_secrets;
 // 窄缝与帧缓冲（no_std 可达，无条件导出）；帧数据形状（Rr3Frame / 编码）住
 // protocol::wire；io 半边（读写）依赖 std::io，随门控。
+#[cfg(not(target_os = "none"))]
+pub use env::rr3_env_utf8;
 pub use protocol::wire::{rr3_frame_to_bytes, Rr3Frame, Rr3FrameError};
 pub use transport::buf::{rr3_fbuf_read_cap, rr3_framebuf_read, rr3_verify_crc, Rr3FrameBuf};
 pub use transport::bytestream::Rr3ByteStream;

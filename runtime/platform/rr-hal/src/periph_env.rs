@@ -1,20 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 板外设/仿真档环境读口（S49-227）：跨平台单一裁决，不挂宿主档门。
-//! 未设 → `Ok(None)`；非 UTF-8 → 点名 `Err`（不静默当未设：坏值当缺席会落
-//! 缺省轴/波特/占位而现场不知是注入编码问题）。`esp32_uart` 重导出保持旧路径。
+//! 板外设/仿真档环境读口（S49-227/S49-228）：跨平台单一裁决，不挂宿主档门；
+//! 实现收口到 `rr_ipc::rr3_env_utf8`（全仓同形 env helper 单一读点）。
+//! 未设 → `Ok(None)`；非 UTF-8 → 点名 `Err`（不静默当未设）。`esp32_uart`
+//! 重导出保持旧路径。
 
-/// 桥面/sim 面 env 读口（单一裁决）。
-pub fn rr3_periph_env(
-    name: &str,
-    raw: Option<std::ffi::OsString>,
-) -> Result<Option<String>, String> {
-    let Some(os) = raw else {
-        return Ok(None);
-    };
-    os.into_string()
-        .map(Some)
-        .map_err(|_| format!("环境变量 {name} 已设置但非 UTF-8（拒绝当未设）"))
-}
+/// 桥面/sim 面 env 读口（单一裁决；实现见 `rr_ipc::rr3_env_utf8`）。
+pub use rr_ipc::rr3_env_utf8 as rr3_periph_env;
 
 #[cfg(test)]
 mod tests {
