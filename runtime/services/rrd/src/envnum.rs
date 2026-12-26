@@ -7,7 +7,13 @@ use std::str::FromStr;
 
 /// 读数值型 env：未设直接回缺省；非法值回落缺省并在日志环点名键名、原值与缺省。
 pub(crate) fn rr3_env_num<T: FromStr + Copy + Display>(var: &str, default: T) -> T {
-    let Ok(raw) = std::env::var(var) else {
+    let Some(raw) = std::env::var_os(var) else {
+        return default;
+    };
+    let Some(raw) = raw.to_str() else {
+        crate::rr3_log(&format!(
+            "{var} 已设置但非 UTF-8（按非法回落缺省 {default}）"
+        ));
         return default;
     };
     match raw.trim().parse::<T>() {
@@ -38,6 +44,22 @@ mod tests {
         );
         std::env::set_var(var, " 42 ");
         assert_eq!(rr3_env_num::<u64>(var, 7), 42, "合法值去空白直取");
+        std::env::remove_var(var);
+    }
+
+    /// 非 UTF-8 不是"未设"：回落缺省必须留痕点名，不得静默。
+    #[cfg(unix)]
+    #[test]
+    fn env_num_non_utf8_note() {
+        use std::os::unix::ffi::OsStringExt;
+        let var = "RR3_TEST_ENV_NUM_BAD";
+        std::env::set_var(var, std::ffi::OsString::from_vec(vec![0xff]));
+        assert_eq!(rr3_env_num::<u64>(var, 7), 7, "非 UTF-8 回落缺省");
+        let lines = crate::rr3_log_query(var, 1);
+        assert!(
+            lines.iter().any(|l| l.contains("非 UTF-8")),
+            "非 UTF-8 须留痕点名: {lines:?}"
+        );
         std::env::remove_var(var);
     }
 }
