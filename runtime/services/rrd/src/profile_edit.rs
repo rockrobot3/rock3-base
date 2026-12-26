@@ -116,10 +116,7 @@ fn rr3_domain_heads(lines: &[String]) -> Vec<(usize, bool)> {
 /// 带空白或尾空白的头行认不出——其域会被误报"缺域"（在册域写口功能丢失）。
 fn rr3_head_kind(t: &str) -> Option<bool> {
     let rest = t.strip_prefix('[')?;
-    let (array, body) = match rest.strip_prefix('[') {
-        Some(b) => (true, b),
-        None => (false, rest),
-    };
+    let (array, body) = rest.strip_prefix('[').map_or((false, rest), |b| (true, b));
     let key = body.split(if array { "]]" } else { "]" }).next()?;
     let key: String = key.chars().filter(|c| !c.is_whitespace()).collect();
     Some(array && key == "supplies.domain")
