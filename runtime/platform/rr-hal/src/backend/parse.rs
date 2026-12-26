@@ -42,16 +42,22 @@ pub fn rr3_sim_batt_parse(s: &str) -> Option<u8> {
     s.trim().parse::<u8>().ok().filter(|p| *p <= 100)
 }
 
+/// sim 开关态键的取值裁决（只认 `1` / `0`）：充电态与在线态共用同一词表。
+fn rr3_sim_bool_parse(s: &str) -> Option<bool> {
+    [("1", true), ("0", false)]
+        .iter()
+        .find(|(k, _)| *k == s.trim())
+        .map(|(_, v)| *v)
+}
+
 /// sim 充电态键的取值裁决（只认 `1` / `0`）。
 pub fn rr3_sim_chg_parse(s: &str) -> Option<bool> {
-    let known = [("1", true), ("0", false)];
-    known.iter().find(|(k, _)| *k == s.trim()).map(|(_, v)| *v)
+    rr3_sim_bool_parse(s)
 }
 
 /// sim 链路在线态键的取值裁决（只认 `1` / `0`）。
 pub fn rr3_sim_up_parse(s: &str) -> Option<bool> {
-    let known = [("1", true), ("0", false)];
-    known.iter().find(|(k, _)| *k == s.trim()).map(|(_, v)| *v)
+    rr3_sim_bool_parse(s)
 }
 
 /// sim 链路信号强度键的取值裁决（-100..=-1 的十进制整数 dBm；0 与正值、
