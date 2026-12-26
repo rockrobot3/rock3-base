@@ -49,30 +49,41 @@ pub fn rr3_head_read(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
 }
 
 /// Linux fcntl 旗标值随架构分叉（arm/arm64 沿用旧值 0o100000，x86/riscv 走
-/// asm-generic 值 0o400000），`O_NONBLOCK` 两族同值 0o4000，`ELOOP` 恒 40。
-/// rr-ipc 是零依赖 no_std 公共层不引 libc，故按目标架构列值；非 Linux 分支
-/// 保留 `symlink_metadata` 形制门（`RR3_ELOOP = -1` 永不命中 raw_os_error）。
-#[cfg(target_os = "linux")]
+/// asm-generic 值 0o400000），`O_NONBLOCK` 两族同值 0o4000，`ELOOP` 恒 40；
+/// macOS（Darwin）`O_NOFOLLOW=0x100`、`O_NONBLOCK=0x4`、`ELOOP=62`（与 libc 的
+/// apple 定义一致）。rr-ipc 是零依赖 no_std 公共层不引 libc，故按平台列值；
+/// 其余平台保留 `symlink_metadata` 形制门（`RR3_ELOOP = -1` 永不命中）。
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod fl {
+    #[cfg(target_os = "linux")]
     #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
     pub const NOFOLLOW: i32 = 0o100000;
+    #[cfg(target_os = "linux")]
     #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
     pub const NOFOLLOW: i32 = 0o400000;
+    #[cfg(target_os = "linux")]
     pub const NONBLOCK: i32 = 0o4000;
+    #[cfg(target_os = "macos")]
+    pub const NOFOLLOW: i32 = 0x0100;
+    #[cfg(target_os = "macos")]
+    pub const NONBLOCK: i32 = 0x0004;
 }
 
 #[cfg(target_os = "linux")]
 const RR3_ELOOP: i32 = 40;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+const RR3_ELOOP: i32 = 62;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const RR3_ELOOP: i32 = -1;
 
-/// 只接受普通文件（单 fd 形制门，读面公共入口）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK`
-/// 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判
-/// 普通文件——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」
-/// 的 TOCTOU 窗（条目1114 同族）；非 Linux 保留 `symlink_metadata` 形制门。
-/// 调用方拿同一句柄做带帽读/自有文案包装（如 rr3mod 启动文本读面），不二次开路径。
+/// 只接受普通文件（单 fd 形制门，读面公共入口）：Linux/macOS 侧
+/// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），
+/// 随后用同一句柄 `fstat` 判普通文件——形制校验与读取共用一个 fd，无「先
+/// symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1114 同族）；其余平台保留
+/// `symlink_metadata` 形制门。调用方拿同一句柄做带帽读/自有文案包装（如 rr3mod
+/// 启动文本读面、rr3-flash 清单/制品读面），不二次开路径。
 pub fn rr3_open_regular(path: &Path) -> Result<File, Error> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let opened = {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
@@ -80,7 +91,7 @@ pub fn rr3_open_regular(path: &Path) -> Result<File, Error> {
             .custom_flags(fl::NOFOLLOW | fl::NONBLOCK)
             .open(path)
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let opened = std::fs::symlink_metadata(path).and_then(|meta| {
         meta.is_file()
             .then_some(())
