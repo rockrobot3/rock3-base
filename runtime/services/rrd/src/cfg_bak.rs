@@ -165,17 +165,29 @@ fn rr3_bak_man_parse(text: &str) -> Result<(String, Vec<(String, String)>), Stri
 fn rr3_bak_axis_names(dir: &Path) -> Result<Vec<String>, String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("读目录 {} 失败: {e}", dir.display()))?;
     let mut names: Vec<String> = Vec::new();
-    for entry in rd.flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
+    for entry in rd {
+        let Ok(ent) = entry else {
+            let why = entry.err().map(|e| e.to_string()).unwrap_or_default();
+            return Err(format!(
+                "读目录 {} 条目失败（枚举中断，拒半量备份）: {why}",
+                dir.display()
+            ));
+        };
+        let Ok(name) = ent.file_name().into_string() else {
             continue;
         };
         if !rr3_bak_name_ok(&name) {
             continue;
         }
-        if entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
+        let meta = ent.file_type();
+        let Ok(ft) = meta else {
+            let why = meta.err().map(|e| e.to_string()).unwrap_or_default();
+            return Err(format!("读轴档案 {} 类型失败: {why}", ent.path().display()));
+        };
+        if ft.is_symlink() {
             return Err(format!(
                 "轴档案 {} 是符号链接（拒绝跟随）",
-                entry.path().display()
+                ent.path().display()
             ));
         }
         names.push(name);
@@ -320,6 +332,26 @@ mod tests {
     fn parse_rejects_bad_args() {
         assert!(rr3_bak_parse(&["backup".into()]).is_err());
         assert!(rr3_bak_parse(&["backup".into(), "--profile".into(), "-x".into()]).is_err());
+    }
+
+    /// 轴档案目录不可读须点名拒备份（不得当空目录产出“漏件”备份）。
+    #[cfg(unix)]
+    #[test]
+    fn bak_dir_err_rej() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rr3-cfgbak-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("axis")).unwrap();
+        std::fs::write(root.join("profile.toml"), "v = 1\n").unwrap();
+        std::fs::write(root.join("axis/m1-servo.toml"), "center = 90\n").unwrap();
+        let axis = root.join("axis");
+        std::fs::set_permissions(&axis, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let e = run(&args("backup", &root)).unwrap_err();
+        std::fs::set_permissions(&axis, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(e.contains("读目录") && e.contains("失败"), "{e}");
+        let man = root.join("bundle/manifest.json");
+        assert!(!man.exists(), "拒备份不得落半量清单");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
