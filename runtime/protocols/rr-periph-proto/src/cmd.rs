@@ -64,11 +64,12 @@ pub fn rr3_board_classify(hdr: &Rr3Header, payload: &[u8]) -> Result<Rr3BoardFra
     if ty == Rr3PayloadType::Response {
         let v: Value = serde_json::from_slice(&body).map_err(|e| format!("应答体非 JSON: {e}"))?;
         let id = v.get("id").and_then(Value::as_u64).unwrap_or(0);
-        let err = match v.get("result").map(rr3_result_err) {
-            Some(Ok(Some(s))) => Some(s.to_string()),
-            Some(Err(e)) => return Err(e),
-            _ => None,
-        };
+        let err = v
+            .get("result")
+            .map(rr3_result_err)
+            .transpose()?
+            .flatten()
+            .map(str::to_string);
         return Ok(Rr3BoardFrame::Reply { id, err });
     }
     Ok(Rr3BoardFrame::Event)

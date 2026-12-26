@@ -52,13 +52,11 @@ fn rr3_ref_num_ok(num: &str) -> bool {
 /// 双引号与控制字符拒（引用原样嵌入装配单双引号串，须可往返 TOML）。
 fn rr3_ref_form_ok(form: &str) -> bool {
     !form.is_empty()
-        && form != "."
-        && form != ".."
+        && !matches!(form, "." | "..")
         && !form
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || c == '"')
-        && !form.contains('\\')
-        && !form.contains(':')
+        && !form.contains(['\\', ':'])
 }
 
 /// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `rock3-docs/evidence`），

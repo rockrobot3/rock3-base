@@ -144,11 +144,10 @@ fn rr3_read_step(
             if me.rr3_write_dead() {
                 return Some(Err(RR3_WRITE_DEAD.to_string()));
             }
-            match rr3_serve_frame(out, ctx, me, &frame) {
-                Ok(Rr3Flow::Keep) => None,
-                Ok(Rr3Flow::QuitClean) => Some(Ok(Rr3Flow::QuitClean)),
-                Err(reason) => Some(Err(reason)),
-            }
+            rr3_serve_frame(out, ctx, me, &frame).map_or_else(
+                |reason| Some(Err(reason)),
+                |flow| matches!(flow, Rr3Flow::QuitClean).then_some(Ok(flow)),
+            )
         }
         Err(Rr3FrameError::Closed) => Some(Ok(Rr3Flow::QuitClean)),
         Err(e) => Some(Err(rr3_read_err(&e, *last_frame, idle_ms))),
