@@ -162,6 +162,12 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
         self.cap
     }
 
+    /// 失败即回到 Idle：所有拒绝路径统一在此收口，不留"半记录"状态。
+    fn rr3_fail<T>(&mut self, e: Rr3SpoolErr<D::Err>) -> Result<T, Rr3SpoolErr<D::Err>> {
+        self.state = State::Idle;
+        Err(e)
+    }
+
     /// 读头：`Ok(Some)` 有效记录；`Ok(None)` 无记录（空区/未提交）；`Err(BadHdr)`
     /// 头 magic 可信但字段损坏；`Err(Io)` 读链路故障——四者语义分开，不把
     /// 读失败或损坏当"空"。
@@ -176,14 +182,10 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
                 self.state = State::Idle;
                 return Ok(None);
             }
-            Err(e) => {
-                self.state = State::Idle;
-                return Err(Rr3SpoolErr::BadHdr(e));
-            }
+            Err(e) => return self.rr3_fail(Rr3SpoolErr::BadHdr(e)),
         };
         if info.len as usize > self.cap {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::BadHdr(Rr3HdrErr::Len));
+            return self.rr3_fail(Rr3SpoolErr::BadHdr(Rr3HdrErr::Len));
         }
         self.state = State::Done;
         self.seq = info.seq;
@@ -217,15 +219,13 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
         }
         let end = self.len as usize + block.len();
         if end > self.cap {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::TooLarge);
+            return self.rr3_fail(Rr3SpoolErr::TooLarge);
         }
         let need = (end + RR3_SPOOL_SECTOR - 1) & !(RR3_SPOOL_SECTOR - 1);
         while self.erased < need {
             let off = RR3_SPOOL_DATA + self.erased;
             if let Err(e) = self.dev.rr3_erase(off, RR3_SPOOL_SECTOR) {
-                self.state = State::Idle;
-                return Err(Rr3SpoolErr::Io(e));
+                return self.rr3_fail(Rr3SpoolErr::Io(e));
             }
             self.erased += RR3_SPOOL_SECTOR;
         }
@@ -233,8 +233,7 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
             .dev
             .rr3_write(RR3_SPOOL_DATA + self.len as usize, block)
         {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::Io(e));
+            return self.rr3_fail(Rr3SpoolErr::Io(e));
         }
         self.crc = rr3_crc32_update(self.crc, block);
         self.len = end as u32;
@@ -247,8 +246,7 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
             return Err(Rr3SpoolErr::State);
         }
         if self.len == 0 {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::Empty);
+            return self.rr3_fail(Rr3SpoolErr::Empty);
         }
         let crc = rr3_crc32_final(self.crc);
         let info = Rr3SegInfo {
@@ -258,17 +256,14 @@ impl<D: Rr3SpoolIo> Rr3Spool<D> {
         };
         let raw = rr3_hdr_encode(&info);
         if let Err(e) = self.dev.rr3_write(0, &raw) {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::Io(e));
+            return self.rr3_fail(Rr3SpoolErr::Io(e));
         }
         let mut back = [0u8; RR3_SPOOL_HDR];
         if let Err(e) = self.dev.rr3_read(0, &mut back) {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::Io(e));
+            return self.rr3_fail(Rr3SpoolErr::Io(e));
         }
         if back != raw {
-            self.state = State::Idle;
-            return Err(Rr3SpoolErr::HdrMismatch);
+            return self.rr3_fail(Rr3SpoolErr::HdrMismatch);
         }
         self.state = State::Done;
         self.crc = crc;
