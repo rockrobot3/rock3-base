@@ -306,10 +306,18 @@ fn rr3_desc_base(descriptor: Option<&str>) -> Result<Rr3HalBindings, String> {
 }
 
 /// 读进程环境的 `RR3_HAL_*` 应急键，映射成描述符键名（compose 的 overrides 供数）。
-/// role 线偏移只认白名单 `led`/`relay`（与 `[hardware]` 键集一致，R11 闭合）。
-pub fn rr3_env_override_map() -> BTreeMap<String, String> {
-    // 描述符为底、env 应急：表 = 绑定键 → 环境变量名（顺序只影响可读性，结果入 BTreeMap）。
-    let vars = [
+/// role 线偏移只认白名单 `led`/`relay`（与 `[hardware]` 键集一致，R11 闭合）；
+/// 任一已设键非 UTF-8 整册拒并点名（`rr_ipc::rr3_env_utf8` 单一读点）。
+pub fn rr3_env_override_map() -> Result<BTreeMap<String, String>, String> {
+    rr3_env_ovr_read(|env| std::env::var_os(env))
+}
+
+/// 应急覆盖读取核（注入 env 读口，单测可直喂原始值）：表 = 绑定键 → 环境变量名
+/// （顺序只影响可读性，结果入 BTreeMap）；未设键不入表，非 UTF-8 当场点名。
+fn rr3_env_ovr_read(
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Result<BTreeMap<String, String>, String> {
+    const VARS: [(&str, &str); 14] = [
         ("alsa_device", crate::backend::RR3_HAL_ALSA_DEVICE_ENV),
         ("pwm_chip", crate::backend::RR3_HAL_PWM_CHIP_ENV),
         ("pwm_channel", crate::backend::RR3_HAL_PWM_CHANNEL_ENV),
@@ -333,13 +341,12 @@ pub fn rr3_env_override_map() -> BTreeMap<String, String> {
             rr_periph_proto::consts::RR3_HAL_PERIPH_UART_ENV,
         ),
     ];
-    let mut m = BTreeMap::new();
-    for (key, env) in vars {
-        if let Some(v) = std::env::var_os(env) {
-            m.insert(key.to_string(), v.to_string_lossy().into_owned());
-        }
-    }
-    m
+    VARS.iter()
+        .map(|(key, env)| {
+            rr_ipc::rr3_env_utf8(env, get(env)).map(|v| v.map(|v| (key.to_string(), v)))
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map(|v| v.into_iter().flatten().collect())
 }
 
 /// 描述符 env 裁决（单一读点）：未设 → `Ok(None)`；已设但非 UTF-8 → 点名拒，
@@ -361,7 +368,7 @@ pub fn rr3_bindings_env(raw: Option<OsString>) -> Result<Option<String>, String>
 /// 选择函数在 linux 分支调用它；`Err` 或键缺失 → 落占位后端显式回错（fail-closed）。
 pub fn rr3_bindings_eff() -> Result<Rr3HalBindings, String> {
     let descriptor = rr3_bindings_env(std::env::var_os(RR3_HAL_BINDINGS_ENV))?;
-    rr3_bindings_compose(descriptor.as_deref(), &rr3_env_override_map())
+    rr3_env_override_map().and_then(|ov| rr3_bindings_compose(descriptor.as_deref(), &ov))
 }
 
 #[cfg(test)]

@@ -189,3 +189,26 @@ fn bindings_env_named() {
         );
     }
 }
+
+/// 应急覆盖读取核（S49-257）：已设键映射到绑定键名、未设键不入表；任一键非
+/// UTF-8 整册拒并点名（旧 `to_string_lossy` 把坏值变乱码再报"取值不认"）。
+#[cfg(unix)]
+#[test]
+fn override_env_non_utf8_rej() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let ok = rr3_env_ovr_read(|env| {
+        (env == crate::backend::RR3_HAL_LINK_IFNAME_ENV).then(|| OsString::from("mlan0"))
+    })
+    .expect("合法覆盖必须成功");
+    assert_eq!(ok.get("link_ifname").map(String::as_str), Some("mlan0"));
+    assert_eq!(ok.len(), 1, "未设键不入表");
+    let bad = OsString::from_vec(vec![0xff]);
+    let e =
+        rr3_env_ovr_read(|env| (env == crate::backend::RR3_HAL_PWM_CHIP_ENV).then(|| bad.clone()))
+            .unwrap_err();
+    assert!(
+        e.contains(crate::backend::RR3_HAL_PWM_CHIP_ENV) && e.contains("非 UTF-8"),
+        "{e}"
+    );
+}

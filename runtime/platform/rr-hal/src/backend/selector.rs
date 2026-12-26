@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 后端默认值、白名单裁决与能力面覆盖键，以及生效绑定获取。
 
+use std::ffi::OsString;
+
 use super::*;
 
 /// 平台默认后端：linux + `alsa` feature 编进来了就是 `linux`，否则 `sim`。
@@ -21,10 +23,17 @@ pub const fn rr3_backend_default() -> &'static str {
 /// 舵机按 sysfs PWM 模块编译门），选了 `linux` 但该能力后端没编进 → 选择函数落
 /// `placeholder`（使用时以 `Unsupported` 显式回错，不静默换 sim）。
 pub fn rr3_backend_resolve() -> Result<&'static str, String> {
-    let Some(v) = std::env::var_os(RR3_HAL_BACKEND_ENV) else {
-        return Ok(rr3_backend_default());
-    };
-    rr3_backend_parse(RR3_HAL_BACKEND_ENV, &v.to_string_lossy())
+    rr3_backend_of(std::env::var_os(RR3_HAL_BACKEND_ENV))
+}
+
+/// 全局后端名裁决（纯形，供单测直喂原始 env 值）：未设回平台默认；非 UTF-8
+/// 经 `rr_ipc::rr3_env_utf8` 点名拒（不静默按乱码值报"取值不认"）。
+pub(super) fn rr3_backend_of(raw: Option<OsString>) -> Result<&'static str, String> {
+    rr_ipc::rr3_env_utf8(RR3_HAL_BACKEND_ENV, raw).and_then(|v| {
+        v.map_or(Ok(rr3_backend_default()), |v| {
+            rr3_backend_parse(RR3_HAL_BACKEND_ENV, &v)
+        })
+    })
 }
 
 /// 后端名白名单裁决（纯函数，单测可钉；`key` 只用于错误点名）。全局键与
@@ -78,17 +87,26 @@ pub fn rr3_display_backend() -> Result<&'static str, String> {
     rr3_backend_override(RR3_HAL_DISPLAY_BACKEND_ENV)?.map_or_else(rr3_backend_resolve, Ok)
 }
 
-/// 能力面覆盖键取值：未设/空白视为未设（`None` 交调用方回落全局）。
+/// 能力面覆盖键取值：未设/空白视为未设（`None` 交调用方回落全局）；非 UTF-8
+/// 经 `rr_ipc::rr3_env_utf8` 点名拒，不静默当未设。
 fn rr3_backend_override(env: &str) -> Result<Option<&'static str>, String> {
-    let Some(v) = std::env::var_os(env) else {
-        return Ok(None);
-    };
-    let s = v.to_string_lossy();
-    let s = s.trim();
-    if s.is_empty() {
-        return Ok(None);
-    }
-    rr3_backend_parse(env, s).map(Some)
+    rr3_backend_ovr_of(env, std::env::var_os(env))
+}
+
+/// 覆盖键裁决（纯形）：未设/空白 → `Ok(None)`；非 UTF-8 → `Err` 点名；其余走同一白名单。
+pub(super) fn rr3_backend_ovr_of(
+    env: &str,
+    raw: Option<OsString>,
+) -> Result<Option<&'static str>, String> {
+    rr_ipc::rr3_env_utf8(env, raw).and_then(|v| {
+        let s = v.unwrap_or_default();
+        let s = s.trim();
+        if s.is_empty() {
+            Ok(None)
+        } else {
+            rr3_backend_parse(env, s).map(Some)
+        }
+    })
 }
 
 /// 后端解析消费：Err 当场点名（错误不再被 `unwrap_or` 吞掉）并落占位——

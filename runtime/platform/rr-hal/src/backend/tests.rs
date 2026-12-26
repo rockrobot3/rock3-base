@@ -340,3 +340,36 @@ fn sim_env_of_bad_named() {
         assert!(rr3_sim_env_of("RR3_HAL_SIM_WAVE", Some(bad)).is_none());
     }
 }
+
+/// env 非 UTF-8 收口（S49-257）：全局后端名与能力面覆盖键经 `rr_ipc::rr3_env_utf8`
+/// 点名拒，不静默按乱码值报"取值不认"或当未设；未设仍回平台默认/`None`。
+#[cfg(unix)]
+#[test]
+fn backend_env_non_utf8_rej() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let bad = OsString::from_vec(vec![0xff]);
+    let e = super::selector::rr3_backend_of(Some(bad.clone())).unwrap_err();
+    assert!(
+        e.contains(RR3_HAL_BACKEND_ENV) && e.contains("非 UTF-8"),
+        "{e}"
+    );
+    let e = super::selector::rr3_backend_ovr_of(RR3_HAL_AUDIO_BACKEND_ENV, Some(bad)).unwrap_err();
+    assert!(
+        e.contains(RR3_HAL_AUDIO_BACKEND_ENV) && e.contains("非 UTF-8"),
+        "{e}"
+    );
+    assert_eq!(
+        super::selector::rr3_backend_of(None).unwrap(),
+        rr3_backend_default()
+    );
+    assert_eq!(
+        super::selector::rr3_backend_ovr_of("K", None).unwrap(),
+        None
+    );
+    assert_eq!(
+        super::selector::rr3_backend_ovr_of("K", Some(OsString::from("  "))).unwrap(),
+        None,
+        "空白覆盖按未设"
+    );
+}
