@@ -13,9 +13,16 @@ pub(super) fn rr3_hardware_parse(
     errs: &mut Vec<String>,
 ) -> BTreeMap<String, String> {
     let mut hardware = BTreeMap::new();
-    if let Some(t) = root.get("hardware").and_then(toml::Value::as_table) {
-        rr3_hardware_rows(t, &mut hardware, errs);
-    }
+    let Some(raw) = root.get("hardware") else {
+        return hardware;
+    };
+    let Some(t) = raw.as_table() else {
+        errs.push(format!(
+            "[hardware] 须为表（物理绑定键 → 标量值），收到 {raw}"
+        ));
+        return hardware;
+    };
+    rr3_hardware_rows(t, &mut hardware, errs);
     hardware
 }
 

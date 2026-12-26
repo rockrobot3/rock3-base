@@ -10,7 +10,11 @@ use super::super::model::*;
 /// 角色表逐条裁——本函数不带契约真值，不越权判角色语义。
 pub(super) fn rr3_pins_parse(root: &toml::Value, errs: &mut Vec<String>) -> Vec<Rr3PinEntry> {
     let mut pins: Vec<Rr3PinEntry> = Vec::new();
-    let Some(items) = root.get("pin").and_then(toml::Value::as_array) else {
+    let Some(raw) = root.get("pin") else {
+        return pins;
+    };
+    let Some(items) = raw.as_array() else {
+        errs.push(format!("pin 须为 [[pin]] 行表（数组），收到 {raw}"));
         return pins;
     };
     for (i, item) in items.iter().enumerate() {

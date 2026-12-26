@@ -87,6 +87,24 @@ fn parse_errors_named() {
     );
 }
 
+/// 可选段/行表键在但形状错不得静默当缺：hardware 非表此前 `if let Some(as_table)`
+/// 静默忽略（物理绑定声明被吞），pin 非数组此前 `and_then(as_array)` 静默当无引脚。
+#[test]
+fn opt_sect_shape_rej() {
+    let errs = rr3_profile_parse("schema_version = 5\nhardware = \"oops\"\n")
+        .expect_err("hardware 非表必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("[hardware] 须为表")),
+        "{errs:?}"
+    );
+    let errs =
+        rr3_profile_parse("schema_version = 5\npin = \"oops\"\n").expect_err("pin 非数组必须报错");
+    assert!(
+        errs.iter().any(|e| e.contains("pin 须为 [[pin]] 行表")),
+        "{errs:?}"
+    );
+}
+
 #[test]
 fn miss_slots_errors() {
     let errs = rr3_profile_parse("schema_version = 5\n").expect_err("缺段必须报错");
