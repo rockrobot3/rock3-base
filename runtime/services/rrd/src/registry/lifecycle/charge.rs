@@ -14,18 +14,13 @@ impl RrdRegistry {
         clean_exit: bool,
     ) -> Option<Rr3RestartPlan> {
         let restart = Self::rr3_restart_wanted(&facts.restart_policy, clean_exit);
-        let streak = self.rr3_streak(facts.name.as_str());
+        let streak = self.rr3_reg_crash_streak(facts.name.as_str());
         if !restart || streak >= RR3_RESTART_FAILURE_CAP {
             return None;
         }
         let attempt = streak + 1;
         self.crash_streak.insert(facts.name.clone(), attempt);
         Some(self.rr3_charge_plan(facts, attempt))
-    }
-
-    /// 崩溃账读取：同名连续失败次数（无账 = 0）。
-    fn rr3_streak(&self, name: &str) -> u32 {
-        self.crash_streak.get(name).copied().unwrap_or(0)
     }
 
     /// 退避表 → 重启计划：倍数 × base，封顶到 u64::MAX（永不 panic、不回绕）。
