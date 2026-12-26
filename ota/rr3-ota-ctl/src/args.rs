@@ -69,10 +69,7 @@ pub(crate) fn rr3_fail(msg: String) -> (String, ExitCode) {
 
 /// 分离式 `--<flag> <值>` 取值：整参缺席按 `why` 点名，有 flag 无值当场点名。
 pub(crate) fn rr3_val_arg(args: &[String], flag: &str, why: &str) -> Result<String, String> {
-    match rr3_opt_arg(args, flag)? {
-        Some(v) => Ok(v),
-        None => Err(why.to_owned()),
-    }
+    rr3_opt_arg(args, flag)?.ok_or_else(|| why.to_owned())
 }
 
 /// 必填值参数 + 用法错出口（缺参/缺值统一走 [`rr3_use`] 的退出码 2）。
