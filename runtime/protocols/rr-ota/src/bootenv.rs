@@ -230,8 +230,8 @@ impl Rr3BootEnv {
     /// bootlimit=<limit> altbootcmd=<altcmd>`。
     ///
     /// `altcmd` 是 U-Boot 备援命令（回原槽的落点），随板/构建而变，由调用方给；
-    /// 空串拒绝——空 altbootcmd 等于"回滚落点不存在"，宁可失败不许假绿。
-    /// `limit=0` 拒绝（bootlimit=0 在 U-Boot 里不进回滚链）。
+    /// 空串/非可打印 ASCII（中文占位、换行、控制符）拒绝——等于"回滚落点不存在"
+    /// 或跑不动，宁可失败不许假绿。`limit=0` 拒绝（bootlimit=0 在 U-Boot 里不进回滚链）。
     pub fn rr3_rollback_arm(&mut self, limit: u32, altcmd: &str) -> Result<(), String> {
         rr3_arm_chk(limit, altcmd)?;
         self.rr3_env_set("upgrade_available", "1")?;
@@ -267,13 +267,19 @@ fn rr3_env_seg(seg: &[u8], vars: &mut Vec<(String, String)>) -> Result<(), Strin
     Ok(())
 }
 
-/// 上膛前件：altcmd 非空且可写、limit 非 0（否则回滚链落空，假绿不许）。
+/// 上膛前件：altcmd 非空且可执行、limit 非 0（否则回滚链落空，假绿不许）。
+/// U-Boot 命令面是 ASCII：非可打印字节（中文占位/换行/控制符）一律拒上膛。
 fn rr3_arm_chk(limit: u32, altcmd: &str) -> Result<(), String> {
     if altcmd.trim().is_empty() {
         return Err("altbootcmd 不得为空（回滚落点必须可执行，不许假绿）".into());
     }
     if limit == 0 {
         return Err("bootlimit 不得为 0（U-Boot 以 0 表示不进回滚链）".into());
+    }
+    if !altcmd.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return Err(
+            "altbootcmd 须为非空可打印 ASCII U-Boot 命令（占位文本/控制字符拒上膛）".into(),
+        );
     }
     rr3_env_val_ok("altbootcmd", altcmd)
 }

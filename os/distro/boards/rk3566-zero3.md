@@ -171,8 +171,8 @@ rr3-ota-ctl upgrade --manifest <manifest> --sig <sig> --pub <pub> \
 rr3-ota-ctl rollback ok --env /etc/fw_env.config
 ```
 
-- `--altcmd` 占位文本不可执行（必须替换为板上验证过的 U-Boot 备援命令，否则等于
-  回滚落点不存在；真命令属 #10 板上核对）。
+- `--altcmd` 占位文本不可执行（CLI 上膛前拒非可打印 ASCII 占位/控制字符；必须替换为
+  板上验证过的 U-Boot 备援命令，否则等于回滚落点不存在；真命令属 #10 板上核对）。
 - `/boot/extlinux/extlinux.conf` 是 boot.vfat 分区的真实引导件（U-Boot distro boot 读取）；
   rootfs 内 `/extlinux/extlinux.conf` 只是静态留档，改它不生效。
 - 面板/rrd 的 `ctl.ota` 在线升级另需部署值：把 `RR3_OTA_TRUST_HOSTS=...`（及

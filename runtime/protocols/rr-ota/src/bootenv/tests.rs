@@ -114,6 +114,22 @@ fn rollback_ok_cycle() {
 }
 
 #[test]
+fn arm_rejects_unprintable_altcmd() {
+    let mut env = Rr3BootEnv::default();
+    for bad in ["<备援命令>", "run x\nrun y", "run\tx", "run x\r"] {
+        let e = env.rr3_rollback_arm(3, bad).unwrap_err();
+        assert!(e.contains("ASCII"), "占位/控制符应点名拒: {e}");
+        assert!(
+            env.rr3_env_get("upgrade_available").is_none(),
+            "拒上膛不得留半状态"
+        );
+    }
+    env.rr3_rollback_arm(3, "setenv bootargs root=LABEL=rr_a; booti $a - $b")
+        .unwrap();
+    assert_eq!(env.rr3_env_get("bootlimit"), Some("3"));
+}
+
+#[test]
 fn env_keeps_entry() {
     // 覆盖已有键不得追加第二条（U-Boot 读到重复键行为未定义）
     let mut env = Rr3BootEnv::default();
