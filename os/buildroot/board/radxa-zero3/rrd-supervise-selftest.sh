@@ -90,6 +90,15 @@ exit 0
 EOS
 }
 
+rr3_sv_fx_ignterm() {
+	cat >"$dir/ignterm" <<'EOS'
+#!/bin/sh
+trap '' TERM
+: >"$(dirname "$0")/ign-ready"
+exec sleep 60
+EOS
+}
+
 rr3_sv_st_fixtures() {
 	rr3_sv_fx_fake
 	rr3_sv_fx_idle
@@ -99,13 +108,14 @@ rr3_sv_st_fixtures() {
 	rr3_sv_fx_alive
 	rr3_sv_fx_snap
 	rr3_sv_fx_hbjunk
-	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive" "$dir/snap" "$dir/hbjunk"
+	rr3_sv_fx_ignterm
+	chmod 0755 "$dir/fake" "$dir/idle" "$dir/ok" "$dir/noisy" "$dir/dead" "$dir/alive" "$dir/snap" "$dir/hbjunk" "$dir/ignterm"
 }
 
 # 例一：失败一次（rc=7）后再成功退出（rc=0）——恰好拉起两次且不再拉起。
 rr3_sv_st_restart() {
 	RR3_SUPERVISE_LOG="$dir/log1" RR3_SUPERVISE_CHILD_PID="$dir/pid1" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>"$dir/err1" || fail=1
+		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/fake" >/dev/null 2>"$dir/err1" || fail=1
 	if [ "$(cat "$dir/n" 2>/dev/null)" = 2 ] \
 		&& grep -q 'rc=7' "$dir/log1" && grep -q '正常退出' "$dir/log1"; then
 		echo "PASS  self-test/失败一次后正常退出（恰好拉起两次）"
@@ -120,7 +130,7 @@ rr3_sv_st_restart() {
 # ready 由 idle 在 exec 前创建，而 trap 安装先于 spawn，见 ready 即证明信号必被接管。
 rr3_sv_st_term() {
 	RR3_SUPERVISE_LOG="$dir/log2" RR3_SUPERVISE_CHILD_PID="$dir/pid2" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>"$dir/err2" &
+		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/idle" >/dev/null 2>"$dir/err2" &
 	sv=$!
 	i=0
 	while [ "$i" -lt 50 ] && [ ! -f "$dir/ready" ]; do
@@ -149,7 +159,7 @@ rr3_sv_st_term() {
 rr3_sv_st_log() {
 	printf '%70000s\n' '' >"$dir/log3"
 	RR3_SUPERVISE_LOG="$dir/log3" RR3_SUPERVISE_CHILD_PID="$dir/pid3" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
 	sz3=$(wc -c <"$dir/log3" 2>/dev/null || echo 0)
 	if [ "${sz3:-0}" -lt 512 ] && [ -f "$dir/log3.1" ]; then
 		echo "PASS  self-test/日志超界轮转（上界 64KiB×2）"
@@ -163,7 +173,7 @@ rr3_sv_st_log() {
 rr3_sv_st_console() {
 	RR3_SUPERVISE_LOG="$dir/log4" RR3_SUPERVISE_CHILD_PID="$dir/pid4" \
 		RR3_SUPERVISE_CONSOLE="$dir/console4" RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
 	if grep -q 'console-boom' "$dir/console4" 2>/dev/null; then
 		echo "PASS  self-test/控制台输出被截断捕获（早期失败可见）"
 	else
@@ -211,7 +221,7 @@ rr3_sv_st_alive() {
 rr3_sv_st_persist_ok() {
 	RR3_SUPERVISE_LOG="$dir/fb7.log" RR3_SUPERVISE_CHILD_PID="$dir/pid7" \
 		RR3_SUPERVISE_PERSIST_DIR="$dir/pok" RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
 	if [ -f "$dir/pok/rrd-supervise.log" ] \
 		&& grep -q '启动' "$dir/pok/rrd-supervise.log" \
 		&& [ ! -e "$dir/pok/.probe" ]; then
@@ -230,7 +240,7 @@ rr3_sv_st_persist_fb() {
 	[ "$(id -u)" -eq 0 ] && : >"$dir/ro/nest"
 	RR3_SUPERVISE_LOG="$dir/fb8.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8" \
 		RR3_SUPERVISE_PERSIST_DIR="$dir/ro/nest" RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
 	if grep -q '持久日志位不可写' "$dir/fb8.log" 2>/dev/null \
 		&& [ ! -e "$dir/ro/nest/rrd-supervise.log" ]; then
 		echo "PASS  self-test/持久位不可写回落（点名降级，不阻断启动）"
@@ -252,7 +262,7 @@ rr3_sv_st_snapshot() {
 	printf 'old\n' >"$dir/crash/latest/prev"
 	RR3_SUPERVISE_LOG="$dir/log9" RR3_SUPERVISE_CHILD_PID="$dir/pid9" \
 		RR3_SUPERVISE_SNAPSHOT_SRC="$dir/svsrc" RR3_SUPERVISE_SNAPSHOT_DIR="$dir/crash" \
-		RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/snap" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/snap" >/dev/null 2>&1 || fail=1
 	if [ "$(cat "$dir/crash/latest/rrd.log" 2>/dev/null)" = "crash-marker" ] \
 		&& [ ! -e "$dir/crash/latest/prev" ] \
 		&& grep -q '崩溃快照已钉' "$dir/log9" 2>/dev/null; then
@@ -269,7 +279,7 @@ rr3_sv_st_probe_dir() {
 	mkdir -p "$dir/pd/.probe"
 	RR3_SUPERVISE_LOG="$dir/fb8b.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8b" \
 		RR3_SUPERVISE_PERSIST_DIR="$dir/pd" RR3_SUPERVISE_RESTART_SECS=0 \
-		sh "$0" "$dir/ok" >/dev/null 2>&1
+		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1
 	rc=$?
 	if [ "$rc" -eq 0 ] && grep -q '持久日志位不可写' "$dir/fb8b.log" 2>/dev/null; then
 		echo "PASS  self-test/持久位探针失败不退出（回落并点名）"
@@ -296,6 +306,51 @@ rr3_sv_st_hb_junk() {
 	fi
 }
 
+# 例十二：子进程无视 TERM 时，壳收到 TERM 须在 3s 宽限后升级 KILL 并退出（S49-410）。
+# 场景：rrd 被 STOP/阻塞或忽略 TERM，S99rrd stop 只发 TERM 给壳——旧实现壳在
+# poll 里永远等子进程死，stop/restart 卡死。判据：壳 ≤8s 退出 rc=0，日志见 KILL。
+rr3_sv_st_term_kill() {
+	rm -f "$dir/ign-ready"
+	RR3_SUPERVISE_LOG="$dir/log11" RR3_SUPERVISE_CHILD_PID="$dir/pid11" \
+		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 \
+		sh "$0" "$dir/ignterm" >/dev/null 2>"$dir/err11" &
+	sv=$!
+	i=0
+	while [ "$i" -lt 50 ] && [ ! -f "$dir/ign-ready" ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	if [ ! -f "$dir/ign-ready" ]; then
+		echo "FAIL  self-test/TERM 升级 KILL 用例准备超时"
+		fail=1
+		kill -KILL "$sv" 2>/dev/null || true
+		wait "$sv" 2>/dev/null || true
+		return 0
+	fi
+	kill -TERM "$sv" 2>/dev/null || true
+	i=0
+	while [ "$i" -lt 80 ] && kill -0 "$sv" 2>/dev/null; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	if kill -0 "$sv" 2>/dev/null; then
+		echo "FAIL  self-test/TERM 升级 KILL（壳 8s 内未退出）"
+		fail=1
+		kill -KILL "$sv" 2>/dev/null || true
+		wait "$sv" 2>/dev/null || true
+		return 0
+	fi
+	wait "$sv" 2>/dev/null
+	rc=$?
+	if [ "$rc" -eq 0 ] && grep -q '终止等待超 3s' "$dir/log11" 2>/dev/null \
+		&& grep -q '收到终止信号' "$dir/log11"; then
+		echo "PASS  self-test/TERM 宽限 3s 后升级 KILL 并退出"
+	else
+		echo "FAIL  self-test/TERM 升级 KILL（rc=${rc}；log=$(head -4 "$dir/log11" 2>/dev/null | tr '\n' '|')）"
+		fail=1
+	fi
+}
+
 # 自检入口：只做夹具创建与汇总，判据各成一例（单函数 <50 行）。
 rr3_sv_selftest() {
 	dir=$(mktemp -d) || return 1
@@ -313,5 +368,6 @@ rr3_sv_selftest() {
 	rr3_sv_st_probe_dir
 	rr3_sv_st_snapshot
 	rr3_sv_st_hb_junk
+	rr3_sv_st_term_kill
 	return "$fail"
 }

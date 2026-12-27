@@ -165,6 +165,16 @@ rr3_sv_poll() {
 	stale=0
 	while :; do
 		kill -0 "$c" 2>/dev/null || break
+		if [ "$stop" -ne 0 ]; then
+			now=$(date +%s)
+			if [ "$((now - stop_at))" -ge 3 ]; then
+				rr3_sv_log "终止等待超 3s 子进程未退，KILL（pid=${c}）"
+				kill -KILL "$c" 2>/dev/null
+				break
+			fi
+			sleep 1
+			continue
+		fi
 		age=$(rr3_sv_hb_age)
 		if [ "$age" -ge 0 ] && [ "$age" -gt "$hb_age" ]; then
 			stale=$((stale + 1))
@@ -191,9 +201,10 @@ rr3_sv_main() {
 	fi
 	rr3_sv_persist_probe
 	stop=0
+	stop_at=0
 	child=""
 	# trap 只置位并转交信号：真正的重启判定在 wait 返回后做，避免 trap 里起进程。
-	trap 'stop=1; rr3_sv_stop' TERM INT
+	trap 'stop=1; stop_at=$(date +%s); rr3_sv_stop' TERM INT
 	rr3_sv_log "启动（rrd=${bin}，restart=${restart_secs}s）"
 	n=0
 	while [ "$stop" -eq 0 ]; do
