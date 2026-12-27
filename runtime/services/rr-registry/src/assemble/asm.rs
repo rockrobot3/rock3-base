@@ -71,30 +71,6 @@ fn rr3_asm_key_err(k: &str, errs: &mut Vec<String>) {
     }
 }
 
-/// handles：数组，每条 = { trait, desc_key }，两键都在册表内（解析与组合件级共用
-/// 一份）。返回（键在文本中出现, 数组为空）供 L-5 空面规则使用。
-pub(super) fn rr3_asm_handles(
-    asm: &toml::Table,
-    facts: &mut Rr3AssembleFacts,
-    errs: &mut Vec<String>,
-) -> (bool, bool) {
-    let (parsed, present, empty) = rr3_handles_key(asm, errs);
-    facts.handles = parsed;
-    (present, empty)
-}
-
-/// ops：数组，每条 = { slot, src_key }，slot 非空、src_key 为合法点路径（共用同上）。
-/// 返回（键在文本中出现, 数组为空）供 L-5 空面规则使用。
-pub(super) fn rr3_asm_ops(
-    asm: &toml::Table,
-    facts: &mut Rr3AssembleFacts,
-    errs: &mut Vec<String>,
-) -> (bool, bool) {
-    let (parsed, present, empty) = rr3_ops_key(asm, errs);
-    facts.ops = parsed;
-    (present, empty)
-}
-
 /// demands：电流需求申报（基-36 首件）。缺键 = 空申报合法（执法面归门 c，
 /// 不在形状层强制——L-5 空面规则只管注入面 handles/ops，不涉 demands）。
 pub(super) fn rr3_asm_demands(

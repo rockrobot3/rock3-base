@@ -187,8 +187,10 @@ pub fn rr3_assemble_parse(text: &str) -> Result<Rr3AssembleFacts, Vec<String>> {
 
     let mut facts = Rr3AssembleFacts::default();
     rr3_noinj(asm, &mut facts.no_injection, &mut errs, "本件");
-    let (handles_present, handles_empty) = rr3_asm_handles(asm, &mut facts, &mut errs);
-    let (ops_present, ops_empty) = rr3_asm_ops(asm, &mut facts, &mut errs);
+    let (handles, handles_present, handles_empty) = rr3_handles_key(asm, &mut errs);
+    facts.handles = handles;
+    let (ops, ops_present, ops_empty) = rr3_ops_key(asm, &mut errs);
+    facts.ops = ops;
     rr3_asm_demands(asm, &mut facts, &mut errs);
     rr3_asm_mem(asm, &mut facts, &mut errs);
 

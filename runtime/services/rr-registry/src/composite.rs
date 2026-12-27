@@ -268,8 +268,10 @@ fn rr3_atom_push(facts: &mut Rr3CompositeFacts, a: &str, i: usize, errs: &mut Ve
 /// 条目级解析共用件级 helper（一份判据一份真值）。
 fn rr3_comp_surface(asm: &toml::Table, facts: &mut Rr3CompositeFacts, errs: &mut Vec<String>) {
     // 两数组"已在文本中出现"（L-5 判"漏填 vs 明写"的口径与件级一致）
-    let (handles_present, handles_empty) = rr3_comp_handles(asm, facts, errs);
-    let (ops_present, ops_empty) = rr3_comp_ops(asm, facts, errs);
+    let (handles, handles_present, handles_empty) = rr3_handles_key(asm, errs);
+    facts.handles = handles;
+    let (ops, ops_present, ops_empty) = rr3_ops_key(asm, errs);
+    facts.ops = ops;
     crate::assemble::rr3_noinj(asm, &mut facts.no_injection, errs, "本组合件");
     // L-5 空面规则（共用件级同一条判据）
     errs.extend(rr3_no_injection_err(
@@ -279,29 +281,6 @@ fn rr3_comp_surface(asm: &toml::Table, facts: &mut Rr3CompositeFacts, errs: &mut
         ops_empty,
         facts.no_injection,
     ));
-}
-
-/// handles 键：条目级解析共用件级 helper（一份判据一份真值）。返回
-/// (键出现, 数组为空)。
-fn rr3_comp_handles(
-    asm: &toml::Table,
-    facts: &mut Rr3CompositeFacts,
-    errs: &mut Vec<String>,
-) -> (bool, bool) {
-    let (parsed, present, empty) = rr3_handles_key(asm, errs);
-    facts.handles = parsed;
-    (present, empty)
-}
-
-/// ops 键：同上共用件级 helper。返回 (键出现, 数组为空)。
-fn rr3_comp_ops(
-    asm: &toml::Table,
-    facts: &mut Rr3CompositeFacts,
-    errs: &mut Vec<String>,
-) -> (bool, bool) {
-    let (parsed, present, empty) = rr3_ops_key(asm, errs);
-    facts.ops = parsed;
-    (present, empty)
 }
 
 #[cfg(test)]
