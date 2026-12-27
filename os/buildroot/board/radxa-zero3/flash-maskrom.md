@@ -8,7 +8,8 @@
 ```sh
 rr3-flash plan  --target rk3566 --artifact image-manifest.toml --pubkey <hex>
 rr3-flash flash --target rk3566 --artifact image-manifest.toml --pubkey <hex> --yes
-rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0
+rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0 \
+  --artifact image-manifest.toml --pubkey <hex>
 ```
 
 清单需含 `loader` 制品（`rk3566_loader.bin`）与 `merged` 整盘镜像；`erase` 模式走

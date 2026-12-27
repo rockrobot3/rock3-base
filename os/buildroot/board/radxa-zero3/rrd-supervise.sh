@@ -32,11 +32,13 @@ console=${RR3_SUPERVISE_CONSOLE:-/var/log/rrd-console.log}
 restart_secs=${RR3_SUPERVISE_RESTART_SECS:-2}
 # 心跳判龄（批920，#33 C 方案）：rrd 每 5s 落 epoch 秒到心跳文件（喂狗线程），
 # 壳判龄——主循环卡死（活锁 / STOP）时进程活着但心跳停更，只判退出码的壳
-# 无动作。路径由 S99rrd 注入（与 rrd 同值）；age=60s ≥ 2× 喂狗周期 5s；
+# 无动作。路径由 S99rrd 注入（与 rrd 同值）；age=45s（≥9× 喂狗周期 5s）：
+# 连续 2 次超龄 + poll=5s + 重启间隔 2s，最坏 ≈ 45+5+5+2 = 57s ≤ 60s 判据
+# （S13-2「kill -STOP 60s 内重启」）；age 留 60s 会滑到 70s 以上而违约。
 # poll=5s 是轮询步（wait 阻塞会吞掉判龄机会）。连续 2 次超龄才 KILL——
 # 单次超龄可能是长扫描拍或瞬时调度抖动，两次连续才判假死。
 heartbeat=${RR3_SUPERVISE_HEARTBEAT:-/var/run/rrd.heartbeat}
-hb_age=${RR3_SUPERVISE_HEARTBEAT_AGE:-60}
+hb_age=${RR3_SUPERVISE_HEARTBEAT_AGE:-45}
 poll=${RR3_SUPERVISE_POLL:-5}
 # 持久日志位与崩溃快照位（批921，#32 B+C，批477 材料拍板）：持久位可写则壳
 # 日志/控制台常驻 /data/rr3/logs（自带上界 ≤~150 KiB，掉电可回溯"重启过几次、

@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+# RK3566 真板演练脚本自检册（P19 B1）：装载门正反例、日志留存与判据夹具。
+# 由 rk3566-drill.sh source 进来复用同一组判据函数（与 rrd-supervise 同构），
+# 只跑夹具不动真板；宿主 CI 与板上 --self-test 共用本册。
+
+rr3_dl_selftest() {
+	t=$(mktemp -d "${TMPDIR:-/tmp}/rr3-drill-st.XXXXXX") || exit 1
+	mkdir -p "$t/inst/hardware/machines" "$t/inst/profiles/variants" "$t/inst/contracts"
+	printf 'rated_a = 3.0\n' >"$t/inst/hardware/machines/distro.toml"
+	: >"$t/inst/profiles/variants/distro.toml"
+	cat >"$t/fake-rrd" <<'EOS'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--profile) p=$2; shift 2 ;;
+	--socket) s=$2; shift 2 ;;
+	*) shift ;;
+	esac
+done
+w=$(dirname "$p")/../../hardware/machines/distro.toml
+if grep -q '^rated_a' "$w"; then
+	mkdir -p "$s.log"
+	printf 'boot 序（2 项）: connect→brain\n进入 accept\n' >"$s.log/rrd.log"
+	while :; do sleep 1; done
+fi
+echo '拒绝启动：接线档缺 rated_a'
+exit 1
+EOS
+	chmod 0755 "$t/fake-rrd"
+	if rr3_dl_st_gate "$t"; then :; else rm -rf "$t"; exit 1; fi
+	if rr3_dl_st_scores "$t"; then :; else rm -rf "$t"; exit 1; fi
+	rm -rf "$t"
+	echo "PASS  rk3566-drill 自检（装载门正反例 + 日志/假死/reboot 判据夹具）"
+	return 0
+}
+
+rr3_dl_st_gate() {
+	t=$1
+	old_inst=$INST
+	old_rrd=$RRD_BIN
+	INST="$t/inst"
+	RRD_BIN="$t/fake-rrd"
+	CHILD_PID="$t/pid"
+	SINK="$t/sink/rrd.log"
+	PROFILE="$t/inst/profiles/variants/distro.toml"
+	mkdir -p "$t/sink"
+	printf 'boot 序（2 项）: connect→brain\n进入 accept\n' >"$SINK"
+	sh "$t/fake-rrd" --profile "$PROFILE" --contracts "$t/inst/contracts" &
+	fp=$!
+	echo "$fp" >"$CHILD_PID"
+	sleep 1
+	rr3_dl_gate_pos >/dev/null 2>&1 || {
+		kill "$fp" 2>/dev/null
+		rr3_dl_bad "自检：装载门正例评分未过"
+		return 1
+	}
+	kill "$fp" 2>/dev/null
+	wait "$fp" 2>/dev/null
+	: >"$SINK"
+	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		rr3_dl_bad "自检：sink 缺 accept 时正例仍放行"
+		return 1
+	fi
+	rr3_dl_gate_neg >/dev/null 2>&1 || {
+		rr3_dl_bad "自检：装载门负例（坏接线档）未通过"
+		return 1
+	}
+	INST="$t/empty"
+	if rr3_dl_gate_neg >/dev/null 2>&1; then
+		rr3_dl_bad "自检：装机树缺 wiring 时负例仍放行"
+		return 1
+	fi
+	INST=$old_inst
+	RRD_BIN=$old_rrd
+	echo "PASS  self-test/装载门正例评分、缺 accept 拒、负例拒起、缺 wiring 拒"
+}
+
+rr3_dl_st_scores() {
+	t=$1
+	printf 'rrd 退出 rc=137（第 1 次），2s 后重启\n' >"$t/sup.log"
+	mkdir -p "$t/snap"
+	printf 'x\n' >"$t/snap/rrd.log"
+	sleep 30 &
+	sp=$!
+	echo "$sp" >"$t/pid"
+	rr3_dl_logs_score 11 "$sp" "$t/sup.log" "$t/snap" || {
+		rr3_dl_bad "自检：日志留存判据正例未过"
+		kill "$sp" 2>/dev/null
+		return 1
+	}
+	if rr3_dl_logs_score "$sp" "$sp" "$t/sup.log" "$t/snap"; then
+		rr3_dl_bad "自检：同 pid 仍判日志留存通过"
+		kill "$sp" 2>/dev/null
+		return 1
+	fi
+	rm -rf "$t/snap"
+	if rr3_dl_logs_score 11 "$sp" "$t/sup.log" "$t/snap"; then
+		rr3_dl_bad "自检：缺快照仍判日志留存通过"
+		kill "$sp" 2>/dev/null
+		return 1
+	fi
+	kill "$sp" 2>/dev/null
+	wait "$sp" 2>/dev/null
+	echo "PASS  self-test/日志留存判据（正例 + 同 pid/缺快照两负例）"
+}

@@ -97,3 +97,39 @@ journalctl -u rrd -n 80 --no-pager
 5. Buildroot 实烧/串口 shell/maskrom 回执未取得（敞口 #6）；出厂轨装载门真跑归 #20。
 
 以上任一项未取证，本板只能记"静态点验通过"，不能记"已收口"。
+
+## 5. §0.11 作业卡逐条可执行命令（RK3566 行，到板即照做）
+
+行 5（M1 四件 / 装载门正反例 / 烧录自检）：
+
+```bash
+bash ci/platform/rk-image-check.sh --self-test && bash ci/platform/rk-image-check.sh
+bash ci/platform/rk3566-onboard-check.sh
+# 烧录与串口自检按 flash-maskrom.md（rr3-flash plan/flash/verify-boot，串口 1500000）
+rk3566-drill gate        # 板上：正例查运行中 rrd 的 --profile/--contracts 与 sink；
+                         #       负例影子树删 rated_a 后拒起（装机树不动）
+```
+
+行 7（M6 OTA 板上件，需按板上真实设备路径替换占位）：
+
+```bash
+rr3-ota-ctl slots
+rr3-ota-ctl verify --manifest <manifest> --sig <sig> --pub <pub> --image <img> \
+  --platform rk3566 --board radxa-zero3
+rr3-ota-ctl upgrade --manifest <manifest> --sig <sig> --pub <pub> \
+  --slot rr_b --slot-dev /dev/mmcblk0pX --cmdline /proc/cmdline \
+  --bootconf /boot/extlinux/extlinux.conf --env /etc/fw_env.config \
+  --limit 3 --altcmd '<备援命令>' --confirm
+```
+
+行 8（S13 日志留存 / 假死双向 / reboot 两阶段）：
+
+```bash
+rk3566-drill logs        # kill -9 后重启记录 rc=137 + /data/rr3/crash/latest 快照
+rk3566-drill hang        # kill -STOP ≤60s 重启（假死判定行）+ kill -CONT 同 pid 零误杀
+rk3566-drill boot-mark   # 记 boot_id 与壳日志行数 → reboot
+rk3566-drill boot-check  # 重启后核对 boot_id 变化 + 壳日志续写（跨重启留存）
+```
+
+宿主到板前自检：`sh rock3-base/os/buildroot/board/radxa-zero3/rk3566-drill.sh --self-test`。
+

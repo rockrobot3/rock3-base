@@ -121,6 +121,10 @@ install -m 0755 "$SCRIPT_DIR/rrd-supervise.sh" "$TARGET/usr/bin/rrd-supervise"
 # 判龄/快照行为），镜像断言（buildroot-image-check-init.sh）按原 basename 抽
 # 两文件同目录跑宿主自检——拆册后 source 路径成立。
 install -m 0755 "$SCRIPT_DIR/rrd-supervise-selftest.sh" "$TARGET/usr/bin/rrd-supervise-selftest.sh"
+# 真板演练脚本（P19 B1 / §0.11 行 5/8）：装载门正反例、日志留存、假死双向
+# 与 reboot 留存两阶段，到板即 `/usr/bin/rk3566-drill all`，不依赖宿主网络。
+install -m 0755 "$SCRIPT_DIR/rk3566-drill.sh" "$TARGET/usr/bin/rk3566-drill"
+install -m 0755 "$SCRIPT_DIR/rk3566-drill-selftest.sh" "$TARGET/usr/bin/rk3566-drill-selftest.sh"
 
 cat > "$TARGET/etc/init.d/S99rrd" <<'EOF'
 #!/bin/sh
@@ -187,7 +191,8 @@ case "$1" in
 		export RR3_REBOOT_OK=1
 		# 假死判龄接线（批920 #33）：心跳文件路径一处注入两端消费——rrd 的喂狗
 		# 线程每 5s 落 epoch 秒（RR3_HEARTBEAT_FILE），壳按龄判假死
-		# （RR3_SUPERVISE_HEARTBEAT 同值；阈值 60s ≥ 2× 喂狗周期，壳内置缺省）。
+		# （RR3_SUPERVISE_HEARTBEAT 同值；阈值 45s ≥ 9× 喂狗周期 5s，壳内置缺省，
+		# 2 次超龄+poll+重启最坏 ≈57s ≤ S13-2 的 60s 判据）。
 		# 两变量必须同值：rdd 落盘与壳读龄不是同一份路径即假死判定永不成立。
 		export RR3_HEARTBEAT_FILE=/var/run/rrd.heartbeat
 		export RR3_SUPERVISE_HEARTBEAT=/var/run/rrd.heartbeat
