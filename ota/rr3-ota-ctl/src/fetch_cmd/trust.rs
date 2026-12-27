@@ -96,8 +96,10 @@ impl Rr3FetchTrust {
         )))
     }
 
-    /// 公钥路径：词法拒 `..` → 解析符号链接 → 受控密钥目录 + 对象自身形制校验。
-    pub(super) fn rr3_key_chk(&self, key: &str, path: &Path) -> Rr3Res<()> {
+    /// 公钥路径：词法拒 `..` → 解析符号链接 → 受控密钥目录 + 对象自身形制校验；
+    /// 返回**解析后真身**（S49-437）——后续验签读公钥须与门校验同一路径（按原始路径
+    /// 读会在符号链接上被 O_NOFOLLOW 拒，与门放行自相矛盾）。
+    pub(super) fn rr3_key_chk(&self, key: &str, path: &Path) -> Rr3Res<PathBuf> {
         let raw = path.to_string_lossy();
         if rr3_key_path_bad(&raw, path) {
             return Err(rr3_fail(format!(
@@ -106,7 +108,8 @@ impl Rr3FetchTrust {
         }
         let resolved = rr3_fetch_resolve(path, key)?;
         let base = self.rr3_key_base(&resolved, key)?;
-        self.rr3_key_meta(&base, &resolved, key)
+        self.rr3_key_meta(&base, &resolved, key)?;
+        Ok(resolved)
     }
 
     fn rr3_key_base(&self, resolved: &Path, key: &str) -> Rr3Res<PathBuf> {

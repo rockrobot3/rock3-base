@@ -150,6 +150,10 @@ fn v(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+/// 公钥符号链接（S49-437）单测在 `tests/key.rs`（本文件控 400 行门）。
+#[cfg(unix)]
+mod key;
+
 /// 正例：下载三件套并验签落盘，落盘内容逐字节一致。
 #[test]
 fn fetch_ok_lands() {

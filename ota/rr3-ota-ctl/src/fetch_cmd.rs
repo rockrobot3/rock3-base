@@ -57,18 +57,18 @@ fn rr3_online_req(args: &[String]) -> Rr3Res<[String; 4]> {
     Ok(out)
 }
 
-/// 公钥来源：二选一解析后过装配受控密钥目录/root 属主校验。
+/// 公钥来源：二选一解析后过装配受控密钥目录/root 属主校验；回填**解析后真身**
+/// （S49-437）——后续验签读公钥与门校验同一路径，不再「门放行符号链接、读按原始
+/// 路径 O_NOFOLLOW 拒」。
 fn rr3_online_key_src(
     args: &[String],
     trust: &Rr3FetchTrust,
 ) -> Rr3Res<(Option<PathBuf>, Option<PathBuf>)> {
     let (pubkey, pub_dir) = rr3_key_src(args)?;
-    if let Some(p) = &pubkey {
-        trust.rr3_key_chk("pub", p)?;
-    }
-    if let Some(d) = &pub_dir {
-        trust.rr3_key_chk("pub-dir", d)?;
-    }
+    let pubkey = pubkey.map(|p| trust.rr3_key_chk("pub", &p)).transpose()?;
+    let pub_dir = pub_dir
+        .map(|d| trust.rr3_key_chk("pub-dir", &d))
+        .transpose()?;
     Ok((pubkey, pub_dir))
 }
 
