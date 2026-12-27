@@ -36,10 +36,14 @@ rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0 \
 
 1. **全新板 / 空存储**：上电即自动停在 maskrom；
 2. **可启动系统的板**：按住板上的 MASKROM/BOOT 按键再上电复位；
-3. **不拆机自烧录（软件方式）**：系统已在跑的前提下，宿主机执行
-   `rkdeveloptool rd`（reboot to maskrom/rockusb）——板子经 OTG 复位进
-   maskrom，全程不动外壳。此路依赖当前系统仍可执行软复位指令，
-   **用于刷坏 rootfs 后自救时不成立**（系统起不来只能走方式 1/2）。
+3. **软件方式（仅设备已在 rockusb/loader 态时）**：宿主执行
+   `rkdeveloptool rd 3`（或新版长命令 `rkdeveloptool reboot-maskrom`，
+   ResetDevice 子码 3 = 复位进 maskrom）——无子码的 `rkdeveloptool rd`
+   是普通复位（回到正常引导），不会进 maskrom；宿主 `rkdeveloptool` 只与
+   rockusb 设备通信，系统正常跑 Linux 时并不在 rockusb 态，须先由板端
+   进入 rockusb（如 U-Boot 控制台 `rockusb 0 mmc 0` 或板端 BSP 的
+   `reboot loader`，属板上核对项 #6），全程不动外壳。**用于刷坏 rootfs
+   后自救时不成立**（系统起不来只能走方式 1/2）。
 
 验证：宿主机 `rkdeveloptool ld` 列出 `MASKROM` 设备。
 
@@ -66,13 +70,16 @@ rkdeveloptool rd                          # 复位，从新镜像引导
 
 目标：系统在跑、rootfs 已坏或需换代时，不动外壳完成重刷。
 
-1. 板上系统经 OTG 口连宿主机（`g_ether`/`g_serial` 或 rockusb 内核驱动可见）；
-2. 宿主机 `rkdeveloptool rd` 触发软复位进 maskrom；
+1. 板端先进入 rockusb/loader 态（如 U-Boot 控制台 `rockusb 0 mmc 0` 或
+   板端 BSP 的 `reboot loader`，属板上核对项 #6），经 OTG 口连宿主机；
+   `rkdeveloptool ld` 应列出 rockusb 设备；
+2. 宿主机 `rkdeveloptool rd 3`（或 `rkdeveloptool reboot-maskrom`）把
+   rockusb 设备复位进 maskrom；无子码 `rd` 只是普通复位，不会进 maskrom；
 3. 走第 3 节序列。
 
-约束：板端需支持软复位进 rockusb（内核 config / udev 规则属板上收口项）。
-若 rootfs 已坏到无法执行软复位，本路不成立——这正是 `rr_factory` 只读槽
-存在的意义：从 factory 引导后再走本节。
+约束：板端需支持软件进 rockusb（内核 config / U-Boot 命令 / udev 规则属
+板上收口项）。若 rootfs 已坏到无法执行软复位，本路不成立——这正是
+`rr_factory` 只读槽存在的意义：从 factory 引导后再走本节。
 
 ## 5. 与 A/B 回滚链的关系
 
@@ -82,6 +89,6 @@ bootcount/altbootcmd 回滚（M6 写侧，见 `extlinux.conf` 尾注）互补：
 ```
 正常启动（extlinux → rr_a）
   └─ 启动失败 → bootcount 超限 → altbootcmd → 对侧槽 / rr_factory   （M6）
-       └─ factory 也起不来 → 软复位进 maskrom 重刷                 （本页）
+       └─ factory 也起不来 → 按键/短接进 maskrom 重刷             （本页）
             └─ 无 OTG/按键不可及 → 送修（拆机级，不在任何自动化路径内）
 ```
