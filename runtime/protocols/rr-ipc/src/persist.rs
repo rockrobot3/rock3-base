@@ -147,6 +147,15 @@ fn rr3_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// 临时名唯一后缀（S49-428）：固定 `.tmp` 被并发换写共用中间态（后建者截断/
+/// 删前者，rename 把半截文本提成正式配置），残留目录/异形件也会卡死换写。
+fn rr3_tmp_suffix(path: &Path, tag: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    rr3_suffix(path, &format!(".{tag}.{}.{n}", std::process::id()))
+}
+
 /// 配置安全换写（S40-3g 通用入口）：旧新相同即 no-op（不动文件、不产 `.bak`）；
 /// 否则先原子写 `.bak` 旧全量，再原子换新，最后回读核对——回读不符或失败立即
 /// 原子恢复旧档并点名，不留半态。CAS 由调用方按各自键语义先核。
@@ -155,9 +164,9 @@ pub fn rr3_cfg_swap(path: &Path, old_text: &str, new_text: &str) -> Result<(), S
         return Ok(());
     }
     let bak = rr3_suffix(path, ".bak");
-    rr3_atomic_store(&bak, &rr3_suffix(path, ".bak.tmp"), old_text.as_bytes())
+    rr3_atomic_store(&bak, &rr3_tmp_suffix(path, "bak.tmp"), old_text.as_bytes())
         .map_err(|e| format!("写备份 {} 失败: {e}", bak.display()))?;
-    rr3_atomic_store(path, &rr3_suffix(path, ".tmp"), new_text.as_bytes())?;
+    rr3_atomic_store(path, &rr3_tmp_suffix(path, "tmp"), new_text.as_bytes())?;
     let read = crate::read::rr3_text_read(path, crate::read::RR3_TEXT_FILE_MAX);
     let t = match read {
         Ok(t) => t,
@@ -171,7 +180,7 @@ pub fn rr3_cfg_swap(path: &Path, old_text: &str, new_text: &str) -> Result<(), S
 
 /// 换写回读失败面：原子恢复旧全量并带因点名（恢复本身失败也如实转达）。
 fn rr3_swap_fail(path: &Path, old_text: &str, reason: &str) -> Result<(), String> {
-    rr3_atomic_store(path, &rr3_suffix(path, ".tmp"), old_text.as_bytes())
+    rr3_atomic_store(path, &rr3_tmp_suffix(path, "tmp"), old_text.as_bytes())
         .map_err(|e| format!("{reason}，且恢复旧档失败: {e}"))?;
     Err(format!("{reason}，已原子恢复旧档"))
 }
@@ -192,6 +201,24 @@ pub fn rr3_sync_dir(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 固定 `.tmp` 被目录占据时配置换写不得卡死（S49-428）。
+    #[test]
+    fn cfg_swap_tmp_collision() {
+        let dir = std::env::temp_dir().join(format!("rr3-swap-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "v=1\n").unwrap();
+        std::fs::create_dir(dir.join("config.toml.tmp")).unwrap();
+        rr3_cfg_swap(&path, "v=1\n", "v=2\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "v=2\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("config.toml.bak")).unwrap(),
+            "v=1\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn cfg_swap_keeps_bak() {
