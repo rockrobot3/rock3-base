@@ -55,6 +55,20 @@ pub(crate) struct Rr3Checked {
     pub(crate) manifest: Vec<u8>,
 }
 
+/// 严格验签与目标/降级校验（verify / install 共用链中段）。
+fn rr3_verify_expect<'a>(
+    a: &Rr3VerifyArgs,
+    bytes: &'a [u8],
+    sig: &str,
+    pub_hex: &str,
+) -> Result<sign::Rr3OtaManifest<'a>, (String, ExitCode)> {
+    let m = sign::rr3_verify_signed(bytes, sig, pub_hex)
+        .map_err(|e| rr3_fail(format!("验签失败：{e}")))?;
+    sign::rr3_manifest_expect(&m, &rr3_expect(a))
+        .map_err(|e| rr3_fail(format!("目标/降级校验拒绝：{e}")))?;
+    Ok(m)
+}
+
 /// verify / install 共用的唯一验签链：解析 → 取公钥 → 严格验签 → 目标/降级 →
 /// 镜像摘要。两处子命令都必须走这里，禁止各自再写一份顺序（ADR-0026 裁定 3）。
 pub(crate) fn rr3_check_pkg(a: &Rr3VerifyArgs) -> Result<Rr3Checked, (String, ExitCode)> {
@@ -64,10 +78,7 @@ pub(crate) fn rr3_check_pkg(a: &Rr3VerifyArgs) -> Result<Rr3Checked, (String, Ex
         sign::rr3_manifest_parse(&bytes).map_err(|e| rr3_fail(format!("manifest 非法：{e}")))?;
     let pub_path = rr3_pub_path(a, &pre);
     let pub_hex = rr3_read_trimmed(&pub_path, "公钥")?;
-    let m = sign::rr3_verify_signed(&bytes, &sig, &pub_hex)
-        .map_err(|e| rr3_fail(format!("验签失败：{e}")))?;
-    sign::rr3_manifest_expect(&m, &rr3_expect(a))
-        .map_err(|e| rr3_fail(format!("目标/降级校验拒绝：{e}")))?;
+    let m = rr3_verify_expect(a, &bytes, &sig, &pub_hex)?;
     let image = rr3_image_path(a, &m);
     sign::rr3_image_check(&image, &m).map_err(|e| rr3_fail(format!("镜像校验失败：{e}")))?;
     Ok(Rr3Checked {
