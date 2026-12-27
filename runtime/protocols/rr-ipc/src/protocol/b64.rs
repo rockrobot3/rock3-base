@@ -71,6 +71,30 @@ fn rr3_b64_tail(n: u32, len: usize, out: &mut String) {
     });
 }
 
+/// 单个字符取值：`=` 回 `None`（仅末组末两位合法），非法填充/字符 fail-closed 回错。
+fn rr3_b64_cell(
+    c: u8,
+    i: usize,
+    last: bool,
+    base: usize,
+    table: &[u8; 256],
+) -> Result<Option<u8>, Rr3Base64Error> {
+    if c == b'=' {
+        if !last || i < 2 {
+            return Err(Rr3Base64Error::BadPadding { at: base + i });
+        }
+        return Ok(None);
+    }
+    let v = table[c as usize];
+    if v == 0xFF {
+        return Err(Rr3Base64Error::BadChar {
+            at: base + i,
+            c: c as char,
+        });
+    }
+    Ok(Some(v))
+}
+
 /// 单组 4 字符 → 24bit 值与填充位数；非法填充/字符按 fail-closed 回错。
 fn rr3_b64_group(
     grp: &[u8],
@@ -81,26 +105,14 @@ fn rr3_b64_group(
     let mut vals = [0u8; 4];
     let mut pad = 0usize;
     for (i, &c) in grp.iter().enumerate() {
-        if c == b'=' {
-            // 填充只允许在末组的末两位；`==` 前不得再插数据（i<2 即 `=` 占数据位）。
-            // 位置约束同时给出数量上界：i≥2 使单组至多两位填充。
-            if !last || i < 2 {
-                return Err(Rr3Base64Error::BadPadding { at: base + i });
-            }
+        let Some(v) = rr3_b64_cell(c, i, last, base, table)? else {
             pad += 1;
-        } else {
-            if pad > 0 {
-                return Err(Rr3Base64Error::BadPadding { at: base + i });
-            }
-            let v = table[c as usize];
-            if v == 0xFF {
-                return Err(Rr3Base64Error::BadChar {
-                    at: base + i,
-                    c: c as char,
-                });
-            }
-            vals[i] = v;
+            continue;
+        };
+        if pad > 0 {
+            return Err(Rr3Base64Error::BadPadding { at: base + i });
         }
+        vals[i] = v;
     }
     rr3_b64_pad_bits(&vals, pad, base)?;
     let n = ((vals[0] as u32) << 18)
