@@ -282,6 +282,7 @@ name = "rr-cloud-proto"
 version = "0.0.8"
 dependencies = [
  "rr-audio-mech",
+ "rr-dialog-mech",
  "serde_json",
 ]
 

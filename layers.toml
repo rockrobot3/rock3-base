@@ -14,7 +14,7 @@
 [layers]
 protocols = ["rr-ipc", "rr-bus-api", "rr-ota", "rr-periph-proto"]
 kernel = ["rr-core", "rr-mech", "rr-bus"]
-mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy"]
+mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-dialog-mech"]
 platform = ["rr-hal"]
 sdk = ["rr3mod", "rr-hal-api"]
 services = ["rrd", "rr-registry", "rrd-testkit"]
@@ -30,6 +30,7 @@ rr-mech = 0
 rr-registry = 0
 rr-autonomy = 0
 rr-intent-mech = 0
+rr-dialog-mech = 0
 # 秩 1：只依赖秩 0。
 rr-core = 1
 rr-ota = 1

@@ -13,4 +13,5 @@ path = "src/lib.rs"
 
 [dependencies]
 rr-audio-mech = { path = "../rr-audio-mech" }
+rr-dialog-mech = { path = "../rr-dialog-mech" }
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
