@@ -86,19 +86,28 @@ fn rr3_parse_crc(s: &str) -> Result<u32, String> {
     u32::from_str_radix(t, 16).map_err(|_| format!("ota crc32 非法十六进制: {s}"))
 }
 
+const RR3_OTA_BARE: [(&str, Rr3OtaReq); 4] = [
+    ("END", Rr3OtaReq::End),
+    ("ABORT", Rr3OtaReq::Abort),
+    ("STATUS", Rr3OtaReq::Status),
+    ("REBOOT", Rr3OtaReq::Reboot),
+];
+
 fn rr3_parse_sub<'a>(
     sub: &str,
     it: &mut impl Iterator<Item = &'a str>,
 ) -> Result<Rr3OtaReq, String> {
-    match sub {
-        "BEGIN" => rr3_parse_begin(it),
-        "DATA" => rr3_parse_data(it),
-        "END" => rr3_parse_bare(it, Rr3OtaReq::End),
-        "ABORT" => rr3_parse_bare(it, Rr3OtaReq::Abort),
-        "STATUS" => rr3_parse_bare(it, Rr3OtaReq::Status),
-        "REBOOT" => rr3_parse_bare(it, Rr3OtaReq::Reboot),
-        other => Err(format!("ota 未知子命令: {other}")),
+    if sub == "BEGIN" {
+        return rr3_parse_begin(it);
     }
+    if sub == "DATA" {
+        return rr3_parse_data(it);
+    }
+    RR3_OTA_BARE
+        .iter()
+        .find(|(name, _)| *name == sub)
+        .map(|(_, req)| rr3_parse_bare(it, req.clone()))
+        .unwrap_or_else(|| Err(format!("ota 未知子命令: {sub}")))
 }
 
 /// 解析一行 OTA 命令（不依赖 `OTA` 前缀以外的上下文；失败即点名原因）。
