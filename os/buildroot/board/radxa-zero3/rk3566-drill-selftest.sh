@@ -38,6 +38,7 @@ EOS
 	if rr3_dl_st_mark "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_hb "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_lines "$t"; then :; else rm -rf "$t"; exit 1; fi
+	if rr3_dl_st_sup "$t"; then :; else rm -rf "$t"; exit 1; fi
 	rm -rf "$t"
 	echo "PASS  rk3566-drill 自检（装载门正反例 + 日志/假死/reboot 判据夹具）"
 	return 0
@@ -193,4 +194,30 @@ rr3_dl_st_lines() {
 		return 1
 	fi
 	echo "PASS  self-test/日志行数读口拒符号链接（不跟链）"
+}
+
+rr3_dl_st_sup() {
+	t=$1
+	printf 'rc=137 重启\n' >"$t/real.log"
+	ln -s "$t/real.log" "$t/sup-link.log"
+	old_sup=$SUP_LOG
+	SUP_LOG="$t/sup-link.log"
+	if rr3_dl_logs >/dev/null 2>&1; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志符号链接被跟链仍判日志留存通过"
+		return 1
+	fi
+	if rr3_dl_sup_tail 1 >/dev/null 2>&1; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志尾读口跟链放行"
+		return 1
+	fi
+	SUP_LOG="$t/real.log"
+	if [ "$(rr3_dl_sup_tail 1)" != "rc=137 重启" ]; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志尾读口正例读不出内容"
+		return 1
+	fi
+	SUP_LOG=$old_sup
+	echo "PASS  self-test/壳日志读口拒符号链接（不跟链，正例可读）"
 }

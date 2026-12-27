@@ -50,6 +50,15 @@ rr3_dl_lines() {
 	dd if="$1" bs=4096 count=64 2>/dev/null | wc -l | tr -d '[:space:]'
 }
 
+rr3_dl_sup_ok() {
+	[ -f "$SUP_LOG" ] && [ ! -L "$SUP_LOG" ]
+}
+
+rr3_dl_sup_tail() {
+	rr3_dl_sup_ok || return 1
+	dd if="$SUP_LOG" bs=4096 count=64 2>/dev/null | tail -n +"$1"
+}
+
 rr3_dl_wait_new() {
 	i=0
 	while [ "$i" -lt "$2" ]; do
@@ -157,6 +166,7 @@ rr3_dl_gate_neg() {
 rr3_dl_logs_score() {
 	[ "$1" != "$2" ] || return 1
 	rr3_dl_pid_alive "$2" || return 1
+	[ -f "$3" ] && [ ! -L "$3" ] || return 1
 	grep -q 'rc=137' "$3" || return 1
 	grep -q '重启' "$3" || return 1
 	[ -d "$4" ] && [ -n "$(ls -A "$4" 2>/dev/null)" ] || return 1
@@ -164,6 +174,10 @@ rr3_dl_logs_score() {
 }
 
 rr3_dl_logs() {
+	if ! rr3_dl_sup_ok; then
+		rr3_dl_bad "日志留存：壳日志位非普通文件或为符号链接（${SUP_LOG}）"
+		return 1
+	fi
 	if [ ! -s "$SUP_LOG" ]; then
 		rr3_dl_bad "日志留存：持久壳日志缺席（${SUP_LOG}；/data 不可写时壳回落 /var/log）"
 		return 1
@@ -247,7 +261,10 @@ rr3_dl_hang_stop() {
 		rr3_dl_bad "假死 STOP：演练前心跳已超龄 ${age}s > 15s（先排除既有假死）"
 		return 1
 	fi
-	before=$(rr3_dl_lines "$SUP_LOG")
+	before=$(rr3_dl_lines "$SUP_LOG") || {
+		rr3_dl_bad "假死 STOP：壳日志不可读（${SUP_LOG}）"
+		return 1
+	}
 	t0=$(date +%s)
 	kill -STOP "$pid" 2>/dev/null
 	new=$(rr3_dl_wait_new "$pid" "$STOP_MAX") || {
@@ -257,7 +274,10 @@ rr3_dl_hang_stop() {
 	}
 	t1=$(date +%s)
 	elapsed=$((t1 - t0))
-	delta=$(tail -n +$((before + 1)) "$SUP_LOG" 2>/dev/null)
+	delta=$(rr3_dl_sup_tail $((before + 1)) 2>/dev/null) || {
+		rr3_dl_bad "假死 STOP：壳日志尾读失败（${SUP_LOG}）"
+		return 1
+	}
 	case "$delta" in
 	*假死判定成立*) ;;
 	*)
@@ -279,13 +299,19 @@ rr3_dl_hang_cont() {
 		rr3_dl_bad "假死 CONT：rrd 子进程不在（pid=${pid:-空}）"
 		return 1
 	fi
-	before=$(rr3_dl_lines "$SUP_LOG")
+	before=$(rr3_dl_lines "$SUP_LOG") || {
+		rr3_dl_bad "假死 CONT：壳日志不可读（${SUP_LOG}）"
+		return 1
+	}
 	kill -STOP "$pid" 2>/dev/null
 	sleep "$CONT_HOLD"
 	kill -CONT "$pid" 2>/dev/null
 	sleep "$CONT_WAIT"
 	np=$(rr3_dl_pid 2>/dev/null)
-	delta=$(tail -n +$((before + 1)) "$SUP_LOG" 2>/dev/null)
+	delta=$(rr3_dl_sup_tail $((before + 1)) 2>/dev/null) || {
+		rr3_dl_bad "假死 CONT：壳日志尾读失败（${SUP_LOG}）"
+		return 1
+	}
 	killed=0
 	printf '%s' "$delta" | grep -q '假死判定成立' && killed=1
 	if [ "$np" = "$pid" ] && rr3_dl_pid_alive "$pid" && [ "$killed" -eq 0 ]; then
