@@ -79,14 +79,24 @@ impl Rr3OtaTrust {
         Ok((base, resolved))
     }
 
-    /// 公钥路径：受控密钥目录前缀 + 从受控根到公钥所在目录逐级过属主/权限判据。
+    /// 公钥路径：受控密钥目录前缀 + 从受控根到公钥所在目录逐级过属主/权限判据；
+    /// `--pub-dir` 查该目录自身（S49-443：此前只查 parent 链，漏目录自身），
+    /// `--pub` 再查公钥文件对象自身（普通文件 + 属主 + 组/其他不可写）。
     fn rr3_key_chk(&self, key: &str, raw: &str) -> Rr3OtaRes<()> {
         let (base, resolved) = self.rr3_path_chk(key, raw, &self.keys)?;
-        let dir = resolved
-            .parent()
-            .filter(|d| d.starts_with(&base))
-            .unwrap_or(&base);
-        rr3_dir_chain(&base, dir, self.require_root_keys).map_err(rr3_ota_err)
+        let dir = if key == "pub_dir" {
+            resolved.as_path()
+        } else {
+            resolved
+                .parent()
+                .filter(|d| d.starts_with(&base))
+                .map_or(base.as_path(), |p| p)
+        };
+        rr3_dir_chain(&base, dir, self.require_root_keys).map_err(rr3_ota_err)?;
+        if key == "pub" {
+            rr3_obj_chk(&resolved, self.require_root_keys).map_err(rr3_ota_err)?;
+        }
+        Ok(())
     }
 
     /// URL：只收 https，host 必须在装配数据允许表内。
@@ -223,6 +233,55 @@ fn rr3_dir_chain(base: &Path, dir: &Path, require_root: bool) -> Result<(), Stri
     dir.ancestors()
         .take_while(|d| d.starts_with(base))
         .try_for_each(|d| rr3_dir_chk(d, require_root))
+}
+
+/// 公钥文件对象判据（S49-443）：路径尚不存在放行（后续读取必点名）；存在则须
+/// 普通文件，且属主/权限受控。
+fn rr3_obj_chk(path: &Path, require_root: bool) -> Result<(), String> {
+    let md = match std::fs::symlink_metadata(path) {
+        Ok(md) => md,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("受控公钥 {} 不可读：{e}", path.display())),
+    };
+    if !md.file_type().is_file() {
+        return Err(format!("受控公钥 {} 不是普通文件，拒用", path.display()));
+    }
+    rr3_obj_meta_chk(path, &md, require_root)
+}
+
+#[cfg(unix)]
+fn rr3_obj_meta_chk(path: &Path, md: &std::fs::Metadata, require_root: bool) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    if require_root && md.uid() != 0 {
+        return Err(format!(
+            "受控公钥 {} 非 root 属主（uid={}），拒用",
+            path.display(),
+            md.uid()
+        ));
+    }
+    if md.mode() & 0o022 != 0 {
+        return Err(format!(
+            "受控公钥 {} 可被组/其他写（mode={:o}），拒用",
+            path.display(),
+            md.mode() & 0o777
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn rr3_obj_meta_chk(
+    path: &Path,
+    _md: &std::fs::Metadata,
+    require_root: bool,
+) -> Result<(), String> {
+    if require_root {
+        return Err(format!(
+            "受控公钥 {} 无法校验 root 属主（非 unix 平台）",
+            path.display()
+        ));
+    }
+    Ok(())
 }
 
 /// 密钥目录属主/权限判据（纯函数便于正反例对拍）。

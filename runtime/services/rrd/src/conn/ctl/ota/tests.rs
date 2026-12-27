@@ -316,6 +316,31 @@ fn ota_down_shape_gate() {
     assert!(args.iter().any(|a| a == "--allow-downgrade"));
 }
 
+/// 受控密钥对象判据（S49-443）：`--pub-dir` 目录自身与 `--pub` 文件对象都在门内。
+#[test]
+fn ota_key_obj_gate() {
+    let f = TrustFix::new("keyobj");
+    let sub = PathBuf::from(f.p("keys/sub"));
+    fs::create_dir_all(&sub).unwrap();
+    rr3_perm(&sub, 0o777);
+    let mut v = f.base();
+    v.as_object_mut().unwrap().remove("pub");
+    v["pub_dir"] = json!(sub.to_string_lossy());
+    let (code, msg) = rr3_ota_args_with(&v, &f.trust).unwrap_err();
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(msg.contains("可被组/其他写"), "pub-dir 拒因: {msg}");
+
+    let key = PathBuf::from(f.p("keys/a.pub"));
+    fs::write(&key, b"pub").unwrap();
+    rr3_perm(&key, 0o666);
+    let (code, msg) = rr3_ota_args_with(&f.base(), &f.trust).unwrap_err();
+    assert_eq!(code, Rr3StatusCode::Invalid);
+    assert!(
+        msg.contains("受控公钥") && msg.contains("可被组/其他写"),
+        "pub 文件拒因: {msg}"
+    );
+}
+
 /// 空信任表（装配数据未注入）一律 fail-closed 拒，不以默认值放行。
 #[test]
 fn ota_no_trust() {
