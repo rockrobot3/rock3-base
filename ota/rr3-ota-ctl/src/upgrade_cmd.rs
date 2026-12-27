@@ -185,6 +185,20 @@ fn rr3_up_arm_err(a: &Rr3UpArgs, active: Rr3Slot, written: u64, e: &str) -> Stri
 /// 期间引导配置可能被并发 switch/人工改动，沿用写槽前的陈旧文本落盘会把它覆盖
 /// 掉。复核失败文案点名已上膛、引导未切与可重试命令。
 fn rr3_up_switch(a: &Rr3UpArgs, active: Rr3Slot) -> Result<(), (String, ExitCode)> {
+    let _lock = crate::bootconf_cmd::rr3_conf_lock(Path::new(&a.bootconf)).map_err(
+        |(e, code)| {
+            (
+                format!(
+                    "槽位已写入且已上膛，但切引导前取写锁失败（{e}）——引导未切，仍从 {} 启动；核对 {} 后重试 switch {} --bootconf {}",
+                    active.rr3_slot_label(),
+                    a.bootconf,
+                    a.slot.rr3_slot_label(),
+                    a.bootconf
+                ),
+                code,
+            )
+        },
+    )?;
     let conf_text = rr3_up_conf(Path::new(&a.bootconf), active).map_err(|(e, code)| {
         (
             format!(

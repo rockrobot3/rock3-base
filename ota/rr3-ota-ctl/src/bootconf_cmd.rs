@@ -54,9 +54,16 @@ pub(crate) fn rr3_dispatch(cmd: &str, args: &[String]) -> Result<String, (String
     }
 }
 
-/// switch：读 → 判定改写 → 原子写回。业务拒（同槽幂等拒 / rr_factory 目标 /
+/// 引导配置写锁（S49-453）：读-改-写全程持跨进程锁，与升级切引导共用，
+/// 防并发 switch/factory 互相覆盖造成「回执说已切、最终是另一槽」的假成功。
+pub(crate) fn rr3_conf_lock(path: &Path) -> Result<bootenv::Rr3EnvLock, (String, ExitCode)> {
+    bootenv::rr3_conf_lock(path).map_err(|e| rr3_fail(format!("取引导配置写锁失败：{e}")))
+}
+
+/// switch：持锁 → 读 → 判定改写 → 原子写回。业务拒（同槽幂等拒 / rr_factory 目标 /
 /// 形状漂移）一律 (文案, 1)——文案全部来自 rr-ota::bootconf，本层不重抄语义。
 pub(crate) fn rr3_cmd_switch(target: Rr3Slot, path: &Path) -> Result<String, (String, ExitCode)> {
+    let _lock = rr3_conf_lock(path)?;
     let (text, from) = rr3_conf_slot(path, "拒绝切换")?;
     let out = bootconf::rr3_bootconf_switch(&text, target)
         .map_err(|e| rr3_fail(format!("拒绝切换：{e}")))?;
@@ -68,8 +75,9 @@ pub(crate) fn rr3_cmd_switch(target: Rr3Slot, path: &Path) -> Result<String, (St
     ))
 }
 
-/// factory：同上，但目标是 rr_factory 的一次性出厂引导（分区本体不写）。
+/// factory：同上（持锁），但目标是 rr_factory 的一次性出厂引导（分区本体不写）。
 fn rr3_cmd_factory(path: &Path) -> Result<String, (String, ExitCode)> {
+    let _lock = rr3_conf_lock(path)?;
     let (text, from) = rr3_conf_slot(path, "拒绝恢复出厂")?;
     let out = bootconf::rr3_bootconf_factory(&text)
         .map_err(|e| rr3_fail(format!("拒绝恢复出厂：{e}")))?;

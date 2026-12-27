@@ -70,17 +70,27 @@ fn rr3_lock_open(path: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// 取 env 写锁：非阻塞排他；被另一进程占用立即失败并点名锁文件。
-pub fn rr3_env_lock(cfg: &Path) -> Result<Rr3EnvLock, String> {
+/// 取同目录 `.lock` 写锁（env / 引导配置共用机制；非阻塞排他，被占即点名）。
+fn rr3_lock_of(cfg: &Path, what: &str) -> Result<Rr3EnvLock, String> {
     let mut s = cfg.as_os_str().to_os_string();
     s.push(".lock");
     let path = PathBuf::from(s);
     let file = rr3_lock_open(&path)?;
     rr3_lock_op(&file, RR3_LOCK_EX | RR3_LOCK_NB).map_err(|e| {
         format!(
-            "env 写锁被占（另一进程正在写回滚链）：{}（{e}）",
+            "{what}写锁被占（另一进程正在写回滚链）：{}（{e}）",
             path.display()
         )
     })?;
     Ok(Rr3EnvLock { file })
+}
+
+/// 取 env 写锁：非阻塞排他；被另一进程占用立即失败并点名锁文件。
+pub fn rr3_env_lock(cfg: &Path) -> Result<Rr3EnvLock, String> {
+    rr3_lock_of(cfg, "env ")
+}
+
+/// 取引导配置写锁（S49-453）：switch/factory 与升级切引导共用，串行化读-改-写。
+pub fn rr3_conf_lock(cfg: &Path) -> Result<Rr3EnvLock, String> {
+    rr3_lock_of(cfg, "引导配置")
 }

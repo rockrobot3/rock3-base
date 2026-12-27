@@ -82,6 +82,29 @@ fn switch_rej_same_slot() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 引导配置写锁（S49-453）：另一进程持锁时 switch 须原地拒且不改文件；释放后成功。
+#[test]
+fn switch_lock_busy_rej() {
+    let dir = std::env::temp_dir().join(format!("rr3-ota-ctl-{}-lock", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("extlinux.conf");
+    let orig = "label rockrobot3\n    append root=LABEL=rr_a rootwait\n";
+    std::fs::write(&path, orig).unwrap();
+    let held = rr_ota::bootenv::rr3_conf_lock(&path).unwrap();
+    let (m, c) = rr3_cmd_switch(Rr3Slot::SlotB, &path).unwrap_err();
+    assert_eq!(c, ExitCode::from(1));
+    assert!(m.contains("写锁被占"), "锁被占须点名: {m}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        orig,
+        "被拒不得改文件"
+    );
+    drop(held);
+    rr3_cmd_switch(Rr3Slot::SlotB, &path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 引导配置读入带上界（批827）：超界按坏档拒，不整读、不误判成"标签不在册"
 #[test]
 fn switch_rej_oversize() {

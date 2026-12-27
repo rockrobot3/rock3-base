@@ -377,7 +377,7 @@ mod dev;
 use dev::{rr3_env_open_r, rr3_env_open_w};
 
 mod lock;
-pub use lock::{rr3_env_lock, Rr3EnvLock};
+pub use lock::{rr3_conf_lock, rr3_env_lock, Rr3EnvLock};
 
 #[cfg(test)]
 mod tests;
