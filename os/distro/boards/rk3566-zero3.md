@@ -124,7 +124,7 @@ i2cget -y 1 0x40 0x02 w         # 总线电压原始值（同样 SMBus 字序，
 行 4（轨压 ≤2% 对拍与闸门武装）：
 
 ```bash
-rr3-ctl wiring                  # 看能量域 armed 状态（标定前必须 false）
+rr3-ctl wiring                  # 看能量域 ARMED 列：标定前必须为 no（CLI 布尔统一 yes/no 渲染，档位真值 armed=false）
 rr3-ctl counters
 # 万用表实测 V 与接线档阈值/分压比换算值按 |Δ|/标称 ≤2% 判定后，才落档 armed=true 并引用证据
 ```
