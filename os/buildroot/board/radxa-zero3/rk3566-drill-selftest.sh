@@ -37,6 +37,7 @@ EOS
 	if rr3_dl_st_scores "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_mark "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_hb "$t"; then :; else rm -rf "$t"; exit 1; fi
+	if rr3_dl_st_lines "$t"; then :; else rm -rf "$t"; exit 1; fi
 	rm -rf "$t"
 	echo "PASS  rk3566-drill 自检（装载门正反例 + 日志/假死/reboot 判据夹具）"
 	return 0
@@ -168,4 +169,15 @@ rr3_dl_st_hb() {
 	fi
 	HB=$old_hb
 	echo "PASS  self-test/心跳符号链接位拒读（按不可读判，不跟链）"
+}
+
+rr3_dl_st_lines() {
+	t=$1
+	printf 'a\nb\n' >"$t/lv"
+	ln -s "$t/lv" "$t/ll"
+	if [ "$(rr3_dl_lines "$t/ll")" = "2" ]; then
+		rr3_dl_bad "自检：日志行数读口跟链计数"
+		return 1
+	fi
+	echo "PASS  self-test/日志行数读口拒符号链接（不跟链）"
 }

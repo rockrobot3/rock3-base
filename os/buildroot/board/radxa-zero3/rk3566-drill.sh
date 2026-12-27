@@ -46,7 +46,8 @@ rr3_dl_pid() {
 }
 
 rr3_dl_lines() {
-	wc -l <"$1" 2>/dev/null | tr -d '[:space:]'
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	dd if="$1" bs=4096 count=64 2>/dev/null | wc -l | tr -d '[:space:]'
 }
 
 rr3_dl_wait_new() {
