@@ -67,37 +67,40 @@ fn rr3_alsa_open(
             "alsa 打开设备 {device:?} 失败: {e}"
         )))
     })?;
-    {
-        let hwp = alsa::pcm::HwParams::any(&pcm).map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "alsa hw_params 起步失败: {e}"
-            )))
-        })?;
-        hwp.set_access(alsa::pcm::Access::RWInterleaved)
-            .map_err(|e| {
-                Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                    "alsa 设 access 失败: {e}"
-                )))
-            })?;
-        hwp.set_format(alsa::pcm::Format::s16()).map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "alsa 设 s16 格式失败: {e}"
-            )))
-        })?;
-        hwp.set_channels(cfg.channels as u32).map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "alsa 设声道 {} 失败: {e}",
-                cfg.channels
-            )))
-        })?;
-        rr3_alsa_rate(&hwp, cfg.sample_rate_hz)?;
-        pcm.hw_params(&hwp).map_err(|e| {
-            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
-                "alsa hw_params 提交失败: {e}"
-            )))
-        })?;
-    }
+    rr3_alsa_hw(&pcm, cfg)?;
     Ok(pcm)
+}
+
+fn rr3_alsa_hw(pcm: &alsa::pcm::PCM, cfg: Rr3AudioCfg) -> Result<(), Rr3HalError> {
+    let hwp = alsa::pcm::HwParams::any(pcm).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa hw_params 起步失败: {e}"
+        )))
+    })?;
+    hwp.set_access(alsa::pcm::Access::RWInterleaved)
+        .map_err(|e| {
+            Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+                "alsa 设 access 失败: {e}"
+            )))
+        })?;
+    hwp.set_format(alsa::pcm::Format::s16()).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa 设 s16 格式失败: {e}"
+        )))
+    })?;
+    hwp.set_channels(cfg.channels as u32).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa 设声道 {} 失败: {e}",
+            cfg.channels
+        )))
+    })?;
+    rr3_alsa_rate(&hwp, cfg.sample_rate_hz)?;
+    pcm.hw_params(&hwp).map_err(|e| {
+        Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
+            "alsa hw_params 提交失败: {e}"
+        )))
+    })?;
+    Ok(())
 }
 
 /// 运行期 IO 错误：先按 errno 尝试 recover（underrun/overrun）， recover 不了才上抛。
