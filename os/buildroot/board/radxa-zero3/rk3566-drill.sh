@@ -199,13 +199,25 @@ rr3_dl_boot_mark() {
 	return 0
 }
 
+rr3_dl_mark_rd() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	m=$(dd if="$1" bs=128 count=1 2>/dev/null) || return 1
+	set -- $m
+	[ "$#" -eq 2 ] || return 1
+	case "$2" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "${#2}" -le 12 ] || return 1
+	echo "$1 $2"
+}
+
 rr3_dl_boot_check() {
 	marker=${SUP_LOG%/*}/.drill-boot
-	[ -f "$marker" ] && [ ! -L "$marker" ] || {
-		rr3_dl_bad "reboot 留存：缺标记 ${marker}（先跑 boot-mark 再重启）"
+	mk=$(rr3_dl_mark_rd "$marker") || {
+		rr3_dl_bad "reboot 留存：缺/坏标记 ${marker}（须普通文件两字段 boot_id 行数；先跑 boot-mark）"
 		return 1
 	}
-	set -- $(cat "$marker" 2>/dev/null)
+	set -- $mk
 	old_bid=${1:-}
 	old_lines=${2:-0}
 	bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)

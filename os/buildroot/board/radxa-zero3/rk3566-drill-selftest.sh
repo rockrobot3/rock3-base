@@ -144,6 +144,13 @@ rr3_dl_st_mark() {
 		rr3_dl_bad "自检：boot-mark 符号链接位须摘链重建且不写穿目标"
 		return 1
 	fi
+	printf 'x\n' >>"$SUP_LOG"
+	printf 'oldboot 0 extra\n' >"$t/logs/.drill-boot"
+	if rr3_dl_boot_check >/dev/null 2>&1; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：boot-check 标记多字段仍放行"
+		return 1
+	fi
 	SUP_LOG=$old_sup
 	echo "PASS  self-test/boot-mark 符号链接位摘链重建（目标原样）"
 }
