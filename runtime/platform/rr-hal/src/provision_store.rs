@@ -28,26 +28,32 @@ pub const RR3_NM_PROVISION_CON: &str = "rr3-provision";
 /// 恰 64 位十六进制原始 PSK）与控制字符拒（argv 里 NUL 会截断）。密码强度
 /// （≥8）归模块侧 legacy 语义，本层不重复策略。
 fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
-    let bad = |why: &str| Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why)));
-    if ssid.is_empty() {
-        return bad("SSID 为空（配网凭据拒存）");
-    }
-    if ssid.len() > 32 {
-        return bad("SSID 超 32 字节（802.11 上限，配网凭据拒存）");
-    }
-    if pass.is_empty() {
-        return bad("密码为空（配网凭据拒存）");
-    }
-    if !rr3_psk_len_ok(pass) {
-        return bad("密码超 63 字符（WPA2-PSK 上限，64 位十六进制 PSK 例外，配网凭据拒存）");
+    let shape: [(bool, &str); 4] = [
+        (ssid.is_empty(), "SSID 为空（配网凭据拒存）"),
+        (
+            ssid.len() > 32,
+            "SSID 超 32 字节（802.11 上限，配网凭据拒存）",
+        ),
+        (pass.is_empty(), "密码为空（配网凭据拒存）"),
+        (
+            !rr3_psk_len_ok(pass),
+            "密码超 63 字符（WPA2-PSK 上限，64 位十六进制 PSK 例外，配网凭据拒存）",
+        ),
+    ];
+    if let Some((_, why)) = shape.iter().find(|(bad, _)| *bad) {
+        return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why)));
     }
     for (what, v) in [("SSID", ssid), ("密码", pass)] {
-        if v.starts_with('-') {
-            return bad(&format!("{what} 以 '-' 开头会被 nmcli 当选项（拒存）"));
-        }
-        if v.chars().any(|c| c.is_control()) {
-            return bad(&format!("{what} 含控制字符（拒存）"));
-        }
+        let why = if v.starts_with('-') {
+            format!("{what} 以 '-' 开头会被 nmcli 当选项（拒存）")
+        } else if v.chars().any(|c| c.is_control()) {
+            format!("{what} 含控制字符（拒存）")
+        } else {
+            continue;
+        };
+        return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
+            &why,
+        )));
     }
     Ok(())
 }
