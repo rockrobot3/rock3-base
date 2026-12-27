@@ -199,6 +199,14 @@ fn cfg_rej_bad_lines() {
     assert!(rr3_env_cfg_parse("/dev/x 0\n").is_err(), "字段不足");
     assert!(rr3_env_cfg_parse("/dev/x zz 0x10\n").is_err(), "非数");
     assert!(rr3_env_cfg_parse("/dev/x 0 4\n").is_err(), "容量过小");
+    assert!(
+        rr3_env_cfg_parse("/dev/x 0 0x100001\n").is_err(),
+        "超 1MiB 上界（偏移/容量填反）须拒，防整区分配 OOM"
+    );
+    assert!(
+        rr3_env_cfg_parse("/dev/x 0 0x100000\n").is_ok(),
+        "1MiB 上界应可解析"
+    );
 }
 
 /// 写入后回读核对（批701）：正常落盘回 Ok；把区里一个字节改坏，核对必须点名

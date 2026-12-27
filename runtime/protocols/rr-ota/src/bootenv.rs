@@ -44,6 +44,10 @@ impl Rr3EnvDev {
     }
 }
 
+/// env 区容量上界（1 MiB）：U-Boot env 常态 8–32 KiB；超大值多是偏移/容量填反，
+/// 放行会让整区 vec 分配把板子/主机打 OOM，按坏册拒。
+const RR3_ENV_MAX: u64 = 1 << 20;
+
 /// 解析 fw_env.config 文本（多行 → 多条）。
 ///
 /// 只认前三个字段（新式行尾的 `sector_size num_sectors` 读后忽略——冗余/擦除扇区
@@ -80,6 +84,11 @@ fn rr3_env_cfg_line(line: &str, i: usize) -> Result<Option<Rr3EnvDev>, String> {
     if size < 5 {
         return Err(format!(
             "fw_env.config 第 {ln} 行 env_size={size} 过小（至少 4B CRC + 1B 载荷）"
+        ));
+    }
+    if size > RR3_ENV_MAX {
+        return Err(format!(
+            "fw_env.config 第 {ln} 行 env_size={size} 超上界 {RR3_ENV_MAX}B（疑似偏移/容量填反，拒收防 OOM）"
         ));
     }
     let size = usize::try_from(size).map_err(|_| {
