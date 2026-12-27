@@ -43,9 +43,10 @@ fn distro_wiring_drill() {
 
 /// F-B 桥接微型形态装配演练（0.0.5 批K H4/R3-D6）：对仓内真件
 /// `rock3-profiles/variants/esp32-mini.toml` + 真 rock3-contracts/capability/slots.toml 走完整 boot 输入装配——
-/// 查册/形状门、G6 档位一致性、L-10 tier↔tier_scope 全过；三格自洽
+/// 查册/形状门、G6 档位一致性、L-10 tier↔tier_scope 全过；四格自洽
 /// （missing 空 = present/bindings/enabled_slots 三源一致）、装配段扫描零缺口、
-/// boot 队列恰为两模块、[hardware] 板侧配置三键直给进注入文本（批N4 件七(b)）。
+/// boot 队列恰为三模块（N-33 加 rr3-interact/ui.face 供本地应答）、[hardware]
+/// 板侧配置三键直给进注入文本（批N4 件七(b)）。
 /// 真板侧运行（限位/时限/饱和
 /// 通告、桥断仍守护）触发条件 = 0.0.7 轻承载档真板，本测试只证装配链层
 /// "裁剪 = 改数据"（CI 全集层形状 pin 在 rr-registry contract.rs）。
@@ -57,12 +58,12 @@ fn esp32_boot_drill() {
     let mods = mod_names(&boot);
     assert_eq!(
         mods,
-        vec!["rr3-act", "rr3-sense"],
-        "boot 队列恰为 F-B 两模块（enabled_slots 升序，BTreeMap 确定性）"
+        vec!["rr3-act", "rr3-interact", "rr3-sense"],
+        "boot 队列恰为 classic safe 三模块（enabled_slots 升序，BTreeMap 确定性）"
     );
     assert!(
         boot.missing.is_empty(),
-        "三格自洽（present/bindings/enabled_slots 三源一致）: {:?}",
+        "四格自洽（present/bindings/enabled_slots 三源一致）: {:?}",
         boot.missing
     );
     assert!(
@@ -72,7 +73,7 @@ fn esp32_boot_drill() {
     );
     assert!(
         boot.role_missing.is_empty(),
-        "三格全有角色绑定（[[pin]] 真值点在位）: {:?}",
+        "在位格角色绑定检查零缺口（[[pin]] 真值点在位）: {:?}",
         boot.role_missing
     );
     // [hardware] 板侧配置三键（批N4 件七(b) 基-24 桥上配置腿）：rtos 档原样
@@ -314,10 +315,20 @@ fn s3_boot() -> Rr3ProfileBoot {
     boot_inputs(&p).expect("esp32s3-mini 装配单+接线档必须过完整装载门（rtos 档）")
 }
 
-/// 三源一致（present/bindings/enabled_slots）且 boot 队列恰两模块。
+/// 三源一致（present/bindings/enabled_slots）且 boot 队列恰五模块（N-33 全链）。
 fn s3_sources_agree(boot: &Rr3ProfileBoot) {
     let mods = mod_names(boot);
-    assert_eq!(mods, vec!["rr3-act", "rr3-sense"], "S3 boot 队列");
+    assert_eq!(
+        mods,
+        vec![
+            "rr3-act",
+            "rr3-brain",
+            "rr3-connect",
+            "rr3-interact",
+            "rr3-sense"
+        ],
+        "S3 boot 队列"
+    );
     assert!(boot.missing.is_empty(), "三源一致: {:?}", boot.missing);
     assert!(
         boot.assemble_broken.is_empty(),

@@ -86,8 +86,9 @@ fn mini_hardware(v: &toml::Value) {
     }
 }
 
-/// [enabled_slots]：恰两模块、格位是 provides 子集（裁剪只能收窄不能自造）、
-/// 不启用 net.*/cognition.*；每条 binding 均被认领（与 rrd 装载门同判）。
+/// [enabled_slots]：恰三模块（执行底座 + 板载 OLED ui.face）、格位是 provides
+/// 子集（裁剪只能收窄不能自造）、不启用 net.*/cognition.*/audio.playback；
+/// 每条 binding 均被认领（与 rrd 装载门同判）。
 fn mini_enabled(
     v: &toml::Value,
     table: &rr_registry::Rr3SlotTable,
@@ -100,8 +101,8 @@ fn mini_enabled(
         .expect("缺 [enabled_slots]");
     assert_eq!(
         enabled_slots.keys().map(|k| k.as_str()).collect::<Vec<_>>(),
-        vec!["rr3-act", "rr3-sense"],
-        "F-B 启用模块面漂移（不启用 connect/interact/power/brain）"
+        vec!["rr3-act", "rr3-interact", "rr3-sense"],
+        "classic safe 启用模块面漂移（不启用 connect/brain/audio.playback）"
     );
     for (module, face) in enabled_slots {
         let slots: Vec<String> = face
@@ -123,8 +124,8 @@ fn mini_enabled(
                 "[enabled_slots] 引用表外格位 {s}"
             );
             assert!(
-                !s.starts_with("net.") && !s.starts_with("cognition."),
-                "F-B 不启用 {s}（net.* 桥即链路、cognition.* 认知在 host——模块设计索引 §10）"
+                !s.starts_with("net.") && !s.starts_with("cognition.") && s != "audio.playback",
+                "classic safe 不启用 {s}（桥即链路、认知在 host、无云播报——N-33）"
             );
         }
     }
@@ -138,7 +139,7 @@ fn mini_enabled(
     }
 }
 
-/// [slots].present：恰为三格、升序（确定性）、全部在册非 base。
+/// [slots].present：恰为四格、升序（确定性）、全部在册非 base。
 fn mini_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) -> Vec<String> {
     let present = present_of(v);
     assert_eq!(
@@ -147,8 +148,9 @@ fn mini_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) -> Vec<Strin
             "act.servo".to_string(),
             "audio.capture".to_string(),
             "audio.vad".to_string(),
+            "ui.face".to_string(),
         ],
-        "F-B 在位声明漂移（恰三格、升序）"
+        "classic safe 在位声明漂移（恰四格、升序）"
     );
     for s in &present {
         assert!(
@@ -193,12 +195,13 @@ fn mini_tier_scope(
     }
 }
 
-/// F-B 桥接微型形态（0.0.5 批K R3-D6 / H4+C2）：`rock3-profiles/variants/esp32-mini.toml` 第二形态
+/// classic safe 形态（N-33 低资源部署）：`rock3-profiles/variants/esp32-mini.toml`
 /// 装配自洽 pin。证命题："裁剪 = 改数据"——件码、对外主题、slots.toml 零改动，本文件只加数据。
-/// 三格微型形态：恰好 audio.capture/audio.vad → rr3-sense、act.servo → rr3-act；
-/// 不启用 net.*（桥即链路）与 cognition.*（认知在 host，理由 = 模块设计索引 §10 F-B 行）；
+/// 四格执行底座：audio.capture/audio.vad → rr3-sense、act.servo → rr3-act、
+/// ui.face → rr3-interact（板载 OLED 本地语音应答）；不启用 net.*（桥即链路）、
+/// cognition.*（认知在 host）与 audio.playback（无云播报）；
 /// tier = rtos 且全部引用格的 tier_scope 含 rtos（L-10 的 CI 全集层同判，rrd 装载门为运行期侧）；
-/// [slots].present 升序且恰为三格；[hardware] 缺省（九键是宿主侧语义，板侧描述符归
+/// [slots].present 升序且恰为四格；[hardware] 缺省（九键是宿主侧语义，板侧描述符归
 /// 0.0.7 批G/批D1，进位同批改本断言）；看门狗在板且由板侧运行环喂（桥断仍守护）。
 #[test]
 fn esp32_mini_shape() {
@@ -220,10 +223,10 @@ fn esp32_mini_shape() {
     mini_hardware(&v);
     // schema 3 [pins]（增补轮六批N1）：板侧执行件的物理绑定真值点——rtos 档 rrd
     // 不派生（controller 词形 ledc<N> 是板侧词表），但校验①的形状照判。批N3 件五
-    // 双轴收敛：pan/tilt 两枚同角色 pin（act.axis.pwm × 2，instance 消歧）。
-    assert_profile_pins_schema3(&v, &root, &["act.axis.pwm", "act.axis.pwm"]);
+    // 双轴收敛：pan/tilt 两枚 act.axis.pwm + 板载 OLED ui.face.i2c（N-33）。
+    assert_profile_pins_schema3(&v, &root, &["act.axis.pwm", "act.axis.pwm", "ui.face.i2c"]);
 
-    // [bindings] 恰好三格——微型形态的"裁剪"是显式集合，多绑少绑都算漂移
+    // [bindings] 恰好四格——classic safe 的"裁剪"是显式集合，多绑少绑都算漂移
     let bindings = v
         .get("bindings")
         .and_then(toml::Value::as_table)
@@ -237,8 +240,9 @@ fn esp32_mini_shape() {
             ("act.servo", "rr3-act"),
             ("audio.capture", "rr3-sense"),
             ("audio.vad", "rr3-sense"),
+            ("ui.face", "rr3-interact"),
         ]),
-        "F-B 三格绑定面漂移（裁剪是显式集合，模块设计索引 §10）"
+        "classic safe 四格绑定面漂移（裁剪是显式集合，N-33）"
     );
     mini_enabled(&v, &table, &manifests, &bound);
     let present = mini_present(&v, &table);
@@ -265,7 +269,7 @@ fn s3_basics(v: &toml::Value) {
     );
 }
 
-/// S3 线束面：板侧十一键、三格绑定/在位、双轴物理脚（4/5）。
+/// S3 线束面：板侧十一键、十格全链绑定/在位、双轴物理脚（4/5）。
 fn s3_harness(v: &toml::Value, root: &std::path::Path) {
     let hardware = v
         .get("hardware")
@@ -280,7 +284,14 @@ fn s3_harness(v: &toml::Value, root: &std::path::Path) {
     for (slot, provider) in [
         ("act.servo", "rr3-act"),
         ("audio.capture", "rr3-sense"),
+        ("audio.playback", "rr3-interact"),
         ("audio.vad", "rr3-sense"),
+        ("cognition.asr", "rr3-brain"),
+        ("cognition.dialog", "rr3-brain"),
+        ("cognition.llm", "rr3-brain"),
+        ("cognition.tts", "rr3-brain"),
+        ("net.wifi", "rr3-connect"),
+        ("ui.face", "rr3-interact"),
     ] {
         assert_eq!(
             bindings.get(slot).and_then(toml::Value::as_str),
@@ -288,24 +299,42 @@ fn s3_harness(v: &toml::Value, root: &std::path::Path) {
             "esp32s3-mini bindings.{slot} 漂移"
         );
     }
-    let present = v
+    let present: Vec<String> = v
         .get("slots")
         .and_then(|s| s.get("present"))
         .and_then(toml::Value::as_array)
-        .expect("esp32s3-mini 缺 [slots].present");
-    assert_eq!(present.len(), 3, "esp32s3-mini 在位声明应恰三格");
+        .expect("esp32s3-mini 缺 [slots].present")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        present,
+        vec![
+            "act.servo",
+            "audio.capture",
+            "audio.playback",
+            "audio.vad",
+            "cognition.asr",
+            "cognition.dialog",
+            "cognition.llm",
+            "cognition.tts",
+            "net.wifi",
+            "ui.face",
+        ],
+        "esp32s3-mini 在位声明漂移（N-33 全链十格、升序）"
+    );
 
-    assert_profile_pins_schema3(v, root, &["act.axis.pwm", "act.axis.pwm"]);
+    assert_profile_pins_schema3(v, root, &["act.axis.pwm", "act.axis.pwm", "ui.face.i2c"]);
     let pins = v
         .get("pin")
         .and_then(toml::Value::as_array)
         .expect("esp32s3-mini 缺 [[pin]]");
     let mut physicals: Vec<i64> = Vec::new();
     for pin in pins {
-        let arr = pin
-            .get("physical")
-            .and_then(toml::Value::as_array)
-            .expect("[[pin]].physical 必须是数组");
+        let Some(arr) = pin.get("physical").and_then(toml::Value::as_array) else {
+            continue;
+        };
         physicals.extend(arr.iter().filter_map(toml::Value::as_integer));
     }
     assert_eq!(
