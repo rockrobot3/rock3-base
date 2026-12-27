@@ -292,7 +292,7 @@ fn rr3_online_exec(args: &[String], up: &Rr3UpArgs, c: &Rr3Checked) -> Rr3Res<St
     let cmdline = rr3_req_arg(args, "--cmdline", "online-upgrade 必须显式传 --cmdline")?;
     let bootconf = rr3_req_arg(args, "--bootconf", "online-upgrade 必须显式传 --bootconf")?;
     let active = rr3_up_active(Path::new(&cmdline), up.test_allow_cmdline)?;
-    rr3_up_conf(Path::new(&bootconf), active).and_then(|conf| rr3_up_exec(up, c, active, &conf))
+    rr3_up_conf(Path::new(&bootconf), active).and_then(|_| rr3_up_exec(up, c, active))
 }
 
 /// online-upgrade 成功回执文案（下载摘要 + 四步升级回执）。

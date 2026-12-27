@@ -195,6 +195,30 @@ fn up_confirm_rej() {
     untouched(&f);
 }
 
+/// 写槽期间引导配置漂移（并发 switch/人工改动）：切引导前重读复核必须拒绝，
+/// 不得用写槽前陈旧文本覆盖现配置（S49-424）。
+#[test]
+fn up_conf_drift_mid_write() {
+    let f = UpFix::new("drift");
+    let a = rr3_up_args(&f.args()).unwrap();
+    let va = rr3_verify_args(&f.args()).unwrap();
+    let c = rr3_check_pkg(&va).unwrap();
+    let active = rr3_up_active(Path::new(&a.cmdline), a.test_allow_cmdline).unwrap();
+    rr3_up_conf(Path::new(&a.bootconf), active).unwrap();
+    let drifted = CONF.replace("root=LABEL=rr_a", "root=LABEL=rr_factory");
+    fs::write(&f.bootconf, &drifted).unwrap();
+    let (msg, code) = rr3_up_exec(&a, &c, active).unwrap_err();
+    assert_eq!(code, ExitCode::from(1), "{msg}");
+    assert!(msg.contains("复核") && msg.contains("引导未切"), "{msg}");
+    assert_eq!(
+        fs::read_to_string(&f.bootconf).unwrap(),
+        drifted,
+        "现配置不得被陈旧文本覆盖"
+    );
+    assert_eq!(f.env().rr3_env_get("upgrade_available"), Some("1"));
+    assert_eq!(&fs::read(&f.slot_b).unwrap()[..IMG.len()], IMG);
+}
+
 #[test]
 fn upgrade_same_slot() {
     let f = UpFix::new("same");

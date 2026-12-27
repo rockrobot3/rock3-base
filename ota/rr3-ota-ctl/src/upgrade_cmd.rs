@@ -181,13 +181,23 @@ fn rr3_up_arm_err(a: &Rr3UpArgs, active: Rr3Slot, written: u64, e: &str) -> Stri
     )
 }
 
-/// 切引导配置（第 4 步）：先算切换文本，失败文案点名未切与可重试命令。
-fn rr3_up_switch(
-    a: &Rr3UpArgs,
-    active: Rr3Slot,
-    conf_text: &str,
-) -> Result<(), (String, ExitCode)> {
-    let out = bootconf::rr3_bootconf_switch(conf_text, a.slot).map_err(|e| {
+/// 切引导配置（第 4 步）：切前**重读复核**当前槽（S49-424）——写槽可达分钟级，
+/// 期间引导配置可能被并发 switch/人工改动，沿用写槽前的陈旧文本落盘会把它覆盖
+/// 掉。复核失败文案点名已上膛、引导未切与可重试命令。
+fn rr3_up_switch(a: &Rr3UpArgs, active: Rr3Slot) -> Result<(), (String, ExitCode)> {
+    let conf_text = rr3_up_conf(Path::new(&a.bootconf), active).map_err(|(e, code)| {
+        (
+            format!(
+                "槽位已写入且已上膛，但切引导前复核失败（{e}）——引导未切，仍从 {} 启动；核对 {} 后重试 switch {} --bootconf {}",
+                active.rr3_slot_label(),
+                a.bootconf,
+                a.slot.rr3_slot_label(),
+                a.bootconf
+            ),
+            code,
+        )
+    })?;
+    let out = bootconf::rr3_bootconf_switch(&conf_text, a.slot).map_err(|e| {
         rr3_fail(format!(
             "槽位已写入且已上膛，但拒绝切换引导配置：{e}——引导未切；修复后重试 switch {} --bootconf {}",
             a.slot.rr3_slot_label(),
@@ -239,14 +249,13 @@ pub(crate) fn rr3_up_exec(
     a: &Rr3UpArgs,
     c: &Rr3Checked,
     active: Rr3Slot,
-    conf_text: &str,
 ) -> Result<String, (String, ExitCode)> {
     let m = rr3_up_manifest(&c.manifest)?;
     let _lock = rr3_up_lock(&a.env_cfg)?;
     let written = rr3_up_write(a, c, active, &m)?;
     let env_dev = rr3_up_arm(Path::new(&a.env_cfg), a.limit, &a.altcmd)
         .map_err(|(e, code)| (rr3_up_arm_err(a, active, written, &e), code))?;
-    rr3_up_switch(a, active, conf_text)?;
+    rr3_up_switch(a, active)?;
     Ok(rr3_up_done(a, c, active, &env_dev))
 }
 
@@ -257,8 +266,8 @@ pub(crate) fn rr3_cmd_upgrade(args: &[String]) -> Result<String, (String, ExitCo
     let a = rr3_up_args(args)?;
     let c = rr3_check_pkg(&va)?;
     let active = rr3_up_active(Path::new(&a.cmdline), a.test_allow_cmdline)?;
-    let conf_text = rr3_up_conf(Path::new(&a.bootconf), active)?;
-    rr3_up_exec(&a, &c, active, &conf_text)
+    rr3_up_conf(Path::new(&a.bootconf), active)?;
+    rr3_up_exec(&a, &c, active)
 }
 
 #[cfg(test)]
