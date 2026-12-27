@@ -66,6 +66,17 @@ rr3_dl_st_gate() {
 		rr3_dl_bad "自检：装载门正例评分未过（假 rrd 未写 sink=${SINK}）"
 		return 1
 	fi
+	printf '%s\n' "$fp" >"$t/pidvictim"
+	rm -f "$CHILD_PID"
+	ln -s "$t/pidvictim" "$CHILD_PID"
+	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		kill "$fp" 2>/dev/null
+		wait "$fp" 2>/dev/null
+		rr3_dl_bad "自检：pid 位符号链接被跟链仍判装载门通过"
+		return 1
+	fi
+	rm -f "$CHILD_PID"
+	echo "$fp" >"$CHILD_PID"
 	: >"$SINK"
 	if rr3_dl_gate_pos >/dev/null 2>&1; then
 		kill "$fp" 2>/dev/null

@@ -35,6 +35,16 @@ rr3_dl_pid_alive() {
 	[ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null
 }
 
+rr3_dl_pid() {
+	[ -f "$CHILD_PID" ] && [ ! -L "$CHILD_PID" ] || return 1
+	p=$(dd if="$CHILD_PID" bs=32 count=1 2>/dev/null | tr -d '[:space:]') || return 1
+	case "$p" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "${#p}" -le 10 ] || return 1
+	echo "$p"
+}
+
 rr3_dl_lines() {
 	wc -l <"$1" 2>/dev/null | tr -d '[:space:]'
 }
@@ -42,7 +52,7 @@ rr3_dl_lines() {
 rr3_dl_wait_new() {
 	i=0
 	while [ "$i" -lt "$2" ]; do
-		np=$(cat "$CHILD_PID" 2>/dev/null)
+		np=$(rr3_dl_pid 2>/dev/null)
 		if [ -n "$np" ] && [ "$np" != "$1" ] && rr3_dl_pid_alive "$np"; then
 			echo "$np"
 			return 0
@@ -69,7 +79,7 @@ rr3_dl_hb_age() {
 }
 
 rr3_dl_gate_pos() {
-	pid=$(cat "$CHILD_PID" 2>/dev/null)
+	pid=$(rr3_dl_pid 2>/dev/null)
 	if ! rr3_dl_pid_alive "$pid"; then
 		rr3_dl_bad "装载门正例：rrd 子进程不在（pid=${pid:-空}，先查 ${SUP_LOG}）"
 		return 1
@@ -156,7 +166,7 @@ rr3_dl_logs() {
 		rr3_dl_bad "日志留存：持久壳日志缺席（${SUP_LOG}；/data 不可写时壳回落 /var/log）"
 		return 1
 	fi
-	old=$(cat "$CHILD_PID" 2>/dev/null)
+	old=$(rr3_dl_pid 2>/dev/null)
 	if ! rr3_dl_pid_alive "$old"; then
 		rr3_dl_bad "日志留存：rrd 子进程不在（pid=${old:-空}），无法做 kill -9 演练"
 		return 1
@@ -210,7 +220,7 @@ rr3_dl_boot_check() {
 }
 
 rr3_dl_hang_stop() {
-	pid=$(cat "$CHILD_PID" 2>/dev/null)
+	pid=$(rr3_dl_pid 2>/dev/null)
 	if ! rr3_dl_pid_alive "$pid"; then
 		rr3_dl_bad "假死 STOP：rrd 子进程不在（pid=${pid:-空}）"
 		return 1
@@ -250,7 +260,7 @@ rr3_dl_hang_stop() {
 }
 
 rr3_dl_hang_cont() {
-	pid=$(cat "$CHILD_PID" 2>/dev/null)
+	pid=$(rr3_dl_pid 2>/dev/null)
 	if ! rr3_dl_pid_alive "$pid"; then
 		rr3_dl_bad "假死 CONT：rrd 子进程不在（pid=${pid:-空}）"
 		return 1
@@ -260,7 +270,7 @@ rr3_dl_hang_cont() {
 	sleep "$CONT_HOLD"
 	kill -CONT "$pid" 2>/dev/null
 	sleep "$CONT_WAIT"
-	np=$(cat "$CHILD_PID" 2>/dev/null)
+	np=$(rr3_dl_pid 2>/dev/null)
 	delta=$(tail -n +$((before + 1)) "$SUP_LOG" 2>/dev/null)
 	killed=0
 	printf '%s' "$delta" | grep -q '假死判定成立' && killed=1
