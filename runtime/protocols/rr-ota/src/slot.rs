@@ -11,8 +11,7 @@
 //! 与 `rr3_slot_dev_resolve` 一律拒普通文件（非 unix 平台没有块设备形态，
 //! 生产面同样拒写）。
 
-use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -21,11 +20,18 @@ use sha2::{Digest, Sha256};
 use crate::sign::{self, Rr3OtaManifest};
 use crate::Rr3Slot;
 
+mod dev;
+use dev::*;
+
 /// 槽位目标设备（已通过槽位词表与设备形态门）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 持单次打开的句柄（S49-436）：形态/卷标核验与后续写入/回读共用同一打开对象，
+/// 不再「核验按路径开一次、写入再按路径开一次」——路径被重指向时核验的是 A、
+/// 写的是 B 的 TOCTOU 窗由此关闭（by-label 符号链接在打开时解析一次即定）。
+#[derive(Debug)]
 pub struct Rr3SlotDev {
     slot: Rr3Slot,
     path: PathBuf,
+    file: File,
 }
 
 impl Rr3SlotDev {
@@ -65,114 +71,13 @@ pub fn rr3_slot_dev_at_test(
     allow_regular: bool,
 ) -> Result<Rr3SlotDev, String> {
     rr3_wslot_chk(slot)?;
-    let md =
-        std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
-    rr3_kind_chk(path, &md, allow_regular && rr3_slot_test_build()?)?;
-    rr3_blk_label(path, &md, slot)?;
+    let file = rr3_slot_open(path)?;
+    rr3_slot_vet(slot, path, &file, allow_regular)?;
     Ok(Rr3SlotDev {
         slot,
         path: path.to_path_buf(),
+        file,
     })
-}
-
-/// 读块设备 ext4 超块卷标（offset 1024：s_magic@0x38=0xEF53，s_volume_name@0x78 16B）。
-fn rr3_ext4_label(path: &Path) -> Result<String, String> {
-    let mut f =
-        File::open(path).map_err(|e| format!("读槽位卷标打开 {} 失败：{e}", path.display()))?;
-    let mut sb = [0u8; 0x88];
-    f.seek(SeekFrom::Start(1024))
-        .and_then(|_| f.read_exact(&mut sb))
-        .map_err(|e| format!("读槽位设备 {} ext4 超块失败：{e}", path.display()))?;
-    let magic = u16::from_le_bytes([sb[0x38], sb[0x39]]);
-    if magic != 0xEF53 {
-        return Err(format!(
-            "槽位设备 {} 超块魔数 {magic:#06x} 非 ext4（0xEF53）——疑似选错分区，拒写",
-            path.display()
-        ));
-    }
-    let raw = &sb[0x78..0x88];
-    let end = raw.iter().position(|b| *b == 0).unwrap_or(raw.len());
-    Ok(String::from_utf8_lossy(&raw[..end]).into_owned())
-}
-
-/// 块设备才做卷标归属门（普通文件顶替仅测试面，跳过）。
-fn rr3_blk_label(path: &Path, md: &std::fs::Metadata, slot: Rr3Slot) -> Result<(), String> {
-    if !rr3_is_blk(md) {
-        return Ok(());
-    }
-    rr3_label_chk(path, slot)
-}
-
-/// 槽位归属门：显式块设备卷标须与 `--slot` 一致（防占位分区号填错覆盖运行槽）。
-fn rr3_label_chk(path: &Path, slot: Rr3Slot) -> Result<(), String> {
-    let got = rr3_ext4_label(path)?;
-    let want = slot.rr3_slot_label();
-    if got == want {
-        return Ok(());
-    }
-    Err(format!(
-        "槽位设备 {} 卷标为 {got:?}，与 --slot {want} 不符（写错分区会覆盖另一槽；拒写，目标未改动）",
-        path.display()
-    ))
-}
-
-/// 写入目标槽位门：rr_factory 只读，只允许 A/B 槽作为写入目标。
-fn rr3_wslot_chk(slot: Rr3Slot) -> Result<(), String> {
-    if slot != Rr3Slot::Factory {
-        return Ok(());
-    }
-    Err("拒绝写入 rr_factory：恢复出厂分区只读，不作为升级目标".into())
-}
-
-/// 测试构建旗标裁决（单一读点）：未设 → false；已设但非 UTF-8 → 点名拒
-/// （不静默当未设，避免排障时看不出旗标为何未生效）。
-fn rr3_slot_test_env(raw: Option<OsString>) -> Result<bool, String> {
-    let Some(os) = raw else {
-        return Ok(false);
-    };
-    let Some(s) = os.to_str() else {
-        return Err("环境变量 RR3_OTA_TEST_ALLOW_REGULAR 已设置但非 UTF-8（拒绝当未设）".into());
-    };
-    Ok(s == "1")
-}
-
-/// 测试构建判定：单元测试构建、debug 构建，或发布构建下由部署侧/CI 显式注入
-/// `RR3_OTA_TEST_ALLOW_REGULAR=1`（主机面冒烟用普通文件模拟槽位；rrd spawn 白名单
-/// 不转发该变量，客户端无法经 ctl.ota 注入，生产缺省拒绝）。
-fn rr3_slot_test_build() -> Result<bool, String> {
-    if cfg!(test) | cfg!(debug_assertions) {
-        return Ok(true);
-    }
-    rr3_slot_test_env(std::env::var_os("RR3_OTA_TEST_ALLOW_REGULAR"))
-}
-
-/// 块设备判定（非 unix 平台只有普通文件形态）。
-#[cfg(unix)]
-fn rr3_is_blk(md: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::FileTypeExt;
-    md.file_type().is_block_device()
-}
-
-#[cfg(not(unix))]
-fn rr3_is_blk(_md: &std::fs::Metadata) -> bool {
-    false
-}
-
-/// 目标形态门：生产面只收块设备；普通文件仅非生产构建+显式测试旗标放行。
-fn rr3_kind_chk(path: &Path, md: &std::fs::Metadata, allow_regular: bool) -> Result<(), String> {
-    if rr3_is_blk(md) | (allow_regular & md.is_file()) {
-        return Ok(());
-    }
-    if md.is_file() {
-        return Err(format!(
-            "槽位目标 {} 是普通文件：生产面只接受受控 dev_dir 下块设备（普通文件顶替仅限显式测试旗标+非生产构建）",
-            path.display()
-        ));
-    }
-    Err(format!(
-        "槽位目标 {} 不是块设备（目录/字符设备/FIFO 等拒写）",
-        path.display()
-    ))
 }
 
 /// 活动槽门：只写当前运行槽的对侧；rr_factory 运行态拒绝升级。
@@ -208,12 +113,12 @@ pub fn rr3_slot_write(
     rr3_readback(dev, m)
 }
 
-/// 打开目标读写句柄并定位到槽起点（不截断、不新建）。
+/// 取写入句柄并定位到槽起点（不截断、不新建）：克隆核验时已打开的句柄（S49-436），
+/// 不再按路径重开——核验与写入同一打开对象。
 fn rr3_dst_open(dev: &Rr3SlotDev) -> Result<File, String> {
-    let mut f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&dev.path)
+    let mut f = dev
+        .file
+        .try_clone()
         .map_err(|e| format!("打开槽位设备 {} 失败：{e}", dev.path.display()))?;
     f.seek(SeekFrom::Start(0))
         .map_err(|e| format!("定位槽位设备 {} 到 0 失败：{e}", dev.path.display()))?;
@@ -317,9 +222,14 @@ impl Write for Rr3HashSink {
 }
 
 /// 整段回读核对：按声明字节数读回算 SHA-256，不符点名期望/实得摘要。
+/// 回读走同一打开对象的克隆并先定位到 0（S49-436：写入与回读同 inode）。
 fn rr3_readback(dev: &Rr3SlotDev, m: &Rr3OtaManifest<'_>) -> Result<u64, String> {
-    let f = File::open(&dev.path)
+    let mut f = dev
+        .file
+        .try_clone()
         .map_err(|e| format!("回读打开槽位设备 {} 失败：{e}", dev.path.display()))?;
+    f.seek(SeekFrom::Start(0))
+        .map_err(|e| format!("回读定位槽位设备 {} 到 0 失败：{e}", dev.path.display()))?;
     let mut sink = Rr3HashSink(Sha256::new());
     let mut src = f.take(m.bytes);
     let got = std::io::copy(&mut src, &mut sink)

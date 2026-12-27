@@ -18,14 +18,16 @@ fn slot_label_chk_ext4() {
     buf[1024 + 0x39] = 0xEF;
     buf[1024 + 0x78..1024 + 0x7C].copy_from_slice(b"rr_b");
     fs::write(&p, &buf).unwrap();
-    assert_eq!(rr3_ext4_label(&p).unwrap(), "rr_b");
-    assert!(rr3_label_chk(&p, Rr3Slot::SlotB).is_ok());
-    let e = rr3_label_chk(&p, Rr3Slot::SlotA).unwrap_err();
+    let f = File::open(&p).unwrap();
+    assert_eq!(rr3_ext4_label(&p, &f).unwrap(), "rr_b");
+    assert!(rr3_label_chk(&p, &f, Rr3Slot::SlotB).is_ok());
+    let e = rr3_label_chk(&p, &f, Rr3Slot::SlotA).unwrap_err();
     assert!(e.contains("不符") && e.contains("rr_b"), "{e}");
     let mut f = fs::OpenOptions::new().write(true).open(&p).unwrap();
     f.seek(SeekFrom::Start(1024 + 0x38)).unwrap();
     f.write_all(&[0, 0]).unwrap();
-    assert!(rr3_ext4_label(&p).unwrap_err().contains("非 ext4"));
+    let f = File::open(&p).unwrap();
+    assert!(rr3_ext4_label(&p, &f).unwrap_err().contains("非 ext4"));
 }
 
 /// 临时目录守卫：断言 panic 后 /tmp 不留残迹。
@@ -198,4 +200,32 @@ fn copy_hash_rej() {
         .unwrap();
     let err = rr3_copy_img(&image, &mut dst, &m, &dev).unwrap_err();
     assert!(err.contains("在摘要校验后被替换"), "{err}");
+}
+
+/// 单 fd 句柄纪律（S49-436）：解析后 by-label 链接被重指向另一文件，写入仍落解析时
+/// 对象，不得按路径重开写到被重指向的文件。
+#[cfg(unix)]
+#[test]
+fn write_stays_on_opened_dev() {
+    let tmp = TmpDir::new("retarget");
+    let (image, slot_b, dev_dir) = fixture(&tmp.0, "b");
+    let other = tmp.0.join("other.slot");
+    fs::write(&other, vec![0xAAu8; 4096]).unwrap();
+    let link = dev_dir.join("rr_b");
+    std::os::unix::fs::symlink(&slot_b, &link).unwrap();
+    let dev = rr3_slot_res_test(Rr3Slot::SlotB, &dev_dir, true).expect("解析 rr_b");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let m = img_manifest(IMG);
+    rr3_slot_write(&dev, Rr3Slot::SlotA, &image, &m).expect("写对侧槽");
+    assert_eq!(
+        &fs::read(&slot_b).unwrap()[..IMG.len()],
+        IMG,
+        "写入须落解析时对象"
+    );
+    assert_eq!(
+        fs::read(&other).unwrap(),
+        vec![0xAAu8; 4096],
+        "重指向目标不得被碰"
+    );
 }
