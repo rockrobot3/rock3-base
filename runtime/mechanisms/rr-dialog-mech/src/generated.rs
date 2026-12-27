@@ -76,7 +76,7 @@ pub const STAGE_TIMEOUT_IDX: [u8; 8] = [
     18,
 ];
 #[rustfmt::skip]
-pub const EVENT_NAMES: [&str; 10] = [
+pub const EVENT_NAMES: [&str; 11] = [
     "wake",
     "segment_start",
     "segment_done",
@@ -87,6 +87,7 @@ pub const EVENT_NAMES: [&str; 10] = [
     "act_done",
     "verify_ok",
     "cancel",
+    "verify_skipped",
 ];
 #[rustfmt::skip]
 pub const ERROR_NAMES: [&str; 19] = [

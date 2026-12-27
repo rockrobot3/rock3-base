@@ -126,10 +126,11 @@ pub enum Rr3TurnEvent {
     ActDone = 7,
     VerifyOk = 8,
     Cancel = 9,
+    VerifySkipped = 10,
 }
 
 impl Rr3TurnEvent {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Wake,
         Self::SegmentStart,
         Self::SegmentDone,
@@ -140,6 +141,7 @@ impl Rr3TurnEvent {
         Self::ActDone,
         Self::VerifyOk,
         Self::Cancel,
+        Self::VerifySkipped,
     ];
 
     pub fn name(self) -> &'static str {

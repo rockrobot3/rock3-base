@@ -27,12 +27,13 @@ pub struct Rr3TurnRecord {
     pub error: Option<Rr3ErrorCode>,
     pub cancel: Option<Rr3CancelReason>,
     pub elapsed_ms: u64,
-    pub marks: [Option<u64>; 10],
+    pub effect_verified: bool,
+    pub marks: [Option<u64>; 11],
 }
 
 type Rr3Transition = (Rr3TurnState, Rr3TurnEvent, Rr3TurnState, Rr3Stage);
 
-const TRANSITIONS: [Rr3Transition; 9] = [
+const TRANSITIONS: [Rr3Transition; 10] = [
     (
         Rr3TurnState::Idle,
         Rr3TurnEvent::Wake,
@@ -87,6 +88,12 @@ const TRANSITIONS: [Rr3Transition; 9] = [
         Rr3TurnState::Done,
         Rr3Stage::Complete,
     ),
+    (
+        Rr3TurnState::VerifyingEffect,
+        Rr3TurnEvent::VerifySkipped,
+        Rr3TurnState::Done,
+        Rr3Stage::Complete,
+    ),
 ];
 
 /// 单轮次状态机：注入时间，纯状态迁移。
@@ -100,7 +107,7 @@ pub struct Rr3Turn {
     attempts: u8,
     error: Option<Rr3ErrorCode>,
     cancel: Option<Rr3CancelReason>,
-    marks: [Option<u64>; 10],
+    marks: [Option<u64>; 11],
 }
 
 impl Rr3Turn {
@@ -120,7 +127,7 @@ impl Rr3Turn {
             attempts: 0,
             error: None,
             cancel: None,
-            marks: [None; 10],
+            marks: [None; 11],
         }
     }
 
@@ -231,6 +238,7 @@ impl Rr3Turn {
             error: self.error,
             cancel: self.cancel,
             elapsed_ms: now_ms.saturating_sub(self.started_ms),
+            effect_verified: self.marks[Rr3TurnEvent::VerifyOk as usize].is_some(),
             marks: self.marks,
         }
     }
