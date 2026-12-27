@@ -3,9 +3,30 @@
 
 use super::*;
 use std::fs;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 const IMG: &[u8] = b"rr3-rootfs-slot-test-image";
+
+/// 槽位归属门：按 ext4 超块卷标核对 --slot，防占位分区号填错覆盖运行槽。
+#[test]
+fn slot_label_chk_ext4() {
+    let d = TmpDir::new("label");
+    let p = d.0.join("slot.img");
+    let mut buf = vec![0u8; 4096];
+    buf[1024 + 0x38] = 0x53;
+    buf[1024 + 0x39] = 0xEF;
+    buf[1024 + 0x78..1024 + 0x7C].copy_from_slice(b"rr_b");
+    fs::write(&p, &buf).unwrap();
+    assert_eq!(rr3_ext4_label(&p).unwrap(), "rr_b");
+    assert!(rr3_label_chk(&p, Rr3Slot::SlotB).is_ok());
+    let e = rr3_label_chk(&p, Rr3Slot::SlotA).unwrap_err();
+    assert!(e.contains("不符") && e.contains("rr_b"), "{e}");
+    let mut f = fs::OpenOptions::new().write(true).open(&p).unwrap();
+    f.seek(SeekFrom::Start(1024 + 0x38)).unwrap();
+    f.write_all(&[0, 0]).unwrap();
+    assert!(rr3_ext4_label(&p).unwrap_err().contains("非 ext4"));
+}
 
 /// 临时目录守卫：断言 panic 后 /tmp 不留残迹。
 struct TmpDir(PathBuf);

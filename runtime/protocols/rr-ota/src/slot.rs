@@ -68,10 +68,52 @@ pub fn rr3_slot_dev_at_test(
     let md =
         std::fs::metadata(path).map_err(|e| format!("槽位设备 {} 不可读：{e}", path.display()))?;
     rr3_kind_chk(path, &md, allow_regular && rr3_slot_test_build()?)?;
+    rr3_blk_label(path, &md, slot)?;
     Ok(Rr3SlotDev {
         slot,
         path: path.to_path_buf(),
     })
+}
+
+/// 读块设备 ext4 超块卷标（offset 1024：s_magic@0x38=0xEF53，s_volume_name@0x78 16B）。
+fn rr3_ext4_label(path: &Path) -> Result<String, String> {
+    let mut f =
+        File::open(path).map_err(|e| format!("读槽位卷标打开 {} 失败：{e}", path.display()))?;
+    let mut sb = [0u8; 0x88];
+    f.seek(SeekFrom::Start(1024))
+        .and_then(|_| f.read_exact(&mut sb))
+        .map_err(|e| format!("读槽位设备 {} ext4 超块失败：{e}", path.display()))?;
+    let magic = u16::from_le_bytes([sb[0x38], sb[0x39]]);
+    if magic != 0xEF53 {
+        return Err(format!(
+            "槽位设备 {} 超块魔数 {magic:#06x} 非 ext4（0xEF53）——疑似选错分区，拒写",
+            path.display()
+        ));
+    }
+    let raw = &sb[0x78..0x88];
+    let end = raw.iter().position(|b| *b == 0).unwrap_or(raw.len());
+    Ok(String::from_utf8_lossy(&raw[..end]).into_owned())
+}
+
+/// 块设备才做卷标归属门（普通文件顶替仅测试面，跳过）。
+fn rr3_blk_label(path: &Path, md: &std::fs::Metadata, slot: Rr3Slot) -> Result<(), String> {
+    if !rr3_is_blk(md) {
+        return Ok(());
+    }
+    rr3_label_chk(path, slot)
+}
+
+/// 槽位归属门：显式块设备卷标须与 `--slot` 一致（防占位分区号填错覆盖运行槽）。
+fn rr3_label_chk(path: &Path, slot: Rr3Slot) -> Result<(), String> {
+    let got = rr3_ext4_label(path)?;
+    let want = slot.rr3_slot_label();
+    if got == want {
+        return Ok(());
+    }
+    Err(format!(
+        "槽位设备 {} 卷标为 {got:?}，与 --slot {want} 不符（写错分区会覆盖另一槽；拒写，目标未改动）",
+        path.display()
+    ))
 }
 
 /// 写入目标槽位门：rr_factory 只读，只允许 A/B 槽作为写入目标。

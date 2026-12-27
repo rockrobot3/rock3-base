@@ -175,6 +175,8 @@ rr3-ota-ctl rollback ok --env /etc/fw_env.config
   板上验证过的 U-Boot 备援命令，否则等于回滚落点不存在；真命令属 #10 板上核对）。
 - `/boot/extlinux/extlinux.conf` 是 boot.vfat 分区的真实引导件（U-Boot distro boot 读取）；
   rootfs 内 `/extlinux/extlinux.conf` 只是静态留档，改它不生效。
+- `--slot-dev` 显式块设备会核对 ext4 卷标须等于 `--slot`（占位 `/dev/mmcblk0pX` 必须真是
+  `rr_b` 分区；卷标不符或非 ext4 直接拒写，防填错分区覆盖运行槽）。
 - 面板/rrd 的 `ctl.ota` 在线升级另需部署值：把 `RR3_OTA_TRUST_HOSTS=...`（及
   `RR3_PANEL_TOKEN` 等）写进 `/data/rockrobot3/rrd-trust.env`，公钥放
   `/data/rockrobot3/keys/`（持久区跨 A/B 槽保留）；缺省不写 = fail-closed 拒。
