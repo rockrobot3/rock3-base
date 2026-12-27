@@ -121,42 +121,26 @@ impl Rr3FetchTrust {
         rr3_key_dir_find(&self.key_dirs, resolved, key)
     }
 
-    /// 受控目录与公钥对象自身都须受控：目录门只锁住"能新建/替换条目"，锁不住
-    /// 目录内既有公钥文件被就地改写（组/其他可写）或类型错配（--pub 指目录、
-    /// --pub-dir 指文件）。
+    /// 受控目录链与公钥对象自身都须受控：只查受控根锁不住根下可写子目录被换包，
+    /// 只查对象锁不住目录内既有公钥被就地改写（组/其他可写）或类型错配。
     #[cfg(unix)]
     fn rr3_key_meta(&self, dir: &Path, obj: &Path, key: &str) -> Rr3Res<()> {
-        use std::os::unix::fs::MetadataExt;
         if !self.require_root_keys {
             return Ok(());
         }
-        let euid = rr3_euid();
         let want_dir = key == "pub-dir";
-        for (path, need_dir) in [(dir, true), (obj, want_dir)] {
-            let md = std::fs::metadata(path)
-                .map_err(|e| rr3_fail(format!("--{key} 路径 {} 不可读：{e}", path.display())))?;
-            let kind_ok = (md.is_dir() & need_dir) | (md.is_file() & !need_dir);
-            if !kind_ok {
-                return Err(rr3_fail(format!(
-                    "--{key} 路径 {} 类型不符（--pub 须普通文件，--pub-dir 须目录），拒用",
-                    path.display()
-                )));
-            }
-            if !rr3_key_owner_ok(md.uid(), euid) {
-                return Err(rr3_fail(format!(
-                    "--{key} 路径 {} 属主 uid={} 既非 root 也非进程自身（euid={euid}），拒自签公钥",
-                    path.display(),
-                    md.uid()
-                )));
-            }
-            if md.mode() & 0o022 != 0 {
-                return Err(rr3_fail(format!(
-                    "--{key} 路径 {} 可被组/其他写，拒用",
-                    path.display()
-                )));
-            }
+        let start = if want_dir {
+            obj
+        } else {
+            obj.parent().unwrap_or(obj)
+        };
+        if start.starts_with(dir) {
+            rr3_chain_chk(dir, start, key)?;
         }
-        Ok(())
+        if want_dir {
+            return Ok(());
+        }
+        rr3_obj_chk(obj, key)
     }
 
     #[cfg(not(unix))]
@@ -221,6 +205,73 @@ fn rr3_key_path_bad(raw: &str, p: &Path) -> bool {
 #[cfg(unix)]
 fn rr3_key_owner_ok(uid: u32, euid: u32) -> bool {
     uid == 0 || uid == euid
+}
+
+/// 受控根到公钥所在目录（或 --pub-dir 自身）逐级目录判据（S49-444）：只查受控根
+/// 会漏根下可写子目录被换包塞入/替换公钥。
+#[cfg(unix)]
+fn rr3_chain_chk(base: &Path, start: &Path, key: &str) -> Rr3Res<()> {
+    start
+        .ancestors()
+        .take_while(|d| d.starts_with(base))
+        .try_for_each(|d| rr3_dir_one_chk(d, key))
+}
+
+/// 单级目录判据：须目录、属主受控、组/其他不可写（symlink_metadata 不跟链）。
+#[cfg(unix)]
+fn rr3_dir_one_chk(dir: &Path, key: &str) -> Rr3Res<()> {
+    use std::os::unix::fs::MetadataExt;
+    let md = rr3_meta_of(dir, key)?;
+    rr3_kind_ok(&md, dir, key, true)?;
+    rr3_meta_ok(md.uid(), md.mode(), dir, key)
+}
+
+/// 公钥文件对象判据：须普通文件、属主受控、组/其他不可写。
+#[cfg(unix)]
+fn rr3_obj_chk(obj: &Path, key: &str) -> Rr3Res<()> {
+    use std::os::unix::fs::MetadataExt;
+    let md = rr3_meta_of(obj, key)?;
+    rr3_kind_ok(&md, obj, key, false)?;
+    rr3_meta_ok(md.uid(), md.mode(), obj, key)
+}
+
+/// 路径元数据读取（symlink_metadata：符号链接不跟随，类型门按链接自身拒）。
+#[cfg(unix)]
+fn rr3_meta_of(path: &Path, key: &str) -> Rr3Res<std::fs::Metadata> {
+    std::fs::symlink_metadata(path)
+        .map_err(|e| rr3_fail(format!("--{key} 路径 {} 不可读：{e}", path.display())))
+}
+
+/// 类型判据：--pub 须普通文件、--pub-dir 须目录（错配点名拒）。
+#[cfg(unix)]
+fn rr3_kind_ok(md: &std::fs::Metadata, path: &Path, key: &str, want_dir: bool) -> Rr3Res<()> {
+    let ok = (md.is_dir() & want_dir) | (md.is_file() & !want_dir);
+    if ok {
+        return Ok(());
+    }
+    Err(rr3_fail(format!(
+        "--{key} 路径 {} 类型不符（--pub 须普通文件，--pub-dir 须目录），拒用",
+        path.display()
+    )))
+}
+
+/// 属主/权限判据：属主须 root 或进程自身 euid；组/其他不可写。
+#[cfg(unix)]
+fn rr3_meta_ok(uid: u32, mode: u32, path: &Path, key: &str) -> Rr3Res<()> {
+    let euid = rr3_euid();
+    if !rr3_key_owner_ok(uid, euid) {
+        return Err(rr3_fail(format!(
+            "--{key} 路径 {} 属主 uid={uid} 既非 root 也非进程自身（euid={euid}），拒自签公钥",
+            path.display()
+        )));
+    }
+    if mode & 0o022 != 0 {
+        return Err(rr3_fail(format!(
+            "--{key} 路径 {} 可被组/其他写，拒用",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 /// URL scheme 拆分与门：只收 https（或 allow_http 下的 http），其它一律用法错拒。
@@ -292,6 +343,36 @@ mod tests {
         assert!(trust.rr3_key_chk("pub", &pubf).is_ok(), "受控公钥应放行");
         let e = trust.rr3_key_chk("pub-dir", &pubf).unwrap_err().0;
         assert!(e.contains("类型不符"), "pub-dir 指文件须拒: {e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 受控根与公钥之间的中间目录也须受控：根下可写子目录可被换包塞入自签公钥。
+    #[test]
+    fn key_subdir_chain_gate() {
+        let dir = std::env::temp_dir().join(format!("rr3-ota-keychain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mid = dir.join("incoming");
+        let leaf = mid.join("keys");
+        std::fs::create_dir_all(&leaf).unwrap();
+        for (p, m) in [(&dir, 0o755), (&mid, 0o777), (&leaf, 0o755)] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        }
+        let trust = Rr3FetchTrust {
+            hosts: vec!["ghcr.io".into()],
+            allow_http: false,
+            key_dirs: vec![dir.clone()],
+            require_root_keys: true,
+        };
+        let pubf = leaf.join("a.pub");
+        std::fs::write(&pubf, "aa\n").unwrap();
+        std::fs::set_permissions(&pubf, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let e = trust.rr3_key_chk("pub", &pubf).unwrap_err().0;
+        assert!(e.contains("可被组/其他写"), "中间可写目录须拒: {e}");
+        std::fs::set_permissions(&mid, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(trust.rr3_key_chk("pub", &pubf).is_ok(), "收紧后正例应过");
+        std::fs::set_permissions(&mid, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let e = trust.rr3_key_chk("pub-dir", &leaf).unwrap_err().0;
+        assert!(e.contains("可被组/其他写"), "pub-dir 上层可写目录须拒: {e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
