@@ -70,11 +70,11 @@ pub(crate) mod fl {
 }
 
 #[cfg(target_os = "linux")]
-const RR3_ELOOP: i32 = 40;
+pub(crate) const RR3_ELOOP: i32 = 40;
 #[cfg(target_os = "macos")]
-const RR3_ELOOP: i32 = 62;
+pub(crate) const RR3_ELOOP: i32 = 62;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-const RR3_ELOOP: i32 = -1;
+pub(crate) const RR3_ELOOP: i32 = -1;
 
 /// 只接受普通文件（单 fd 形制门，读面公共入口）：Linux/macOS 侧
 /// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞），

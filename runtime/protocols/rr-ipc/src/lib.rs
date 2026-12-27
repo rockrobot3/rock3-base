@@ -60,6 +60,10 @@ pub mod persist;
 // 消费面（rrd、rr3-ota-ctl）与 persist 同径，故 cfg 门一致。
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod read;
+// 属性面/设备面形制门（批1821，N-35）：sysfs 属性直写单点与字符设备开口单点
+// （O_NOFOLLOW 单 fd 形制门）；消费面为板侧固件（Pi）与宿主工具，cfg 门与 read 同径。
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub mod attr;
 // 系统熵随机串（令牌/会话/挑战单点）：与 persist 同址的文件面机制，消费面
 // （rr3-ctl 令牌轮换、rr3-interact 会话与确认挑战）同径，故 cfg 门一致。
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
