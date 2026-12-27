@@ -10,6 +10,8 @@ rr3_dl_selftest() {
 	: >"$t/inst/profiles/variants/distro.toml"
 	cat >"$t/fake-rrd" <<'EOS'
 #!/bin/sh
+p=""
+s=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--profile) p=$2; shift 2 ;;
@@ -17,6 +19,10 @@ while [ $# -gt 0 ]; do
 	*) shift ;;
 	esac
 done
+[ -n "$p" ] && [ -n "$s" ] || {
+	echo 'fake-rrd: 缺 --profile/--socket' >&2
+	exit 2
+}
 w=$(dirname "$p")/../../hardware/machines/distro.toml
 if grep -q '^rated_a' "$w"; then
 	mkdir -p "$s.log"
@@ -41,26 +47,32 @@ rr3_dl_st_gate() {
 	INST="$t/inst"
 	RRD_BIN="$t/fake-rrd"
 	CHILD_PID="$t/pid"
-	SINK="$t/sink/rrd.log"
+	SINK="$t/sock.log/rrd.log"
 	PROFILE="$t/inst/profiles/variants/distro.toml"
-	mkdir -p "$t/sink"
-	printf 'boot 序（2 项）: connect→brain\n进入 accept\n' >"$SINK"
-	sh "$t/fake-rrd" --profile "$PROFILE" --contracts "$t/inst/contracts" &
+	sh "$t/fake-rrd" --socket "$t/sock" --profile "$PROFILE" \
+		--contracts "$t/inst/contracts" &
 	fp=$!
 	echo "$fp" >"$CHILD_PID"
-	sleep 1
-	rr3_dl_gate_pos >/dev/null 2>&1 || {
+	i=0
+	while [ "$i" -lt 20 ] && [ ! -s "$SINK" ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	if ! rr3_dl_gate_pos >/dev/null 2>&1; then
 		kill "$fp" 2>/dev/null
-		rr3_dl_bad "自检：装载门正例评分未过"
+		wait "$fp" 2>/dev/null
+		rr3_dl_bad "自检：装载门正例评分未过（假 rrd 未写 sink=${SINK}）"
 		return 1
-	}
-	kill "$fp" 2>/dev/null
-	wait "$fp" 2>/dev/null
+	fi
 	: >"$SINK"
 	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		kill "$fp" 2>/dev/null
+		wait "$fp" 2>/dev/null
 		rr3_dl_bad "自检：sink 缺 accept 时正例仍放行"
 		return 1
 	fi
+	kill "$fp" 2>/dev/null
+	wait "$fp" 2>/dev/null
 	rr3_dl_gate_neg >/dev/null 2>&1 || {
 		rr3_dl_bad "自检：装载门负例（坏接线档）未通过"
 		return 1
