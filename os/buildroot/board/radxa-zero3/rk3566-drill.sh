@@ -204,7 +204,10 @@ rr3_dl_boot_mark() {
 	dir=${SUP_LOG%/*}
 	[ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null
 	bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
-	lines=$(rr3_dl_lines "$SUP_LOG")
+	lines=$(rr3_dl_lines "$SUP_LOG") || {
+		rr3_dl_bad "reboot 留存：壳日志不可读（${SUP_LOG}），boot-mark 拒记（无行数基线）"
+		return 1
+	}
 	marker="$dir/.drill-boot"
 	rm -f "$marker" 2>/dev/null || true
 	if ! (set -C; printf '%s %s\n' "${bid:-unknown}" "${lines:-0}" >"$marker" 2>/dev/null); then
@@ -237,7 +240,10 @@ rr3_dl_boot_check() {
 	old_bid=${1:-}
 	old_lines=${2:-0}
 	bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
-	lines=$(rr3_dl_lines "$SUP_LOG")
+	lines=$(rr3_dl_lines "$SUP_LOG") || {
+		rr3_dl_bad "reboot 留存：壳日志不可读（${SUP_LOG}）"
+		return 1
+	}
 	if [ -n "$old_bid" ] && [ "$bid" != "$old_bid" ] && [ "${lines:-0}" -gt "${old_lines:-0}" ]; then
 		rr3_dl_ok "reboot 留存：boot_id ${old_bid}→${bid}，壳日志 ${old_lines}→${lines} 行跨重启保留"
 		rm -f "$marker"

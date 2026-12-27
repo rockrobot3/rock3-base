@@ -166,8 +166,21 @@ rr3_dl_st_mark() {
 		rr3_dl_bad "自检：boot-check 标记多字段仍放行"
 		return 1
 	fi
+	printf 'keep\n' >"$t/logsvictim"
+	ln -s "$t/logsvictim" "$t/logs/evil.log"
+	SUP_LOG="$t/logs/evil.log"
+	if rr3_dl_boot_mark >/dev/null 2>&1; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志符号链接时 boot-mark 仍记基线（应为拒记）"
+		return 1
+	fi
+	if rr3_dl_boot_check >/dev/null 2>&1; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志符号链接时 boot-check 仍判通过"
+		return 1
+	fi
 	SUP_LOG=$old_sup
-	echo "PASS  self-test/boot-mark 符号链接位摘链重建（目标原样）"
+	echo "PASS  self-test/boot-mark 符号链接位摘链重建（目标原样）+ 日志不可读拒记拒判"
 }
 
 rr3_dl_st_hb() {
