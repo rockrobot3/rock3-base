@@ -100,6 +100,35 @@ journalctl -u rrd -n 80 --no-pager
 
 ## 5. §0.11 作业卡逐条可执行命令（RK3566 行，到板即照做）
 
+行 1（物料到货验收）：无命令面——按 §0.11 规格核对 Radxa ZERO 3、真麦、继电器/舵机/电池/链路、ADS1115/INA219，到货记录脱敏入册。
+
+行 2（资源与平台事实标定）：
+
+```bash
+# 宿主：按实测回填 rock3-hardware/soc/rk3566.toml、machines/{default,distro}.toml 与 axis/*.toml
+bash ci/platform/rk3566-onboard-check.sh --strict
+# 板上核对派生视图与控制器：
+rr3-ctl wiring
+rr3-ctl contracts
+ls /sys/bus/i2c/devices/ /sys/class/pwm/
+```
+
+行 3（INA219 寄存器 ID 读回，镜像已装 i2c-tools）：
+
+```bash
+i2cdetect -y 1                  # 期望见 0x40（BOM #5 参考机；A0/A1 全 16 址在契约）
+i2cget -y 1 0x40 0x00 w         # 期望 0x399f（INA219 配置寄存器复位值）
+i2cget -y 1 0x40 0x02 w         # 总线电压原始值，与万用表对拍
+```
+
+行 4（轨压 ≤2% 对拍与闸门武装）：
+
+```bash
+rr3-ctl wiring                  # 看能量域 armed 状态（标定前必须 false）
+rr3-ctl counters
+# 万用表实测 V 与接线档阈值/分压比换算值按 |Δ|/标称 ≤2% 判定后，才落档 armed=true 并引用证据
+```
+
 行 5（M1 四件 / 装载门正反例 / 烧录自检）：
 
 ```bash
@@ -108,6 +137,17 @@ bash ci/platform/rk3566-onboard-check.sh
 # 烧录与串口自检按 flash-maskrom.md（rr3-flash plan/flash/verify-boot，串口 1500000）
 rk3566-drill gate        # 板上：正例查运行中 rrd 的 --profile/--contracts 与 sink；
                          #       负例影子树删 rated_a 后拒起（装机树不动）
+```
+
+行 6（M3/M5 真件取证与板上 `rr-hal` 单测）：
+
+```bash
+rr3-ctl status                  # 六模块 running
+rr3-ctl health                  # 心跳/看门狗窗口
+rr3-ctl counters                # 计数与电池/链路读数留证
+arecord -l && arecord -d 3 -f S16_LE -r 16000 /tmp/mic.wav && aplay /tmp/mic.wav
+# 继电器/舵机/电池/链路逐项按 §3 表留证；rr-hal 板上单测用宿主交叉编出的测试
+# 二进制拷板执行（镜像不内置 cargo），结果与 #7 证据一并入册。
 ```
 
 行 7（M6 OTA 板上件，需按板上真实设备路径替换占位）：
@@ -129,6 +169,15 @@ rk3566-drill logs        # kill -9 后重启记录 rc=137 + /data/rr3/crash/late
 rk3566-drill hang        # kill -STOP ≤60s 重启（假死判定行）+ kill -CONT 同 pid 零误杀
 rk3566-drill boot-mark   # 记 boot_id 与壳日志行数 → reboot
 rk3566-drill boot-check  # 重启后核对 boot_id 变化 + 壳日志续写（跨重启留存）
+```
+
+行 13（二次终验，1–12 完成后）：
+
+```bash
+bash ci/check.sh
+rm -rf /tmp/rr3-build && bash ci/platform/distro-smoke.sh
+bash ci/platform/rk3566-onboard-check.sh --strict
+bash ci/lib/release-verify.sh --tag <tag> --classes image,firmware,ota,buildroot,distro
 ```
 
 宿主到板前自检：`sh rock3-base/os/buildroot/board/radxa-zero3/rk3566-drill.sh --self-test`。

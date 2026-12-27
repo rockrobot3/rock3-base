@@ -94,9 +94,13 @@ BR2_PACKAGE_ROCKCHIP_RKBIN_TPL_FILENAME="bin/rk35/rk3566_ddr_1056MHz_v1.18.bin"
 BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME="bin/rk35/rk3568_bl31_v1.43.elf"
 BR2_TARGET_UBOOT_NEEDS_ROCKCHIP_RKBIN=y
 
-# ---- 用户态包（M3 音频链路的板上依赖）---------------------------------------
+# ---- 用户态包（M3 音频链路 / I2C 现场读数依赖）-------------------------------
 BR2_PACKAGE_ALSA_LIB=y
 BR2_PACKAGE_ALSA_UTILS=y
+# I2C 现场读数（P19 B1 / §0.11 行 2/3/6）：INA219 寄存器 ID 读回（0x00=0x399f）
+# 与总线扫描（i2cdetect/i2cget）需要 i2c-tools；缺包时 #19 与 I2C 控制器核对
+# 只能等临时交叉工具，镜像不满足"到板即测"。
+BR2_PACKAGE_I2C_TOOLS=y
 # 不装 python3（2026-11-28 批337）：brain 自 ADR-0017 起是 Rust 二进制，镜像装配的
 # 六个模块全是 ELF；目标侧零 python 消费者（post-build/post-image 与镜像内容断言
 # 都在宿主执行，`git grep python3 -- rock3-base/os/buildroot ci` 只剩宿主依赖行）。
