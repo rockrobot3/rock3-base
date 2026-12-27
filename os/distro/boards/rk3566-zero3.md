@@ -117,8 +117,8 @@ ls /sys/bus/i2c/devices/ /sys/class/pwm/
 
 ```bash
 i2cdetect -y 1                  # 期望见 0x40（BOM #5 参考机；A0/A1 全 16 址在契约）
-i2cget -y 1 0x40 0x00 w         # 期望 0x399f（INA219 配置寄存器复位值）
-i2cget -y 1 0x40 0x02 w         # 总线电压原始值，与万用表对拍
+i2cget -y 1 0x40 0x00 w         # 期望 0x9f39（SMBus 字序低字节先；字节交换即配置复位值 0x399f）
+i2cget -y 1 0x40 0x02 w         # 总线电压原始值（同样 SMBus 字序，按 0x02/0x03 字节交换后与万用表对拍）
 ```
 
 行 4（轨压 ≤2% 对拍与闸门武装）：
