@@ -321,13 +321,37 @@ pub fn rr3_env_read(dev: &Rr3EnvDev) -> Result<Rr3BootEnv, String> {
 #[cfg(unix)]
 pub fn rr3_env_write(dev: &Rr3EnvDev, env: &Rr3BootEnv) -> Result<(), String> {
     let image = env.rr3_env_render(dev.rr3_dev_size())?;
-    rr3_env_put(dev, &image)?;
-    rr3_env_verify(dev, &image)
+    rr3_env_put_verify(dev, &image)
 }
 
-/// 写入后回读核对：把区内容整段读回，与期望镜像逐字节比对；不一致即点名首个
-/// 差异偏移。回滚链是"坏 slot 能不能回来"的唯一凭据，假绿代价是变砖，故这里
-/// 宁多一次读——它同时也是"写偏移落对地方"的独立证据（不靠写路径自证）。
+/// 单 fd 写 + fsync + 同 fd 回读核对（S49-454）：写与核对共用同一句柄，不按路径重开。
+#[cfg(unix)]
+fn rr3_env_put_verify(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = rr3_env_open_rw(dev)?;
+    f.write_all(image).map_err(|e| {
+        format!(
+            "写 {} 的 {}B env 区失败：{e}",
+            dev.rr3_dev_path(),
+            image.len()
+        )
+    })?;
+    f.sync_all()
+        .map_err(|e| format!("fsync {} 失败（env 可能未落盘）：{e}", dev.rr3_dev_path()))?;
+    f.seek(SeekFrom::Start(dev.rr3_dev_offset()))
+        .map_err(|e| format!("回读定位 {} 失败：{e}", dev.rr3_dev_path()))?;
+    let mut got = vec![0u8; image.len()];
+    f.read_exact(&mut got).map_err(|e| {
+        format!(
+            "回读 {} 的 {}B env 区失败：{e}",
+            dev.rr3_dev_path(),
+            image.len()
+        )
+    })?;
+    rr3_env_cmp(dev, image, &got)
+}
+
+/// 写入后回读核对（独立入口，读打开）。
 #[cfg(unix)]
 pub fn rr3_env_verify(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
     use std::io::Read;
@@ -340,6 +364,11 @@ pub fn rr3_env_verify(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
             image.len()
         )
     })?;
+    rr3_env_cmp(dev, image, &got)
+}
+
+#[cfg(unix)]
+fn rr3_env_cmp(dev: &Rr3EnvDev, image: &[u8], got: &[u8]) -> Result<(), String> {
     if got == image {
         return Ok(());
     }
@@ -355,26 +384,9 @@ pub fn rr3_env_verify(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
     ))
 }
 
-/// 整区写到设备偏移处：写全量 + fsync（`File::flush` 是空操作，断电持久化必须
-/// fsync——上膛/解除返回成功后断电不得丢这笔 env 更新）。
-#[cfg(unix)]
-fn rr3_env_put(dev: &Rr3EnvDev, image: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let mut f = rr3_env_open_w(dev)?;
-    f.write_all(image).map_err(|e| {
-        format!(
-            "写 {} 的 {}B env 区失败：{e}",
-            dev.rr3_dev_path(),
-            image.len()
-        )
-    })?;
-    f.sync_all()
-        .map_err(|e| format!("fsync {} 失败（env 可能未落盘）：{e}", dev.rr3_dev_path()))
-}
-
 mod dev;
 #[cfg(unix)]
-use dev::{rr3_env_open_r, rr3_env_open_w};
+use dev::{rr3_env_open_r, rr3_env_open_rw};
 
 mod lock;
 pub use lock::{rr3_conf_lock, rr3_env_lock, Rr3EnvLock};

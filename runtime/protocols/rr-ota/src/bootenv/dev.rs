@@ -36,15 +36,14 @@ fn rr3_env_form(f: &std::fs::File, dev: &Rr3EnvDev) -> Result<(), String> {
     ))
 }
 
-/// 打开设备区并按偏移定位（读/写共用；`O_NOFOLLOW|O_NONBLOCK` 拒跟随与阻塞）。
+/// 打开设备区并按偏移定位（读/读写共用；`O_NOFOLLOW|O_NONBLOCK` 拒跟随与阻塞）。
 #[cfg(unix)]
-fn rr3_env_open(dev: &Rr3EnvDev, write: bool) -> Result<std::fs::File, String> {
+fn rr3_env_open(dev: &Rr3EnvDev, rw: bool) -> Result<std::fs::File, String> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut opt = std::fs::OpenOptions::new();
-    if write {
+    opt.read(true);
+    if rw {
         opt.write(true);
-    } else {
-        opt.read(true);
     }
     opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     let f = opt.open(dev.rr3_dev_path()).map_err(|e| {
@@ -63,8 +62,8 @@ pub(super) fn rr3_env_open_r(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
     rr3_env_open(dev, false)
 }
 
-/// 以写打开设备区并按偏移定位（失败点名路径与偏移）。
+/// 读写单 fd 打开（S49-454）：写入与回读核对同 inode，不再「写后按路径重开」。
 #[cfg(unix)]
-pub(super) fn rr3_env_open_w(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
+pub(super) fn rr3_env_open_rw(dev: &Rr3EnvDev) -> Result<std::fs::File, String> {
     rr3_env_open(dev, true)
 }
