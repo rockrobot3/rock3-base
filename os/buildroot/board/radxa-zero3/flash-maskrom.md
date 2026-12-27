@@ -56,6 +56,8 @@ rkdeveloptool rd                          # 复位，从新镜像引导
 
 - `db` 之后设备进入"可写"状态；`wl 0` 从 0 扇区整写，`uboot-idbloader`（32KiB）
   与 `uboot-itb`（6MiB）两个裸区随镜像一起落位，无需单独 dd；
+- `boot.vfat` 同时装入 3W/3E 两个变体的 dtb；3E 实板只需把 `extlinux.conf` 的
+  `fdt` 行改成 `/rk3566-radxa-zero-3e.dtb`（其余字节不动）；
 - 首次烧录**不要** `ef` 整擦（出厂预烧的 idbloader 兜底被擦掉后，只能
   依赖按键进 maskrom）；`ef` 留给需要彻底清盘的产线场景。
 
