@@ -311,6 +311,26 @@ fn env_fifo_dev_rej() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// 设备路径为符号链接：O_NOFOLLOW 直接拒，不得跟随写到链接目标。
+#[cfg(unix)]
+#[test]
+fn env_dev_symlink_rej() {
+    let path = rr3_tmp_bin("devlink");
+    let target = rr3_tmp_bin("devtarget");
+    let _ = std::fs::remove_file(&path);
+    std::fs::write(&target, [0u8; 64]).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let dev = Rr3EnvDev {
+        device: path.display().to_string(),
+        offset: 0,
+        size: 64,
+    };
+    let e = rr3_env_read(&dev).expect_err("符号链接设备必须拒");
+    assert!(e.contains("符号链接"), "{e}");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&target);
+}
+
 /// 临时文件路径单点（并发用例各自独立：pid + 纳秒 + 标签）。
 #[cfg(unix)]
 fn rr3_tmp_bin(tag: &str) -> std::path::PathBuf {
