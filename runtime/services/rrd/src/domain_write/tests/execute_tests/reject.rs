@@ -21,6 +21,27 @@ fn rej_writes_nothing() {
     assert_eq!(before, after, "拒写零字节落盘");
 }
 
+/// 边界：固定临时名残留（目录）不得卡死写口（S49-456）——候选档与备份
+/// 临时件均须唯一名，旧实现 stage_excl 删不掉目录即 create_new 失败。
+#[cfg(unix)]
+#[test]
+fn stale_tmp_dir_ignored() {
+    let fx = fixture();
+    write_evidence(&fx.dir, "实测", 1);
+    std::fs::create_dir_all(fx.paths.profile.with_file_name("test.tmp-write.toml")).unwrap();
+    std::fs::create_dir_all(fx.dir.join("rock3-profiles/test.toml.tmp-bak")).unwrap();
+    let mut p = rr3_write_parse(&json!({
+        "target": "domain", "name": "rail5v", "key": "severe_mv",
+        "value": 4300, "evidence": "实测/0001"
+    }))
+    .unwrap();
+    p.confirm = Some(true);
+    let v = rr3_write_execute(&fx.paths, &p).expect("残留目录不得卡死写口");
+    assert_eq!(v["new"], 4300);
+    let after = std::fs::read_to_string(&fx.paths.profile).unwrap();
+    assert!(after.contains("severe_mv = 4300"), "{after}");
+}
+
 /// 红二：证据引用非法拒写——形制坏/文件缺都拒，零字节落盘
 #[cfg(unix)]
 #[test]

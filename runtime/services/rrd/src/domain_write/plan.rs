@@ -279,12 +279,16 @@ fn rr3_domain_commit(
     let update_refs: Vec<(&str, &str)> = updates.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let new_text =
         crate::profile::rr3_domain_apply(text, &params.name, &update_refs).map_err(invalid)?;
-    let Some(stem) = paths.profile.file_stem().and_then(std::ffi::OsStr::to_str) else {
-        return Err(invalid("装配单无文件名".to_string()));
-    };
-    let tmp = paths
+    if paths
         .profile
-        .with_file_name(format!("{stem}.tmp-write.toml"));
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_none()
+    {
+        return Err(invalid("装配单无文件名".to_string()));
+    }
+    // 候选档临时名唯一化（S49-456）：固定名残留目录/异形件会卡死 stage_excl。
+    let tmp = rr_ipc::rr3_tmp_of(&paths.profile, "tmp-write");
     // 候选档独占建（机制单点 rr-ipc）：tmp 位同机可写，跟随符号链接写会变成
     // 任意文件截断器；独占建 + 定权把这条路径关死（残留由机制先清）。
     rr_ipc::rr3_stage_excl(&tmp, new_text.as_bytes(), 0o644)
@@ -306,10 +310,9 @@ fn rr3_domain_commit(
 /// 原封），不留无回滚退路的写。
 #[cfg(unix)]
 fn rr3_bak_paths(path: &Path) -> (PathBuf, PathBuf) {
-    (
-        PathBuf::from(format!("{}.bak", path.display())),
-        PathBuf::from(format!("{}.tmp-bak", path.display())),
-    )
+    let bak = PathBuf::from(format!("{}.bak", path.display()));
+    let tmp = rr_ipc::rr3_tmp_of(&bak, "tmp");
+    (bak, tmp)
 }
 
 #[cfg(unix)]
