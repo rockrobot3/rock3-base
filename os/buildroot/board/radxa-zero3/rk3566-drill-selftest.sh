@@ -36,6 +36,7 @@ EOS
 	if rr3_dl_st_gate "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_scores "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_mark "$t"; then :; else rm -rf "$t"; exit 1; fi
+	if rr3_dl_st_hb "$t"; then :; else rm -rf "$t"; exit 1; fi
 	rm -rf "$t"
 	echo "PASS  rk3566-drill 自检（装载门正反例 + 日志/假死/reboot 判据夹具）"
 	return 0
@@ -134,4 +135,19 @@ rr3_dl_st_mark() {
 	fi
 	SUP_LOG=$old_sup
 	echo "PASS  self-test/boot-mark 符号链接位摘链重建（目标原样）"
+}
+
+rr3_dl_st_hb() {
+	t=$1
+	printf '1700000000\n' >"$t/victim-hb"
+	ln -s "$t/victim-hb" "$t/hb-link"
+	old_hb=$HB
+	HB="$t/hb-link"
+	if rr3_dl_hb_age >/dev/null 2>&1; then
+		HB=$old_hb
+		rr3_dl_bad "自检：心跳符号链接位须拒读（按不可读判）"
+		return 1
+	fi
+	HB=$old_hb
+	echo "PASS  self-test/心跳符号链接位拒读（按不可读判，不跟链）"
 }

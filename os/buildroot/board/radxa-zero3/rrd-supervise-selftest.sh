@@ -294,22 +294,27 @@ rr3_sv_st_probe_link() {
 	printf 'keep' >"$dir/victim"
 	mkdir -p "$dir/pl"
 	ln -s "$dir/victim" "$dir/pl/.probe"
-	RR3_SUPERVISE_LOG="$dir/fb8c.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8c" \
+	ln -s "$dir/victim" "$dir/pidlink"
+	RR3_SUPERVISE_LOG="$dir/fb8c.log" RR3_SUPERVISE_CHILD_PID="$dir/pidlink" \
 		RR3_SUPERVISE_PERSIST_DIR="$dir/pl" RR3_SUPERVISE_RESTART_SECS=0 \
 		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1
 	rc=$?
 	if [ "$rc" -eq 0 ] && [ "$(cat "$dir/victim")" = "keep" ] \
 		&& [ ! -e "$dir/pl/.probe" ] && [ -f "$dir/pl/rrd-supervise.log" ]; then
-		echo "PASS  self-test/持久位探针符号链接不写穿（摘链重建，目标原样）"
+		echo "PASS  self-test/持久位探针与 pid 位符号链接不写穿（摘链重建，目标原样）"
 	else
-		echo "FAIL  self-test/持久位探针符号链接（rc=${rc}；victim=$(cat "$dir/victim" 2>/dev/null)）"
+		echo "FAIL  self-test/持久位探针/pid 位符号链接（rc=${rc}；victim=$(cat "$dir/victim" 2>/dev/null)）"
 		fail=1
 	fi
 }
 
-# 例六·补：超长垃圾心跳数字串按无效龄跳过（dash 算术/比较不炸壳、不误杀）。
+# 例六·补：超长垃圾心跳数字串与符号链接心跳按无效龄跳过（不炸壳、不误杀）。
 rr3_sv_st_hb_junk() {
 	printf '999999999999999999999999999999\n' >"$dir/hbj"
+	printf '1700000000\n' >"$dir/hbold"
+	ln -s "$dir/hbold" "$dir/hblink"
+	heartbeat="$dir/hblink"
+	[ "$(rr3_sv_hb_age)" = "-1" ] || { echo "FAIL  self-test/符号链接心跳"; fail=1; }
 	RR3_SUPERVISE_LOG="$dir/log10" RR3_SUPERVISE_CHILD_PID="$dir/pid10" \
 		RR3_SUPERVISE_HEARTBEAT="$dir/hbj" RR3_SUPERVISE_HEARTBEAT_AGE=1 \
 		RR3_SUPERVISE_POLL=0.1 RR3_SUPERVISE_RESTART_SECS=0 \
@@ -317,7 +322,7 @@ rr3_sv_st_hb_junk() {
 	rc=$?
 	if [ "$rc" -eq 0 ] && grep -q '正常退出' "$dir/log10" 2>/dev/null \
 		&& ! grep -q '心跳超龄' "$dir/log10" 2>/dev/null; then
-		echo "PASS  self-test/超长心跳数字串按无效龄跳过（不误杀/不炸壳）"
+		echo "PASS  self-test/超长数字串与符号链接心跳按无效龄跳过（不误杀/不炸壳）"
 	else
 		echo "FAIL  self-test/超长心跳（rc=${rc}；log=$(head -3 "$dir/log10" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err10" 2>/dev/null | tr '\n' '|')）"
 		fail=1

@@ -54,7 +54,8 @@ rr3_dl_wait_new() {
 }
 
 rr3_dl_hb_age() {
-	hb=$(tr -d '[:space:]' 2>/dev/null <"$HB") || return 1
+	[ -f "$HB" ] && [ ! -L "$HB" ] || return 1
+	hb=$(dd if="$HB" bs=64 count=1 2>/dev/null | tr -d '[:space:]') || return 1
 	case "$hb" in
 	'' | *[!0-9]*) return 1 ;;
 	esac

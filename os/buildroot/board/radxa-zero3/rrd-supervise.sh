@@ -76,6 +76,13 @@ rr3_sv_stop() {
 	return 0
 }
 
+# 子进程 pid 位写口（S49-467）：先摘链再 noclobber 独占建，防 pid 位被符号
+# 链接占住时 root 壳截断链接目标（同 S49-460 族）。
+rr3_sv_pid_set() {
+	rm -f "$child_pid_file" 2>/dev/null || true
+	(set -C; printf '%s\n' "$1" 2>/dev/null >"$child_pid_file") || true
+}
+
 # 控制台捕获（批474）：rrd 的横幅与"日志 sink 装好之前"的早期失败只走 stdout/
 # stderr，而 start-stop-daemon -b 把它们丢进 /dev/null——现场只剩"未存活"一句。
 # 每次拉起前截断并接住本次输出（rrd 启动后留痕改走自己的 sink，文件不会继续长）。
@@ -97,7 +104,8 @@ rr3_sv_console_reset() {
 # 首启，rrd 侧本就不写，但陈旧文件可能残留 0）。时钟跳变（心跳在未来）视作
 # 刚跳过——不因校时回拨误杀。返回 -1 时假死判定退回"只判退出码"原语义。
 rr3_sv_hb_age() {
-	hb=$(tr -d '[:space:]' 2>/dev/null <"$heartbeat") || {
+	[ -f "$heartbeat" ] && [ ! -L "$heartbeat" ] || { echo -1; return; }
+	hb=$(dd if="$heartbeat" bs=64 count=1 2>/dev/null | tr -d '[:space:]') || {
 		echo -1
 		return
 	}
@@ -222,7 +230,7 @@ rr3_sv_main() {
 			"$bin" "$@" &
 		fi
 		child=$!
-		printf '%s\n' "$child" 2>/dev/null >"$child_pid_file" || true
+		rr3_sv_pid_set "$child"
 		# 轮询等待（批920）：`wait` 阻塞到子进程退出，判龄没有运行机会——改
 		# 短轮询（kill -0 探活 + 心跳判龄交替）。子进程退出即出环，wait 收尸
 		# 取 rc（被 KILL 的 rc=137，走与崩溃相同的非 0 重启路径）。轮询期间
