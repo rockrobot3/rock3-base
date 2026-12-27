@@ -181,3 +181,21 @@ fn reject_src_cap() {
     assert!(err.contains("容量不足"), "{err}");
     assert_eq!(fs::read(&small).unwrap(), vec![0xAAu8; 4], "容量不足不落槽");
 }
+
+/// 源镜像同流摘要（S49-435）：校验后源被替换（字节数同、摘要异）须在写流内拦住，
+/// 不得把不可信字节写满槽后反诬「目标未落盘」。
+#[test]
+fn copy_hash_rej() {
+    let tmp = TmpDir::new("srchash");
+    let (image, slot_b, _) = fixture(&tmp.0, "b");
+    let dev = rr3_slot_dev_at_test(Rr3Slot::SlotB, &slot_b, true).unwrap();
+    let mut m = img_manifest(IMG);
+    m.sha256[0] ^= 0x01;
+    let mut dst = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&slot_b)
+        .unwrap();
+    let err = rr3_copy_img(&image, &mut dst, &m, &dev).unwrap_err();
+    assert!(err.contains("在摘要校验后被替换"), "{err}");
+}
