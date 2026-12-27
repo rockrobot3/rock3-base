@@ -154,6 +154,18 @@ fn verify_read_capped() {
     assert!(e.contains("回读不一致"), "超长档必须判不一致: {e}");
 }
 
+/// 回读形制门（S49-434）：rename 与回读之间路径被换成符号链接，不得读穿目标冒充落盘结果。
+#[test]
+fn verify_symlink_rej() {
+    let tmp = TmpDir::new("verifylink");
+    let real = tmp.0.join("real.conf");
+    let link = tmp.0.join("extlinux.conf");
+    fs::write(&real, b"root=LABEL=rr_a\n").expect("写目标文件");
+    std::os::unix::fs::symlink(&real, &link).expect("建符号链接");
+    let e = rr3_bootconf_verify(&link, b"root=LABEL=rr_a\n").unwrap_err();
+    assert!(e.contains("回读"), "符号链接须拒并点名回读: {e}");
+}
+
 /// 并发落盘（B46）：两个写方各自持一份完整文本同时落盘，最终文件只许是
 /// **其中一份完整文本**——固定 tmp 名时后建者会截断前者、前者的 rename 把
 /// 后者半截文本提成正式引导配置（设备起不来）。

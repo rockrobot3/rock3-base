@@ -189,10 +189,14 @@ pub fn rr3_bootconf_store(path: &Path, text: &str) -> Result<(), String> {
 fn rr3_bootconf_verify(path: &Path, want: &[u8]) -> Result<(), String> {
     // 批824：回读只需 `want.len()+1` 字节——多读 1 字节即足以判"比期望长"，
     // 读取量由期望文本决定，不由盘上文件体量决定。
+    // S49-434：回读走形制门（O_NOFOLLOW|O_NONBLOCK + 同 fd fstat 普通文件）——
+    // rename 与回读之间被换链会读穿目标冒充落盘结果，被换成 FIFO 则 open 挂死。
     use std::io::Read;
     let mut got = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(want.len() as u64 + 1).read_to_end(&mut got))
+    let f = rr_ipc::read::rr3_open_regular(path)
+        .map_err(|e| format!("回读 {} 失败: {e}", path.display()))?;
+    f.take(want.len() as u64 + 1)
+        .read_to_end(&mut got)
         .map_err(|e| format!("回读 {} 失败: {e}", path.display()))?;
     if got == want {
         return Ok(());
