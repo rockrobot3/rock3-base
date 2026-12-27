@@ -178,17 +178,19 @@ rr3_dl_boot_mark() {
 	[ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null
 	bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 	lines=$(rr3_dl_lines "$SUP_LOG")
-	printf '%s %s\n' "${bid:-unknown}" "${lines:-0}" >"$dir/.drill-boot" || {
-		rr3_dl_bad "reboot 留存：标记写入失败（${dir}/.drill-boot）"
+	marker="$dir/.drill-boot"
+	rm -f "$marker" 2>/dev/null || true
+	if ! (set -C; printf '%s %s\n' "${bid:-unknown}" "${lines:-0}" >"$marker" 2>/dev/null); then
+		rr3_dl_bad "reboot 留存：标记写入失败（${marker}）"
 		return 1
-	}
+	fi
 	echo "PASS  reboot 留存：已记 boot_id=${bid:-unknown} log_lines=${lines:-0}；重启后执行 rk3566-drill boot-check"
 	return 0
 }
 
 rr3_dl_boot_check() {
 	marker=${SUP_LOG%/*}/.drill-boot
-	[ -f "$marker" ] || {
+	[ -f "$marker" ] && [ ! -L "$marker" ] || {
 		rr3_dl_bad "reboot 留存：缺标记 ${marker}（先跑 boot-mark 再重启）"
 		return 1
 	}

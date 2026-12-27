@@ -35,6 +35,7 @@ EOS
 	chmod 0755 "$t/fake-rrd"
 	if rr3_dl_st_gate "$t"; then :; else rm -rf "$t"; exit 1; fi
 	if rr3_dl_st_scores "$t"; then :; else rm -rf "$t"; exit 1; fi
+	if rr3_dl_st_mark "$t"; then :; else rm -rf "$t"; exit 1; fi
 	rm -rf "$t"
 	echo "PASS  rk3566-drill 自检（装载门正反例 + 日志/假死/reboot 判据夹具）"
 	return 0
@@ -114,4 +115,23 @@ rr3_dl_st_scores() {
 	kill "$sp" 2>/dev/null
 	wait "$sp" 2>/dev/null
 	echo "PASS  self-test/日志留存判据（正例 + 同 pid/缺快照两负例）"
+}
+
+rr3_dl_st_mark() {
+	t=$1
+	printf 'keep' >"$t/victim"
+	mkdir -p "$t/logs"
+	ln -s "$t/victim" "$t/logs/.drill-boot"
+	old_sup=$SUP_LOG
+	SUP_LOG="$t/logs/rrd-supervise.log"
+	: >"$SUP_LOG"
+	if ! rr3_dl_boot_mark >/dev/null 2>&1 \
+		|| [ "$(cat "$t/victim")" != "keep" ] \
+		|| [ ! -f "$t/logs/.drill-boot" ] || [ -L "$t/logs/.drill-boot" ]; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：boot-mark 符号链接位须摘链重建且不写穿目标"
+		return 1
+	fi
+	SUP_LOG=$old_sup
+	echo "PASS  self-test/boot-mark 符号链接位摘链重建（目标原样）"
 }
