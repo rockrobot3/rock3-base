@@ -170,6 +170,23 @@ fn cancel_wins_before() {
 }
 
 #[test]
+fn cancel_with_reason_and_terminal() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 10).unwrap();
+    assert!(t.cancel_with(Rr3CancelReason::Deadline, 40));
+    assert_eq!(t.state(), Rr3TurnState::Cancelled);
+    assert_eq!(t.cancel_reason(), Some(Rr3CancelReason::Deadline));
+    let rec = t.record(50);
+    assert_eq!(rec.cancel, Some(Rr3CancelReason::Deadline));
+    assert_eq!(rec.marks[Rr3TurnEvent::Cancel as usize], Some(40));
+    assert!(
+        !t.cancel_with(Rr3CancelReason::User, 60),
+        "终态后不得改写取消原因"
+    );
+    assert_eq!(t.cancel_reason(), Some(Rr3CancelReason::Deadline));
+}
+
+#[test]
 fn retry_fail_cloud() {
     let mut t = Rr3Turn::new(0);
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();

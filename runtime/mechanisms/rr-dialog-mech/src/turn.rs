@@ -212,6 +212,17 @@ impl Rr3Turn {
         self.fail(code);
     }
 
+    /// 外部取消（barge-in/关闭/传输层截止）：已终态回 false，否则置 Cancelled
+    /// 并记 cancel 事件时点（与 [`Self::on_event`] 的 Cancel 臂同账）。
+    pub fn cancel_with(&mut self, reason: Rr3CancelReason, now_ms: u64) -> bool {
+        if self.state.is_terminal() {
+            return false;
+        }
+        self.cancel(reason);
+        self.marks[Rr3TurnEvent::Cancel as usize] = Some(now_ms);
+        true
+    }
+
     pub fn record(&self, now_ms: u64) -> Rr3TurnRecord {
         Rr3TurnRecord {
             state: self.state,
