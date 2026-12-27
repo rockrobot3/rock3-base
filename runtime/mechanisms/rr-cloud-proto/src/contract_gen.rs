@@ -6,12 +6,9 @@ pub const RR3_CONTRACT_HTTP_TIMEOUT_MS: u64 = 8000;
 #[rustfmt::skip]
 pub const RR3_CONTRACT_RETRY_DELAY_MS: u64 = 500;
 #[rustfmt::skip]
-pub const RR3_CONTRACT_ASR_ATTEMPTS: u32 = 3;
+pub const RR3_CONTRACT_RETRY_MIN_MS: u64 = 2000;
 #[rustfmt::skip]
-pub const RR3_CONTRACT_ASR_RETRY_MS: [u64; 2] = [
-    500,
-    1500,
-];
+pub const RR3_CONTRACT_ASR_ATTEMPTS: u32 = 3;
 #[rustfmt::skip]
 pub const RR3_CONTRACT_LLM_MAX_TOKENS: i64 = 150;
 #[rustfmt::skip]
@@ -22,3 +19,8 @@ pub const RR3_CONTRACT_HEARTBEAT_MS: u64 = 10000;
 pub const RR3_CONTRACT_HEAP_WAIT_MS: u64 = 1500;
 #[rustfmt::skip]
 pub const RR3_CONTRACT_HOST_ATTEMPTS: u32 = 2;
+#[rustfmt::skip]
+pub const RR3_CONTRACT_ASR_RETRY_MS: [u64; 2] = [
+    500,
+    1500,
+];

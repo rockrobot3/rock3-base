@@ -54,10 +54,14 @@ fn contract_constants() {
     ] {
         assert!(CONTRACT.contains(code.name()), "缺错误码 {}", code.name());
     }
-    assert!(CONTRACT.contains("turn_deadline_ms = 15000"));
+    assert!(CONTRACT.contains("turn_deadline_ms = 45000"));
+    assert!(CONTRACT.contains("play_budget_ms = 30000"));
     assert!(CONTRACT.contains("cancel_budget_ms = 200"));
-    assert_eq!(TURN_DEADLINE_MS, 15_000);
+    assert_eq!(TURN_DEADLINE_MS, 45_000);
+    assert_eq!(PLAY_BUDGET_MS, 30_000);
     assert_eq!(CANCEL_BUDGET_MS, 200);
+    assert_eq!(Rr3Stage::Play.budget_ms(), PLAY_BUDGET_MS);
+    assert_eq!(Rr3Stage::Complete.budget_ms(), TURN_DEADLINE_MS);
 }
 
 #[test]
@@ -206,11 +210,15 @@ fn retry_budget_out() {
     );
     assert_eq!(
         t.on_fail(Rr3ErrorCode::RateLimited, 20).unwrap(),
+        Rr3TurnState::Recognizing
+    );
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::RateLimited, 30).unwrap(),
         Rr3TurnState::Failed
     );
     assert_eq!(t.error(), Some(Rr3ErrorCode::RateLimited));
     assert_eq!(
-        t.on_fail(Rr3ErrorCode::RateLimited, 30),
+        t.on_fail(Rr3ErrorCode::RateLimited, 40),
         Err(Rr3TurnErr::Terminal)
     );
 }
@@ -234,13 +242,50 @@ fn stage_timeout_retry() {
     t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentStart, 0).unwrap();
     t.on_event(Rr3TurnEvent::SegmentDone, 0).unwrap();
-    assert_eq!(t.tick(Rr3Stage::Asr.budget_ms()), Rr3TurnTick::Retry);
+    let budget = Rr3Stage::Asr.budget_ms();
+    assert_eq!(t.tick(budget), Rr3TurnTick::Retry);
     assert_eq!(t.attempts(), 1);
     assert_eq!(
-        t.on_fail(Rr3ErrorCode::AsrTimeout, 9_000).unwrap(),
+        t.on_fail(Rr3ErrorCode::AsrTimeout, budget + 10).unwrap(),
+        Rr3TurnState::Recognizing
+    );
+    assert_eq!(
+        t.on_fail(Rr3ErrorCode::AsrTimeout, budget + 20).unwrap(),
         Rr3TurnState::Failed
     );
     assert_eq!(t.error(), Some(Rr3ErrorCode::AsrTimeout));
+}
+
+/// N-21④：事件到达时已超 deadline 不得 Ok 静默，须回 Deadline 并落取消账。
+#[test]
+fn on_event_deadline_is_error() {
+    let mut t = Rr3Turn::new(0);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    assert_eq!(
+        t.on_event(Rr3TurnEvent::SegmentStart, TURN_DEADLINE_MS),
+        Err(Rr3TurnErr::Deadline)
+    );
+    assert_eq!(t.state(), Rr3TurnState::Cancelled);
+    assert_eq!(t.cancel_reason(), Some(Rr3CancelReason::Deadline));
+    let rec = t.record(TURN_DEADLINE_MS);
+    assert_eq!(
+        rec.marks[Rr3TurnEvent::Cancel as usize],
+        Some(TURN_DEADLINE_MS)
+    );
+}
+
+/// N-21③：播报开始后 deadline 重锚为独立播报预算，不再受认知预算截断。
+#[test]
+fn extend_deadline_replaces_cognitive_budget() {
+    let mut t = Rr3Turn::new_budget(0, 15_000);
+    t.on_event(Rr3TurnEvent::Wake, 0).unwrap();
+    t.extend_deadline(PLAY_BUDGET_MS);
+    assert_eq!(t.deadline_ms(), PLAY_BUDGET_MS);
+    assert_eq!(t.tick(20_000), Rr3TurnTick::Idle);
+    assert_eq!(
+        t.tick(PLAY_BUDGET_MS),
+        Rr3TurnTick::Cancelled(Rr3CancelReason::Deadline)
+    );
 }
 
 #[test]

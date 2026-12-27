@@ -7,6 +7,7 @@ use crate::contract::*;
 pub enum Rr3TurnErr {
     IllegalTransition,
     Terminal,
+    Deadline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +167,8 @@ impl Rr3Turn {
         }
         if now_ms >= self.deadline_ms {
             self.cancel(Rr3CancelReason::Deadline);
-            return Ok(self.state);
+            self.marks[Rr3TurnEvent::Cancel as usize] = Some(now_ms);
+            return Err(Rr3TurnErr::Deadline);
         }
         let Some(t) = TRANSITIONS
             .iter()
@@ -185,7 +187,8 @@ impl Rr3Turn {
         }
         if now_ms >= self.deadline_ms {
             self.cancel(Rr3CancelReason::Deadline);
-            return Ok(self.state);
+            self.marks[Rr3TurnEvent::Cancel as usize] = Some(now_ms);
+            return Err(Rr3TurnErr::Deadline);
         }
         if self.can_retry(code) {
             self.retry(now_ms);
@@ -201,6 +204,7 @@ impl Rr3Turn {
         }
         if now_ms >= self.deadline_ms {
             self.cancel(Rr3CancelReason::Deadline);
+            self.marks[Rr3TurnEvent::Cancel as usize] = Some(now_ms);
             return Rr3TurnTick::Cancelled(Rr3CancelReason::Deadline);
         }
         if self.state == Rr3TurnState::Idle || now_ms < self.stage_deadline_ms {
@@ -217,6 +221,18 @@ impl Rr3Turn {
 
     pub fn fail_now(&mut self, code: Rr3ErrorCode) {
         self.fail(code);
+    }
+
+    /// 播报预算重锚（N-21）：播报开始后脱离认知 deadline，改按独立播报预算
+    /// 计时；当前阶段截止同步放宽到新 deadline（播报不再吃合成阶段预算）。
+    pub fn extend_deadline(&mut self, deadline_ms: u64) {
+        if self.state.is_terminal() {
+            return;
+        }
+        self.deadline_ms = deadline_ms;
+        if self.stage_deadline_ms < deadline_ms {
+            self.stage_deadline_ms = deadline_ms;
+        }
     }
 
     /// 外部取消（barge-in/关闭/传输层截止）：已终态回 false，否则置 Cancelled
