@@ -53,6 +53,10 @@ snap_dir=${RR3_SUPERVISE_SNAPSHOT_DIR:-}
 # 内存）。单代轮转与 rrd 自身日志同策：超 64KiB 即把当前文件挪成 .1（旧 .1 覆盖），
 # 新文件重新计——上界 = 64KiB × 2，崩溃原因保留最近一代足够定位。
 rr3_sv_log() {
+	# 日志位若被符号链接占住，先摘链再写（S49-460）：防追加写穿到链接目标。
+	if [ -L "$log" ]; then
+		rm -f "$log" 2>/dev/null || true
+	fi
 	# 先判存在再读：`wc < 不存在` 在 dash 下是重定向失败（非致命但每次刷一行
 	# stderr 噪音），首写日志时现场多一条"cannot open"。
 	if [ -f "$log" ]; then
@@ -82,7 +86,9 @@ rr3_sv_stop() {
 # 正是"守护壳反而成了单点"。printf 是普通内建，失败只返回非零，交调用方走降级。
 # 2>/dev/null 写在重定向链**前面**：重定向从左到右处理，写后面拦不住本次报错。
 rr3_sv_console_reset() {
-	printf '' 2>/dev/null >"$console" || return 1
+	rm -f "$console" 2>/dev/null || true
+	# 先摘链 + noclobber 独占建（S49-460）：控制台位被符号链接占住时不得截断目标。
+	(set -C; printf '' 2>/dev/null >"$console") || return 1
 	return 0
 }
 
@@ -128,7 +134,8 @@ rr3_sv_persist_probe() {
 	# shell 退出（dash 实测 rc=2）——目录已存在但不可写/探针位被占时，壳会当场
 	# 消失而不是回落（同 rr3_sv_console_reset 批475 根因）。
 	if mkdir -p "$persist_dir" 2>/dev/null \
-		&& printf '' 2>/dev/null >"$persist_dir/.probe"; then
+		&& rm -f "$persist_dir/.probe" 2>/dev/null \
+		&& (set -C; printf '' 2>/dev/null >"$persist_dir/.probe"); then
 		rm -f "$persist_dir/.probe"
 		log="$persist_dir/rrd-supervise.log"
 		console="$persist_dir/rrd-console.log"

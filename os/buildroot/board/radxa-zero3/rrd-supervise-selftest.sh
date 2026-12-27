@@ -289,6 +289,24 @@ rr3_sv_st_probe_dir() {
 	fi
 }
 
+# 例八·补二：探针位被符号链接占住不得写穿目标（S49-460）——摘链后独占重建。
+rr3_sv_st_probe_link() {
+	printf 'keep' >"$dir/victim"
+	mkdir -p "$dir/pl"
+	ln -s "$dir/victim" "$dir/pl/.probe"
+	RR3_SUPERVISE_LOG="$dir/fb8c.log" RR3_SUPERVISE_CHILD_PID="$dir/pid8c" \
+		RR3_SUPERVISE_PERSIST_DIR="$dir/pl" RR3_SUPERVISE_RESTART_SECS=0 \
+		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1
+	rc=$?
+	if [ "$rc" -eq 0 ] && [ "$(cat "$dir/victim")" = "keep" ] \
+		&& [ ! -e "$dir/pl/.probe" ] && [ -f "$dir/pl/rrd-supervise.log" ]; then
+		echo "PASS  self-test/持久位探针符号链接不写穿（摘链重建，目标原样）"
+	else
+		echo "FAIL  self-test/持久位探针符号链接（rc=${rc}；victim=$(cat "$dir/victim" 2>/dev/null)）"
+		fail=1
+	fi
+}
+
 # 例六·补：超长垃圾心跳数字串按无效龄跳过（dash 算术/比较不炸壳、不误杀）。
 rr3_sv_st_hb_junk() {
 	printf '999999999999999999999999999999\n' >"$dir/hbj"
@@ -366,6 +384,7 @@ rr3_sv_selftest() {
 	rr3_sv_st_persist_ok
 	rr3_sv_st_persist_fb
 	rr3_sv_st_probe_dir
+	rr3_sv_st_probe_link
 	rr3_sv_st_snapshot
 	rr3_sv_st_hb_junk
 	rr3_sv_st_term_kill
