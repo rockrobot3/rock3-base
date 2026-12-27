@@ -93,7 +93,8 @@ rr3_dl_gate_pos() {
 		return 1
 		;;
 	esac
-	if [ -f "$SINK" ] && grep -q 'boot 序（' "$SINK" && grep -q '进入 accept' "$SINK"; then
+	if [ -f "$SINK" ] && [ ! -L "$SINK" ] \
+		&& grep -q 'boot 序（' "$SINK" && grep -q '进入 accept' "$SINK"; then
 		rr3_dl_ok "装载门正例：rrd(pid=${pid}) 带 --profile/--contracts，sink 见 boot 序与进入 accept"
 		return 0
 	fi

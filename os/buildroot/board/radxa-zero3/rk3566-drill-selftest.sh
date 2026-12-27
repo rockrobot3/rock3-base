@@ -43,6 +43,32 @@ EOS
 	return 0
 }
 
+rr3_dl_st_links() {
+	printf '%s\n' "$fp" >"$t/pidvictim"
+	rm -f "$CHILD_PID"
+	ln -s "$t/pidvictim" "$CHILD_PID"
+	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		rr3_dl_bad "自检：pid 位符号链接被跟链仍判装载门通过"
+		return 1
+	fi
+	rm -f "$CHILD_PID"
+	echo "$fp" >"$CHILD_PID"
+	printf 'boot 序（2 项）: connect→brain\n进入 accept\n' >"$t/sinkvictim"
+	rm -f "$SINK"
+	ln -s "$t/sinkvictim" "$SINK"
+	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		rr3_dl_bad "自检：sink 符号链接被跟链仍判装载门通过"
+		return 1
+	fi
+	rm -f "$SINK"
+	: >"$SINK"
+	if rr3_dl_gate_pos >/dev/null 2>&1; then
+		rr3_dl_bad "自检：sink 缺 accept 时正例仍放行"
+		return 1
+	fi
+	return 0
+}
+
 rr3_dl_st_gate() {
 	t=$1
 	old_inst=$INST
@@ -67,22 +93,9 @@ rr3_dl_st_gate() {
 		rr3_dl_bad "自检：装载门正例评分未过（假 rrd 未写 sink=${SINK}）"
 		return 1
 	fi
-	printf '%s\n' "$fp" >"$t/pidvictim"
-	rm -f "$CHILD_PID"
-	ln -s "$t/pidvictim" "$CHILD_PID"
-	if rr3_dl_gate_pos >/dev/null 2>&1; then
+	if ! rr3_dl_st_links; then
 		kill "$fp" 2>/dev/null
 		wait "$fp" 2>/dev/null
-		rr3_dl_bad "自检：pid 位符号链接被跟链仍判装载门通过"
-		return 1
-	fi
-	rm -f "$CHILD_PID"
-	echo "$fp" >"$CHILD_PID"
-	: >"$SINK"
-	if rr3_dl_gate_pos >/dev/null 2>&1; then
-		kill "$fp" 2>/dev/null
-		wait "$fp" 2>/dev/null
-		rr3_dl_bad "自检：sink 缺 accept 时正例仍放行"
 		return 1
 	fi
 	kill "$fp" 2>/dev/null
