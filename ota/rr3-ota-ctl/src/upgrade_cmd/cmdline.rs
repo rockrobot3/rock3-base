@@ -44,9 +44,11 @@ pub(super) fn rr3_up_cmdline_src(
     Ok(file)
 }
 
-/// 打开已解析路径（错误文案点名用户给的路径）。
+/// 打开已解析路径（错误文案点名用户给的路径）。走公共形制门（S49-438）：
+/// `O_NOFOLLOW|O_NONBLOCK` + 同 fd fstat 普通文件——FIFO 路径不再在 open 处阻塞
+/// 挂死，符号链接不读穿（`/proc/cmdline` 为 procfs 普通文件，同一门放行）。
 fn rr3_cmd_open(resolved: &Path, orig: &Path) -> Result<std::fs::File, (String, ExitCode)> {
-    std::fs::File::open(resolved)
+    rr_ipc::read::rr3_open_regular(resolved)
         .map_err(|e| rr3_up_deny(format!("读 cmdline {} 失败：{e}", orig.display())))
 }
 

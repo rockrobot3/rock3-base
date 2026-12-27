@@ -2,6 +2,10 @@
 //! upgrade 子命令单测（文件头：本文件只放测试，生产面在 `../upgrade_cmd.rs`）。
 
 use super::*;
+
+/// cmdline 来源门形制单测在 `tests/cmdline.rs`（本文件控 400 行门）。
+#[cfg(unix)]
+mod cmdline;
 use crate::sign_cmd::{rr3_cmd_keypub, rr3_cmd_manifest, rr3_cmd_sign};
 use rr_ota::bootenv::Rr3BootEnv;
 use std::fs;
