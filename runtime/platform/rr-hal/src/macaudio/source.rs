@@ -10,9 +10,8 @@ use crate::{Rr3AudioCfg, Rr3AudioSource, Rr3ErrText, Rr3HalError};
 
 use super::ffi::{
     rr3_mac_asbd, rr3_mac_enq, rr3_mac_status_err, AudioQueueAllocateBuffer, AudioQueueBufferRef,
-    AudioQueueDispose, AudioQueueEnqueueBuffer, AudioQueueGetProperty, AudioQueueNewInput,
-    AudioQueueRef, AudioQueueStart, AudioQueueStop, AudioStreamBasicDescription,
-    AQ_PROP_STREAM_FORMAT,
+    AudioQueueEnqueueBuffer, AudioQueueGetProperty, AudioQueueNewInput, AudioQueueRef,
+    AudioQueueStart, AudioStreamBasicDescription, AQ_PROP_STREAM_FORMAT,
 };
 use super::shared::{rr3_mac_cfg_check, rr3_mac_lock, rr3_mac_wait, SourceShared, RR3_MAC_WAIT_MS};
 
@@ -82,15 +81,9 @@ unsafe impl Send for SourceStream {}
 
 impl Drop for SourceStream {
     fn drop(&mut self) {
-        // 时序铁律：先 Stop(true)（同步等在途回调收尾）→ Dispose(true)（拆队列），
-        // 之后 C 侧再无引用，才回收 Shared——回调-after-free 防线。
-        // SAFETY：aq/shared 由本流独占；Stop/Dispose 同步等待，之后 Box::from_raw
-        // 恰好回收一次，无回调仍持有 shared。
-        unsafe {
-            let _ = AudioQueueStop(self.aq, 1);
-            let _ = AudioQueueDispose(self.aq, 1);
-            drop(Box::from_raw(self.shared));
-        }
+        // SAFETY：aq/shared 由本流独占；统一收尾先同步停队列、再拆队列，最后回收
+        // Shared——回调-after-free 防线，恰好回收一次。
+        unsafe { super::rr3_aq_drop(self.aq, self.shared) };
     }
 }
 
@@ -189,13 +182,9 @@ impl Rr3AudioSource for Rr3MacAudioSource {
         let asbd = rr3_mac_asbd(cfg);
         let aq = rr3_mac_new_input(&asbd, shared)?;
         if let Err(e) = Self::prime_and_start(aq) {
-            // SAFETY：aq 已创建但未交给流；同步 Stop+Dispose 后不再有回调，
+            // SAFETY：aq 已创建但未交给流；统一收尾同步停/拆后不再有回调，
             // shared 仍由本次 open 独占，回收一次后即返回错误。
-            unsafe {
-                let _ = AudioQueueStop(aq, 1);
-                let _ = AudioQueueDispose(aq, 1);
-                drop(Box::from_raw(shared));
-            }
+            unsafe { super::rr3_aq_drop(aq, shared) };
             return Err(e);
         }
         *rr3_mac_lock(&self.inner) = Some(SourceStream { aq, shared });

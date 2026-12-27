@@ -29,3 +29,14 @@ mod tests;
 pub use sink::Rr3MacAudioSink;
 #[cfg(target_os = "macos")]
 pub use source::Rr3MacAudioSource;
+
+/// AudioQueue 流统一收尾：同步停 → 拆队列 → 回收回调共享态（回调-after-free 防线）。
+///
+/// SAFETY：`aq` 须已 open 且 `shared` 为其回调独占的 `Box::into_raw` 指针；调用时
+/// 队列已停止、无回调仍持有 shared；本函数恰好回收一次。
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn rr3_aq_drop<T>(aq: ffi::AudioQueueRef, shared: *mut T) {
+    let _ = ffi::AudioQueueStop(aq, 1);
+    let _ = ffi::AudioQueueDispose(aq, 1);
+    drop(Box::from_raw(shared));
+}

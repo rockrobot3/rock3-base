@@ -10,8 +10,8 @@ use crate::{Rr3AudioCfg, Rr3AudioSink, Rr3ErrText, Rr3HalError};
 
 use super::ffi::{
     rr3_mac_asbd, rr3_mac_enq, rr3_mac_status_err, AudioQueueAllocateBuffer, AudioQueueBufferRef,
-    AudioQueueDispose, AudioQueueEnqueueBuffer, AudioQueueNewOutput, AudioQueueRef,
-    AudioQueueStart, AudioQueueStop, AudioStreamBasicDescription,
+    AudioQueueEnqueueBuffer, AudioQueueNewOutput, AudioQueueRef, AudioQueueStart,
+    AudioStreamBasicDescription,
 };
 use super::shared::{
     rr3_mac_cfg_check, rr3_mac_lock, rr3_mac_wait, SinkShared, SinkState, RR3_MAC_WAIT_MS,
@@ -72,14 +72,9 @@ unsafe impl Send for SinkStream {}
 
 impl Drop for SinkStream {
     fn drop(&mut self) {
-        // 同 SourceStream：先同步停，再拆，最后回收
-        // SAFETY：aq/shared 由本流独占；AudioQueueStop/Dispose 同步等待队列停止，
-        // 此后再无回调持有 shared；Box::from_raw 恰好回收一次。
-        unsafe {
-            let _ = AudioQueueStop(self.aq, 1);
-            let _ = AudioQueueDispose(self.aq, 1);
-            drop(Box::from_raw(self.shared));
-        }
+        // SAFETY：aq/shared 由本流独占；统一收尾先同步停队列、再拆队列，最后回收
+        // Shared——此后再无回调持有 shared，恰好回收一次。
+        unsafe { super::rr3_aq_drop(self.aq, self.shared) };
     }
 }
 
@@ -139,13 +134,9 @@ impl Rr3AudioSink for Rr3MacAudioSink {
         let asbd = rr3_mac_asbd(cfg);
         let aq = rr3_mac_new_output(&asbd, shared)?;
         if let Err(e) = Self::prime_and_start(aq) {
-            // SAFETY：aq 已创建但未交给流；同步 Stop+Dispose 后不再有回调，
+            // SAFETY：aq 已创建但未交给流；统一收尾同步停/拆后不再有回调，
             // shared 仍由本次 open 独占，回收一次后即返回错误。
-            unsafe {
-                let _ = AudioQueueStop(aq, 1);
-                let _ = AudioQueueDispose(aq, 1);
-                drop(Box::from_raw(shared));
-            }
+            unsafe { super::rr3_aq_drop(aq, shared) };
             return Err(e);
         }
         *rr3_mac_lock(&self.inner) = Some(SinkStream { aq, shared });
