@@ -103,6 +103,21 @@ fn store_load_trips() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 固定 `.tmp` 残留目录不得卡死计数落盘（S49-457）
+#[cfg(unix)]
+#[test]
+fn store_stale_tmp_dir() {
+    let dir = tmpdir("stale");
+    let path = dir.join(COUNTERS_FILE);
+    std::fs::create_dir(dir.join(COUNTERS_TMP)).unwrap();
+    let mut t = BTreeMap::new();
+    t.insert("k".to_string(), 5);
+    rr3_counters_store(&path, &t).expect("残留目录不得卡死计数落盘");
+    let (loaded, _) = rr3_counters_load(&path);
+    assert_eq!(loaded, t);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 运行时落盘（批624）：快照在落盘锁内取——每轮写的是"轮到自己时"的账。
 /// 旧实现由调用方在锁外取快照，在飞轮可拿旧快照在关停 flush 之后覆盖新盘面。
 #[cfg(unix)]

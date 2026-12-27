@@ -205,7 +205,7 @@ fn rr3_ctr_put(path: &Path, table: &BTreeMap<String, u64>) -> Result<(), String>
         }
     })?;
     let body = json!(table).to_string();
-    let tmp = path.with_file_name(COUNTERS_TMP);
+    let tmp = rr_ipc::rr3_tmp_of(path, "tmp");
     rr3_atomic_store(path, &tmp, body.as_bytes())
         .map_err(|e| e.replace(&tmp.display().to_string(), COUNTERS_TMP))
         .map_err(|e| e.replace(&path.display().to_string(), COUNTERS_FILE))

@@ -3,6 +3,8 @@
 //!
 //! 拆分动因：`axis.rs` 591 行、距 600 行门只剩个位数余量，先把测试面搬出。
 
+use std::path::PathBuf;
+
 use rr_hal_api::{Rr3ActHardStop, Rr3ActHold, Rr3ActSource, RR3_ACT_PROFILE_FIELDS};
 
 use super::*;
@@ -171,6 +173,22 @@ fn store_tmp_leftover() {
     let loaded = rr3_act_profile_load(&path, &sample_pin_ids())
         .expect("读回应全绿")
         .expect("刚写完的档案必在场");
+    assert_eq!(loaded, f);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 固定 `.tmp` 残留目录不得卡死档案落盘（S49-457）
+#[cfg(unix)]
+#[test]
+fn store_stale_tmp_dir() {
+    let dir = tmpdir("stale");
+    let path = dir.join("pan.toml");
+    std::fs::create_dir(dir.join("pan.toml.tmp")).unwrap();
+    let f = rr3_act_prof_parse(&sample_text(), "axis.toml", &sample_pin_ids()).unwrap();
+    rr3_act_prof_store(&path, &f).expect("残留目录不得卡死落盘");
+    let loaded = rr3_act_profile_load(&path, &sample_pin_ids())
+        .unwrap()
+        .unwrap();
     assert_eq!(loaded, f);
     let _ = std::fs::remove_dir_all(&dir);
 }

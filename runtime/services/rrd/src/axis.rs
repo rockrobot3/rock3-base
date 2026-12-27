@@ -17,7 +17,7 @@
 //! 档案才投影 `RR3_ACT_AXIS_STATE`（文本含 lo/hi/center，空 = 模块侧保守缺省）。
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rr_hal_api::Rr3ActProfile;
 
@@ -78,9 +78,7 @@ pub fn rr3_act_prof_store(path: &Path, file: &Rr3AxisFile) -> Result<(), String>
         ));
     }
     let body = rr3_act_prof_toml(file);
-    let mut os = path.as_os_str().to_os_string();
-    os.push(".tmp");
-    rr3_atomic_store(path, &PathBuf::from(os), body.as_bytes())
+    rr3_atomic_store(path, &rr_ipc::rr3_tmp_of(path, "tmp"), body.as_bytes())
 }
 
 /// 启动/按需装载：`NotFound` → `Ok(None)`（"无档案"是调用方的裁决输入——机制

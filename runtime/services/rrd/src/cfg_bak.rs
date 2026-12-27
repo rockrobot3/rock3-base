@@ -116,9 +116,8 @@ fn rr3_bak_write(path: &Path, body: &str) -> Result<(), String> {
         rr3_bak_chk(d)?;
         std::fs::create_dir_all(d).map_err(|e| format!("建目录 {} 失败: {e}", d.display()))?;
     }
-    let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(".tmp");
-    rr_ipc::persist::rr3_atomic_store(path, &PathBuf::from(tmp), body.as_bytes())
+    let tmp = rr_ipc::persist::rr3_tmp_of(path, "tmp");
+    rr_ipc::persist::rr3_atomic_store(path, &tmp, body.as_bytes())
         .map_err(|e| format!("写 {} 失败: {e}", path.display()))
 }
 
