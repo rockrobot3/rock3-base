@@ -13,7 +13,7 @@ rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0 \
 ```
 
 清单需含 `loader` 制品（`rk3566_loader.bin`）与 `merged` 整盘镜像；`full` 模式走
-`db` + `wl 0` + `reset`，`erase` 模式在 maskrom 下先 `db loader` 再 `ef` + `reset`
+`db` + `wl 0` + `rd`，`erase` 模式在 maskrom 下先 `db loader` 再 `ef` + `rd`
 （已处 loader 模式时跳过 `db`，两种模式都不重复下载加载器）。
 
 > **档位**：文档本机收口；**每一步都未经实板执行**（硬件未采购，见
@@ -49,8 +49,7 @@ rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0 \
 rkdeveloptool ld                          # 确认设备在位
 rkdeveloptool db rk3566_loader.bin        # 下载加载器进 RAM（不落盘）
 rkdeveloptool ef                          # （可选，慎用）擦除整片存储
-rkdeveloptool gpt rock3-zero3.img         # 写入 GPT 分区表
-rkdeveloptool wl 0 rock3-zero3.img        # 从 LBA0 写入整盘镜像
+rkdeveloptool wl 0 rock3-zero3.img        # 从 LBA0 写入整盘镜像（含 GPT 分区表）
 rkdeveloptool rd                          # 复位，从新镜像引导
 ```
 
