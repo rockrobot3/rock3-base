@@ -156,6 +156,12 @@ fn rr3_tmp_suffix(path: &Path, tag: &str) -> PathBuf {
     rr3_suffix(path, &format!(".{tag}.{}.{n}", std::process::id()))
 }
 
+/// 同目录唯一临时名（S49-455）：无进程锁的换写调用方（如面板令牌轮换）用，
+/// 防固定 `.tmp` 残留/并发互删卡死。
+pub fn rr3_tmp_of(path: &Path, tag: &str) -> PathBuf {
+    rr3_tmp_suffix(path, tag)
+}
+
 /// 配置安全换写（S40-3g 通用入口）：旧新相同即 no-op（不动文件、不产 `.bak`）；
 /// 否则先原子写 `.bak` 旧全量，再原子换新，最后回读核对——回读不符或失败立即
 /// 原子恢复旧档并点名，不留半态。CAS 由调用方按各自键语义先核。

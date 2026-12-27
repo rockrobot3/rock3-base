@@ -95,7 +95,7 @@ pub use framing::{Assembled, FrameAssembler, RR3_FRAMING_PLEN_CAP_DEFAULT, RR3_M
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use persist::{
     rr3_atomic_store, rr3_commit_staged, rr3_stage_excl, rr3_stage_stream, rr3_store_perm,
-    rr3_sync_dir,
+    rr3_sync_dir, rr3_tmp_of,
 };
 pub use protocol::b64::{rr3_base64_decode, rr3_base64_encode, Rr3Base64Error};
 pub use protocol::body::{rr3_body_encode, rr3_body_split, Rr3BodyError, RR3_BODY_TYPE_PREFIX_LEN};
