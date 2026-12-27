@@ -167,6 +167,8 @@ rr3_sv_st_log() {
 		echo "FAIL  self-test/日志轮转（当前 ${sz3} 字节）"
 		fail=1
 	fi
+	mkfifo "$dir/lf"; exec 3<>"$dir/lf"; log="$dir/lf"; rr3_sv_log fifo; exec 3>&-
+	[ -f "$dir/lf" ] && [ ! -p "$dir/lf" ] && grep -q fifo "$dir/lf" || { echo "FAIL  self-test/日志 FIFO 位未摘除"; fail=1; }
 }
 
 # 例四：控制台捕获（早期失败在 stderr 上也要留下）。
