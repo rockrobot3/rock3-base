@@ -30,6 +30,23 @@ fn trust_env_bad_named() {
     }
 }
 
+/// 参数面重复/开关当值（S49-462）：重复 flag 与把下个开关吞成值都须点名拒。
+#[test]
+fn args_dup_and_switch_val() {
+    let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let dup = v(&["--image", "a", "--image", "b"]);
+    let e = crate::args::rr3_opt_arg(&dup, "--image").unwrap_err();
+    assert!(e.contains("重复"), "{e}");
+    let sw = v(&["--image", "--confirm"]);
+    let e = crate::args::rr3_opt_arg(&sw, "--image").unwrap_err();
+    assert!(e.contains("缺参数值"), "{e}");
+    let ok = v(&["--image", "a", "--platform", "rk3566"]);
+    assert_eq!(
+        crate::args::rr3_opt_arg(&ok, "--image").unwrap().as_deref(),
+        Some("a")
+    );
+}
+
 /// 打印的标签必须与 rr-ota 常量逐一对应（否则文档与代码就分家了）
 #[test]
 fn slot_rr_constants() {

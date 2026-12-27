@@ -89,19 +89,25 @@ pub(crate) fn rr3_opt_use(
     rr3_opt_arg(args, flag).map_err(rr3_use)
 }
 
-/// 可选 `--<flag> <值>`：整参缺席 = `None`；有 flag 无值 = 当场点名。
+/// 可选 `--<flag> <值>`：整参缺席 = `None`；有 flag 无值/重复出现/把下个开关吞成值
+/// 均当场点名（S49-462：重复 flag 静默取首个会让操作员以为后值生效）。
 pub(crate) fn rr3_opt_arg(args: &[String], flag: &str) -> Result<Option<String>, String> {
     let mut it = args.iter();
+    let mut found: Option<&String> = None;
     while let Some(a) = it.next() {
-        if a == flag {
-            return it
-                .next()
-                .cloned()
-                .map(Some)
-                .ok_or_else(|| format!("{flag} 缺参数值"));
+        if a != flag {
+            continue;
         }
+        if found.is_some() {
+            return Err(format!("{flag} 重复出现（只允许一次）"));
+        }
+        let v = it.next().ok_or_else(|| format!("{flag} 缺参数值"))?;
+        if v.starts_with("--") {
+            return Err(format!("{flag} 缺参数值（下一个是开关 {v}）"));
+        }
+        found = Some(v);
     }
-    Ok(None)
+    Ok(found.cloned())
 }
 
 /// 布尔开关：出现即真（重复出现不另计）。
