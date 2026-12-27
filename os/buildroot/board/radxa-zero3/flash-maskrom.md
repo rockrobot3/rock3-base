@@ -14,7 +14,9 @@ rr3-flash verify-boot --target rk3566 --port /dev/ttyUSB0 \
 
 清单需含 `loader` 制品（`rk3566_loader.bin`）与 `merged` 整盘镜像；`full` 模式走
 `db` + `wl 0` + `rd`，`erase` 模式在 maskrom 下先 `db loader` 再 `ef` + `rd`
-（已处 loader 模式时跳过 `db`，两种模式都不重复下载加载器）。
+（已处 loader 模式时跳过 `db`，两种模式都不重复下载加载器）。模式判定与
+rkdeveloptool 同源：读 sysfs `bcdUSB` 末位奇偶（`2.00`=maskrom、`2.01`=loader），
+不按 PID 猜（同一 PID 350a 两模式都会出现）；缺 `bcdUSB` 或值非法即 fail-closed 拒写。
 
 > **档位**：文档本机收口；**每一步都未经实板执行**（硬件未采购，见
 > `rock3-docs/status.md`）。命令与偏移按 RK3566 通用流程书写，实板首次烧录时
