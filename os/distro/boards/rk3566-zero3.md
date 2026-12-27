@@ -133,9 +133,11 @@ rr3-ctl counters
 行 5（M1 四件 / 装载门正反例 / 烧录自检）：
 
 ```bash
+# 宿主机侧（ci/ 与 bash 不进镜像）：
 bash ci/platform/rk-image-check.sh --self-test && bash ci/platform/rk-image-check.sh
 bash ci/platform/rk3566-onboard-check.sh
-# 烧录与串口自检按 flash-maskrom.md（rr3-flash plan/flash/verify-boot，串口 1500000）
+# 宿主机烧录 + 串口自检按 flash-maskrom.md（rr3-flash plan/flash/verify-boot，串口 1500000）
+# 板上侧（rk3566-drill 已装 /usr/bin）：
 rk3566-drill gate        # 板上：正例查运行中 rrd 的 --profile/--contracts 与 sink；
                          #       负例影子树删 rated_a 后拒起（装机树不动）
 ```
@@ -164,8 +166,13 @@ rr3-ota-ctl upgrade --manifest <manifest> --sig <sig> --pub <pub> \
   --slot rr_b --slot-dev /dev/mmcblk0pX --cmdline /proc/cmdline \
   --bootconf /boot/extlinux/extlinux.conf --env /etc/fw_env.config \
   --limit 3 --altcmd '<备援命令>' --confirm
+# 重启进入新槽并确认启动正常后解除回滚链（否则 bootlimit 次启动后 U-Boot 会走
+# altbootcmd 回滚到旧槽）：
+rr3-ota-ctl rollback ok --env /etc/fw_env.config
 ```
 
+- `--altcmd` 占位文本不可执行（必须替换为板上验证过的 U-Boot 备援命令，否则等于
+  回滚落点不存在；真命令属 #10 板上核对）。
 - `/boot/extlinux/extlinux.conf` 是 boot.vfat 分区的真实引导件（U-Boot distro boot 读取）；
   rootfs 内 `/extlinux/extlinux.conf` 只是静态留档，改它不生效。
 - 面板/rrd 的 `ctl.ota` 在线升级另需部署值：把 `RR3_OTA_TRUST_HOSTS=...`（及
@@ -181,7 +188,7 @@ rk3566-drill boot-mark   # 记 boot_id 与壳日志行数 → reboot
 rk3566-drill boot-check  # 重启后核对 boot_id 变化 + 壳日志续写（跨重启留存）
 ```
 
-行 13（二次终验，1–12 完成后）：
+行 13（二次终验，1–12 完成后；宿主机侧）：
 
 ```bash
 bash ci/check.sh
