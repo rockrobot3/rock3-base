@@ -93,7 +93,8 @@ journalctl -u rrd -n 80 --no-pager
 2. `rock3-hardware/soc/rk3566.toml` 的 gpiochip/引脚/ADC/互斥取值待器件核对。
 3. `wiring.toml` 的额定/阈值是声明预算位，待万用表与负载实测。
 4. M6：U-Boot 回滚链真载体、槽位镜像写入、`fw_env.config` 布局、vfat rename
-   断电窗口均未在 RK3566 上验证（敞口 #10）。
+   断电窗口均未在 RK3566 上验证（敞口 #10）；主机侧前件（boot 挂 /boot、S99rrd
+   注入 ctl.ota 信任表与 `/data/rockrobot3/rrd-trust.env` 部署面）已由 S49-408 补齐。
 5. Buildroot 实烧/串口 shell/maskrom 回执未取得（敞口 #6）；出厂轨装载门真跑归 #20。
 
 以上任一项未取证，本板只能记"静态点验通过"，不能记"已收口"。
@@ -150,9 +151,12 @@ arecord -l && arecord -d 3 -f S16_LE -r 16000 /tmp/mic.wav && aplay /tmp/mic.wav
 # 二进制拷板执行（镜像不内置 cargo），结果与 #7 证据一并入册。
 ```
 
-行 7（M6 OTA 板上件，需按板上真实设备路径替换占位）：
+行 7（M6 OTA 板上件；boot 分区已由 fstab 挂到 /boot，S99rrd 已注入 ctl.ota 路径信任表；
+`<...>` 与 `/dev/mmcblk0pX`、`/etc/fw_env.config` 按板上真实设备/环境块布局替换占位，
+U-Boot env 载体属 #10）：
 
 ```bash
+export RR3_OTA_TRUST_SLOT_DEV=/dev    # 直调 CLI 需显式注入槽位设备受控前缀
 rr3-ota-ctl slots
 rr3-ota-ctl verify --manifest <manifest> --sig <sig> --pub <pub> --image <img> \
   --platform rk3566 --board radxa-zero3
@@ -161,6 +165,12 @@ rr3-ota-ctl upgrade --manifest <manifest> --sig <sig> --pub <pub> \
   --bootconf /boot/extlinux/extlinux.conf --env /etc/fw_env.config \
   --limit 3 --altcmd '<备援命令>' --confirm
 ```
+
+- `/boot/extlinux/extlinux.conf` 是 boot.vfat 分区的真实引导件（U-Boot distro boot 读取）；
+  rootfs 内 `/extlinux/extlinux.conf` 只是静态留档，改它不生效。
+- 面板/rrd 的 `ctl.ota` 在线升级另需部署值：把 `RR3_OTA_TRUST_HOSTS=...`（及
+  `RR3_PANEL_TOKEN` 等）写进 `/data/rockrobot3/rrd-trust.env`，公钥放
+  `/data/rockrobot3/keys/`（持久区跨 A/B 槽保留）；缺省不写 = fail-closed 拒。
 
 行 8（S13 日志留存 / 假死双向 / reboot 两阶段）：
 

@@ -16,7 +16,10 @@
 #   5. 装载消费真值集装机（rock3-profiles/contracts/hardware 三目录随装，增补轮六 基-25——
 #      装载必需件缺席的洞此前在 buildroot 装机侧完全不可见，块-15）；
 #   6. S99rrd 传 --contracts/--profile 启用装载正门（基-23：出厂轨装载门此前不存在——
-#      不传 --profile 时 rrd 走 --manifest 后门、十条校验一个判定位都不跑，L-31）。
+#      不传 --profile 时 rrd 走 --manifest 后门、十条校验一个判定位都不跑，L-31）；
+#   7. M6 OTA 宿主侧前件（S49-408）：boot 分区挂 /boot（U-Boot 读取的 extlinux.conf
+#      落点，OTA 切槽改写它）；S99rrd 注入 ctl.ota 路径信任表并从持久区
+#      /data/rockrobot3/rrd-trust.env 读部署值（缺省 fail-closed）。
 #
 # 安装位与 deb 快路轨同根 /usr/lib/rockrobot3（rrd.service 头注"两轨同一组安装位"
 # 纪律，基-23 由假变真）：这不只是口径美观——rrd 装载链由装配单路径上两级推导
@@ -36,6 +39,7 @@ install -d -m 0755 \
 	"$TARGET/var/run" \
 	"$TARGET/var/log" \
 	"$TARGET/data" \
+	"$TARGET/boot" \
 	"$TARGET/extlinux" \
 	"$BINARIES_DIR/extlinux"
 # /var/run 与 /var/log 是下面 fstab 的 tmpfs 挂载点：**mount -a 不会自动建目标目录**，
@@ -107,6 +111,9 @@ tmpfs                   /dev/shm        tmpfs   mode=0777               0      0
 tmpfs                   /tmp            tmpfs   mode=1777               0      0
 tmpfs                   /var/run        tmpfs   mode=0755               0      0
 tmpfs                   /var/log        tmpfs   mode=0755               0      0
+# 引导分区（S49-408）：U-Boot distro boot 读 boot.vfat 的 /extlinux/extlinux.conf，
+# 挂到 /boot 供 rr3-ota-ctl 切槽改写（此前只在 rootfs 留静态副本，OTA 改不到真引导件）。
+LABEL=boot              /boot           vfat    defaults                0      0
 # 用户数据：升级不动（rock3-docs/design/分区布局与OTA槽位.md 分区表）
 LABEL=rr_data           /data           ext4    defaults                0      1
 # 模块级更新暂存区（ADR-0007 决策二），rrd 拉包 → 校验 → 落位
@@ -189,6 +196,24 @@ case "$1" in
 		# rrd 的 ctl.reboot 走 /sbin/reboot 回退（systemctl 不在）；面板/运维 reboot
 		# 是产品动作，缺省恒拒只保留给 e2e/调试路径。
 		export RR3_REBOOT_OK=1
+		# OTA 信任表注入（S49-408）：与发行版 rrd.service 的 rrd-trust.env 同语义，
+		# 路径表按本轨真实落点钉死（boot 分区已挂 /boot；公钥/部署配置放持久 /data，
+		# 跨 A/B 槽保留）；部署值从 /data/rockrobot3/rrd-trust.env 逐行 KEY=VALUE 读入
+		# （只认在册键，不 eval 不执行内容；文件缺省即保持 fail-closed）。
+		export RR3_OTA_TRUST_BOOTCONF=/boot/extlinux
+		export RR3_OTA_TRUST_ENV=/etc
+		export RR3_OTA_TRUST_CMDLINE=/proc
+		export RR3_OTA_TRUST_KEYS=/data/rockrobot3/keys
+		export RR3_OTA_TRUST_SLOT_DEV=/dev
+		mkdir -p /data/rockrobot3/keys 2>/dev/null || true
+		if [ -f /data/rockrobot3/rrd-trust.env ]; then
+			while IFS='=' read -r tk tv || [ -n "$tk" ]; do
+				case "$tk" in
+				RR3_OTA_TRUST_HOSTS|RR3_PANEL_TOKEN|RR3_PANEL_TOKEN_FILE|RR3_ALLOWED_UIDS|RR3_CTL_WRITE_UIDS)
+					export "$tk=$tv" ;;
+				esac
+			done < /data/rockrobot3/rrd-trust.env
+		fi
 		# 假死判龄接线（批920 #33）：心跳文件路径一处注入两端消费——rrd 的喂狗
 		# 线程每 5s 落 epoch 秒（RR3_HEARTBEAT_FILE），壳按龄判假死
 		# （RR3_SUPERVISE_HEARTBEAT 同值；阈值 45s ≥ 9× 喂狗周期 5s，壳内置缺省，
