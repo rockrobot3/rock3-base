@@ -179,15 +179,26 @@ case "$1" in
 		fi
 		;;
 	restart)
-		# 先等壳退出（最多 10s）再起：stop 只发信号，壳还要转交子进程、rrd 还要
-		# 做计数落盘；不等就会撞上双启防抖而被拒绝（批470/批476 放宽到 10s）。
+		# 先等壳与子进程退出（最多 10s）再起：stop 只发信号，壳还要转交子进程、
+		# rrd 还要做计数落盘；不等就会撞上双启防抖而被拒绝（批470/批476 放宽到 10s）。
+		# 等待失败须判红（S49-513）：旧实现超时后照调 start，start 的防抖分支打
+		# 「已有守护壳在跑…拒绝重复启动」并 exit 0——restart 返回 0 却什么都没重启
+		# （假成功，运维以为新配置/新二进制已生效）。现在超时点名退出 1，不碰 start。
 		"$0" stop
 		i=0
 		while [ "$i" -lt 10 ]; do
-			rr3_is_shell "$(rr3_pid_rd /var/run/rrd.pid 2>/dev/null)" || break
+			spid=$(rr3_pid_rd /var/run/rrd.pid 2>/dev/null)
+			cpid=$(rr3_pid_rd /var/run/rrd-child.pid 2>/dev/null)
+			rr3_is_shell "${spid}" || rr3_is_rrd "${cpid}" || break
 			sleep 1
 			i=$((i + 1))
 		done
+		spid=$(rr3_pid_rd /var/run/rrd.pid 2>/dev/null)
+		cpid=$(rr3_pid_rd /var/run/rrd-child.pid 2>/dev/null)
+		if rr3_is_shell "${spid}" || rr3_is_rrd "${cpid}"; then
+			echo "S99rrd: restart 失败：旧进程 10s 内未退出（壳 pid=${spid:-无}，子进程 pid=${cpid:-无}）——未启动新实例；查 /data/rr3/logs/rrd-supervise.log（回落 /var/log）或手工 kill 后重试"
+			exit 1
+		fi
 		"$0" start
 		;;
 	*)
