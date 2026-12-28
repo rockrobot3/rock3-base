@@ -12,7 +12,7 @@ pub const RETRY_BACKOFF_MS: u64 = 200;
 #[rustfmt::skip]
 pub const ACTION_PHASE_DEFAULT: &str = "intent";
 #[rustfmt::skip]
-pub const BARGE_IN_DEFAULT: &str = "none";
+pub const BARGE_IN_DEFAULT: &str = "echo_guard";
 #[rustfmt::skip]
 pub const STATE_NAMES: [&str; 12] = [
     "Idle",

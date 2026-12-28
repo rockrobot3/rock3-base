@@ -254,7 +254,7 @@ impl Rr3TurnPorts for Rr3ScriptPort {
 fn contract_defaults_sync() {
     let caps = Rr3TurnCaps::full();
     assert_eq!(caps.action_phase, Rr3ActionPhase::Intent);
-    assert_eq!(caps.barge_in, Rr3BargeMode::None);
+    assert_eq!(caps.barge_in, Rr3BargeMode::EchoGuard);
     assert_eq!(Rr3ActionPhase::rr3_from_name("say"), Rr3ActionPhase::Say);
     assert_eq!(
         Rr3BargeMode::rr3_from_name("echo_guard"),
@@ -263,7 +263,7 @@ fn contract_defaults_sync() {
     assert_eq!(RR3_BACKOFF_MS, 200);
     let contract = include_str!("../../../../../rock3-contracts/capability/chain-contract.toml");
     assert!(contract.contains("action_phase = \"intent\""));
-    assert!(contract.contains("barge_in_default = \"none\""));
+    assert!(contract.contains("barge_in_default = \"echo_guard\""));
     assert!(contract.contains("retry_backoff_ms = 200"));
 }
 
