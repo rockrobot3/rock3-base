@@ -59,6 +59,27 @@ rr3_dl_sup_tail() {
 	dd if="$SUP_LOG" bs=4096 count=64 2>/dev/null | tail -n +"$1"
 }
 
+rr3_dl_sup_bytes() {
+	rr3_dl_sup_ok || return 1
+	wc -c 2>/dev/null <"$SUP_LOG" | tr -d '[:space:]'
+}
+
+# 壳日志增量（S49-509）：按字节偏移读新增段；日志轮转后现文件更短，整份即新增。
+# 旧实现按行号 tail -n +N：演练窗口内撞上 64KiB 轮转时新文件行数远小于基线，
+# 读到空串，把"已判定假死"误报成"壳日志无假死判定行"。
+rr3_dl_sup_since() {
+	rr3_dl_sup_ok || return 1
+	cur=$(rr3_dl_sup_bytes) || return 1
+	case "$cur" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	if [ "$cur" -lt "$1" ]; then
+		dd if="$SUP_LOG" bs=4096 count=64 2>/dev/null
+		return 0
+	fi
+	tail -c +"$(($1 + 1))" "$SUP_LOG" 2>/dev/null
+}
+
 rr3_dl_wait_new() {
 	i=0
 	while [ "$i" -lt "$2" ]; do
@@ -267,7 +288,7 @@ rr3_dl_hang_stop() {
 		rr3_dl_bad "假死 STOP：演练前心跳已超龄 ${age}s > 15s（先排除既有假死）"
 		return 1
 	fi
-	before=$(rr3_dl_lines "$SUP_LOG") || {
+	before=$(rr3_dl_sup_bytes) || {
 		rr3_dl_bad "假死 STOP：壳日志不可读（${SUP_LOG}）"
 		return 1
 	}
@@ -280,7 +301,7 @@ rr3_dl_hang_stop() {
 	}
 	t1=$(date +%s)
 	elapsed=$((t1 - t0))
-	delta=$(rr3_dl_sup_tail $((before + 1)) 2>/dev/null) || {
+	delta=$(rr3_dl_sup_since "$before") || {
 		rr3_dl_bad "假死 STOP：壳日志尾读失败（${SUP_LOG}）"
 		return 1
 	}
@@ -305,7 +326,7 @@ rr3_dl_hang_cont() {
 		rr3_dl_bad "假死 CONT：rrd 子进程不在（pid=${pid:-空}）"
 		return 1
 	fi
-	before=$(rr3_dl_lines "$SUP_LOG") || {
+	before=$(rr3_dl_sup_bytes) || {
 		rr3_dl_bad "假死 CONT：壳日志不可读（${SUP_LOG}）"
 		return 1
 	}
@@ -314,7 +335,7 @@ rr3_dl_hang_cont() {
 	kill -CONT "$pid" 2>/dev/null
 	sleep "$CONT_WAIT"
 	np=$(rr3_dl_pid 2>/dev/null)
-	delta=$(rr3_dl_sup_tail $((before + 1)) 2>/dev/null) || {
+	delta=$(rr3_dl_sup_since "$before") || {
 		rr3_dl_bad "假死 CONT：壳日志尾读失败（${SUP_LOG}）"
 		return 1
 	}

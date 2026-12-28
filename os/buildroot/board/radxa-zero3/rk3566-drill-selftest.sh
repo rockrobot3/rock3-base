@@ -231,6 +231,20 @@ rr3_dl_st_sup() {
 		rr3_dl_bad "自检：壳日志尾读口正例读不出内容"
 		return 1
 	fi
+	printf '第一代-0123456789-0123456789-0123456789\n' >"$SUP_LOG"
+	base=$(rr3_dl_sup_bytes)
+	printf '新增行\n' >>"$SUP_LOG"
+	if [ "$(rr3_dl_sup_since "$base")" != "新增行" ]; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志增量未只读新增段"
+		return 1
+	fi
+	printf '轮转后短文件\n' >"$SUP_LOG"
+	if [ "$(rr3_dl_sup_since "$base")" != "轮转后短文件" ]; then
+		SUP_LOG=$old_sup
+		rr3_dl_bad "自检：壳日志轮转后未整份作新增（假死判定会漏读）"
+		return 1
+	fi
 	SUP_LOG=$old_sup
-	echo "PASS  self-test/壳日志读口拒符号链接（不跟链，正例可读）"
+	echo "PASS  self-test/壳日志读口拒符号链接（不跟链，正例可读，轮转/增量正确）"
 }
