@@ -41,7 +41,12 @@ pub mod env;
 // rrd 装载期半边（校验⑥-e）无条件消费本模块，原 any(linux,macos) 门令 rrd 在
 // Windows target 编不过（⑨-y 红根因）；audio_session/persist 无跨平台消费面，
 // 维持原门不动。
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "espidf"
+))]
 pub mod audit;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod evidence;
@@ -57,8 +62,14 @@ pub mod audio_session;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod persist;
 // 带帽读取（批832）：与 persist 同址的文件面机制（读上界 / 写序各一份）。
-// 消费面（rrd、rr3-ota-ctl）与 persist 同径，故 cfg 门一致。
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+// 消费面（rrd、rr3-ota-ctl、rr3mod 启动文本）与 persist 同径；espidf 侧
+// rr3mod 的 manifest/config 装载也走本模块（非 linux/macos 走形制门回退）。
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "espidf"
+))]
 pub mod read;
 // 属性面/设备面形制门（批1821，N-35）：sysfs 属性直写单点与字符设备开口单点
 // （O_NOFOLLOW 单 fd 形制门）；消费面为板侧固件（Pi）与宿主工具，cfg 门与 read 同径。

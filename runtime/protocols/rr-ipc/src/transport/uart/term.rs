@@ -82,11 +82,24 @@ fn rr3_termios_flush(fd: i32) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 收发两侧波特率（ispeed/ospeed 同值）。
+/// 收发两侧波特率（ispeed/ospeed 同值）：先走 libc 接口，再把 Linux c_cflag
+/// 速率位与速度字段显式对齐——不同 libc/架构下 cfset* 只写其一，内核只认 c_cflag。
 fn rr3_uart_speed(t: &mut Termios, speed: SpeedT) -> std::io::Result<()> {
     // SAFETY：合法指针。
     if unsafe { c_cfsetispeed(t, speed) } != 0 || unsafe { c_cfsetospeed(t, speed) } != 0 {
         return Err(std::io::Error::last_os_error());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        const CBAUD: u32 = 0o10017;
+        t.c_cflag = (t.c_cflag & !CBAUD) | (speed & CBAUD);
+        t.c_ispeed = speed;
+        t.c_ospeed = speed;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        t.c_ispeed = speed;
+        t.c_ospeed = speed;
     }
     Ok(())
 }

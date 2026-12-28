@@ -163,6 +163,7 @@ fn rr3_log_cstr(s: &str) -> io::Result<std::ffi::CString> {
 pub(crate) fn rr3_log_open(path: &Path) -> io::Result<File> {
     let (dirf, name) = rr3_log_parent(path)?;
     let cname = rr3_log_cstr(&name)?;
+    // SAFETY: 父目录 fd 与 NUL 串有效；O_NOFOLLOW/O_NONBLOCK 防读穿与阻塞。
     let fd = unsafe {
         libc::openat(
             dirf.as_raw_fd(),
@@ -176,6 +177,7 @@ pub(crate) fn rr3_log_open(path: &Path) -> io::Result<File> {
             0o666,
         )
     };
+    // SAFETY: fd>=0 时由 File 独占接管，失败分支不构造 File。
     let f = (fd >= 0)
         .then(|| unsafe { File::from_raw_fd(fd) })
         .ok_or_else(|| {
@@ -198,6 +200,7 @@ pub(crate) fn rr3_log_open(path: &Path) -> io::Result<File> {
 pub(crate) fn rr3_log_open_ro(path: &Path) -> io::Result<File> {
     let (dirf, name) = rr3_log_parent(path)?;
     let cname = rr3_log_cstr(&name)?;
+    // SAFETY: 只读 openat 参数合法，父目录 fd 与文件名 C 串均在本函数存活。
     let fd = unsafe {
         libc::openat(
             dirf.as_raw_fd(),
@@ -205,6 +208,7 @@ pub(crate) fn rr3_log_open_ro(path: &Path) -> io::Result<File> {
             libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
         )
     };
+    // SAFETY: 仅 fd>=0 时接管该只读 fd，所有权归返回的 File。
     (fd >= 0)
         .then(|| unsafe { File::from_raw_fd(fd) })
         .ok_or_else(|| {
@@ -249,6 +253,7 @@ pub(crate) fn rr3_log_rotate(path: &Path) {
     let Ok(cname) = rr3_log_cstr(&name) else {
         return;
     };
+    // SAFETY: 轮转前只读 openat，参数与生命周期同 rr3_log_open_ro。
     let fd = unsafe {
         libc::openat(
             dirf.as_raw_fd(),
@@ -256,6 +261,7 @@ pub(crate) fn rr3_log_rotate(path: &Path) {
             libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
         )
     };
+    // SAFETY: 仅 fd>=0 时接管 fd 供 fstat 取元数据，File 随即释放。
     let md = (fd >= 0)
         .then(|| unsafe { File::from_raw_fd(fd) })
         .and_then(|f| f.metadata().ok());
