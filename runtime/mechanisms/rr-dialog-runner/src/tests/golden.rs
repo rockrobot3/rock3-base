@@ -175,6 +175,33 @@ fn rr3_golden(raw: &str) -> Result<(), String> {
 }
 
 #[test]
+fn text_turn_skips_asr() {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../../../../rock3-contracts/wire/golden/dialog-runner/success.json"
+    ))
+    .unwrap();
+    let caps = rr3_caps(&v["caps"]);
+    let mut port = Rr3ScriptPort::rr3_new(&v);
+    let out = rr3_run_turn_text(&mut port, &caps, "打开客厅灯", 7);
+    assert_eq!(out.record.state.name(), "Done", "文本轮应直达 Done");
+    let events: Vec<String> = port
+        .events
+        .borrow()
+        .iter()
+        .map(|e| rr3_ev_name(*e))
+        .collect();
+    assert!(
+        events.contains(&"skip:asr".to_string()),
+        "文本轮须申报 skip:asr: {events:?}"
+    );
+    assert!(
+        !events.contains(&"start:asr".to_string()),
+        "文本轮不得启动 ASR 端口: {events:?}"
+    );
+    assert!(out.record.effect_verified, "文本轮动作回执仍需核验");
+}
+
+#[test]
 fn golden_vectors() {
     for (name, raw) in VECTORS {
         rr3_golden(raw).unwrap_or_else(|e| panic!("{name}: {e}"));

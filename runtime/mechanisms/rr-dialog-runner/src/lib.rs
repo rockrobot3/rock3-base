@@ -27,4 +27,6 @@ pub use ports::{
     Rr3ActSet, Rr3Action, Rr3PlayAck, Rr3PortErr, Rr3RunEvent, Rr3StopAck, Rr3TurnPorts,
     Rr3VerifyAck, Rr3VerifyReq,
 };
-pub use run::{rr3_run_turn, rr3_run_turn_budget, Rr3RunOutcome};
+pub use run::{
+    rr3_run_text_budget, rr3_run_turn, rr3_run_turn_budget, rr3_run_turn_text, Rr3RunOutcome,
+};

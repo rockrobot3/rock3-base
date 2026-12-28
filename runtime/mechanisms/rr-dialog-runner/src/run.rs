@@ -64,6 +64,38 @@ pub fn rr3_run_turn_budget<P: Rr3TurnPorts>(
     trace: u64,
     budget_ms: u64,
 ) -> Rr3RunOutcome {
+    rr3_run_budget_in(ports, caps, pcm, None, trace, budget_ms)
+}
+
+/// 文本输入轮（跳过 ASR 端口，用户文本直接进入意图/LLM/播报链；默认总预算）。
+pub fn rr3_run_turn_text<P: Rr3TurnPorts>(
+    ports: &mut P,
+    caps: &Rr3TurnCaps,
+    text: &str,
+    trace: u64,
+) -> Rr3RunOutcome {
+    rr3_run_text_budget(ports, caps, text, trace, TURN_DEADLINE_MS)
+}
+
+/// 文本输入轮（总预算显式注入；与语音轮共用同一 FSM/预算/终态账）。
+pub fn rr3_run_text_budget<P: Rr3TurnPorts>(
+    ports: &mut P,
+    caps: &Rr3TurnCaps,
+    text: &str,
+    trace: u64,
+    budget_ms: u64,
+) -> Rr3RunOutcome {
+    rr3_run_budget_in(ports, caps, &[], Some(text), trace, budget_ms)
+}
+
+fn rr3_run_budget_in<P: Rr3TurnPorts>(
+    ports: &mut P,
+    caps: &Rr3TurnCaps,
+    pcm: &[u8],
+    text: Option<&str>,
+    trace: u64,
+    budget_ms: u64,
+) -> Rr3RunOutcome {
     let plan = Rr3StagePlan::rr3_from(caps);
     let start = ports.clock_ms();
     let mut turn = Rr3Turn::new_budget(start, budget_ms);
@@ -73,6 +105,7 @@ pub fn rr3_run_turn_budget<P: Rr3TurnPorts>(
         caps,
         plan: &plan,
         pcm,
+        text,
         trace,
     };
     let res = rr3_body(ports, &args, &mut turn, &cancel, &mut ctx);

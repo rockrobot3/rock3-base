@@ -31,6 +31,7 @@ pub(crate) struct Rr3Args<'a> {
     pub(crate) caps: &'a Rr3TurnCaps,
     pub(crate) plan: &'a Rr3StagePlan,
     pub(crate) pcm: &'a [u8],
+    pub(crate) text: Option<&'a str>,
     pub(crate) trace: u64,
 }
 
@@ -42,11 +43,27 @@ pub(crate) fn rr3_body<P: Rr3TurnPorts>(
     ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     rr3_open(ports, turn, cancel)?;
-    rr3_stage_asr(ports, args.plan, turn, cancel, args.pcm, ctx)?;
+    rr3_stage_asr_input(ports, args, turn, cancel, ctx)?;
     rr3_stage_think(ports, args.caps, args.plan, turn, cancel, ctx)?;
     rr3_stage_speak(ports, args.plan, turn, cancel, args.trace, ctx)?;
     crate::finish::rr3_stage_act(ports, args.caps, args.plan, turn, cancel, ctx)?;
     crate::finish::rr3_stage_verify(ports, args.plan, turn, cancel, args.trace, ctx)
+}
+
+/// 文本输入轮直接跳过 ASR 端口（用户已给文本）；语音轮走原 ASR 阶段。
+fn rr3_stage_asr_input<P: Rr3TurnPorts>(
+    ports: &mut P,
+    args: &Rr3Args<'_>,
+    turn: &mut Rr3Turn,
+    cancel: &Rr3CancelToken,
+    ctx: &mut Rr3Ctx,
+) -> Result<(), Rr3Stop> {
+    if let Some(text) = args.text {
+        rr3_emit_plan(ports, Rr3Stage::Asr, Rr3Plan::Skipped);
+        ctx.text = String::from(text);
+        return rr3_feed(ports, turn, cancel, Rr3TurnEvent::AsrDone);
+    }
+    rr3_stage_asr(ports, args.plan, turn, cancel, args.pcm, ctx)
 }
 
 fn rr3_stage_asr<P: Rr3TurnPorts>(

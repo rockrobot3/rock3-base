@@ -7,7 +7,7 @@ use super::*;
 
 /// 注册表的全部 48 条 `(name, owner, kind)` 三元组。
 /// 顺序即 `rock3-contracts/messaging/topics.toml` 的登记顺序。
-const RR3_PINNED_TOPICS: [(&str, &str, &str); 50] = [
+const RR3_PINNED_TOPICS: [(&str, &str, &str); 51] = [
     ("rr3-sense/audio/pcm", "rr3-sense", "stream"),
     ("rr3-sense/audio/vad_start", "rr3-sense", "event"),
     ("rr3-sense/env/temperature", "rr3-sense", "event"),
@@ -66,6 +66,8 @@ const RR3_PINNED_TOPICS: [(&str, &str, &str); 50] = [
     ("rr3-interact/tts/end", "rr3-interact", "event"),
     ("rr3-interact/tts/stop", "rr3-interact", "request"),
     ("rr3-brain/dialog/stop", "rr3-brain", "request"),
+    // R4-b 文本对话入口（跳过 ASR 的文本轮点名）
+    ("rr3-brain/dialog/text", "rr3-brain", "request"),
 ];
 
 /// 从 topics.toml 文本解析出的 (name, owner, kind) 三元组
