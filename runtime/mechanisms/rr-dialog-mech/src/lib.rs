@@ -10,9 +10,11 @@
 extern crate std;
 
 mod contract;
+mod scenario;
 mod turn;
 
 pub use contract::*;
+pub use scenario::*;
 pub use turn::*;
 
 #[cfg(test)]
