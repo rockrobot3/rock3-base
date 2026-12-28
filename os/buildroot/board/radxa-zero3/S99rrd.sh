@@ -144,7 +144,8 @@ case "$1" in
 			-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \
 			--contracts /usr/lib/rockrobot3/contracts \
 			--profile /usr/lib/rockrobot3/profiles/variants/distro.toml; then
-			echo "S99rrd: 守护壳启动失败（start-stop-daemon 非 0）；手工复现与日志路径见下"
+			echo "S99rrd: 守护壳启动失败（start-stop-daemon 非 0）；手工复现与日志路径见下" >&2
+			exit 1
 		fi
 		# 启动自检（批341/批469）：-b 后台化后输出不落串口，装载门拒起时现场
 		# 只剩"静悄悄"（没有模块、没有一行原因）。壳会持续重试，所以"壳活着"
