@@ -147,3 +147,84 @@ pub const CANCEL_NAMES: [&str; 3] = [
     "deadline",
     "shutdown",
 ];
+#[rustfmt::skip]
+pub const CNT_ASR_EMPTY: &str = "asr_empty";
+#[rustfmt::skip]
+pub const CNT_ASR_FAIL: &str = "asr_fail";
+#[rustfmt::skip]
+pub const CNT_ASR_OK: &str = "asr_ok";
+#[rustfmt::skip]
+pub const CNT_BARGE_IN_DETECTED: &str = "barge_in_detected";
+#[rustfmt::skip]
+pub const CNT_BARGE_IN_IGNORED_GUARD: &str = "barge_in_ignored_guard";
+#[rustfmt::skip]
+pub const CNT_BARGE_STOP_ACK_MISS: &str = "barge_stop_ack_miss";
+#[rustfmt::skip]
+pub const CNT_BARGE_STOP_ACK_MS: &str = "barge_stop_ack_ms";
+#[rustfmt::skip]
+pub const CNT_BATTERY_READ_FAIL: &str = "battery_read_fail";
+#[rustfmt::skip]
+pub const CNT_LLM_FAIL: &str = "llm_fail";
+#[rustfmt::skip]
+pub const CNT_MECH_CANCEL: &str = "mech_cancel";
+#[rustfmt::skip]
+pub const CNT_MECH_TIMEOUT: &str = "mech_timeout";
+#[rustfmt::skip]
+pub const CNT_PLANNED_MS_CLAMPED: &str = "planned_ms_clamped";
+#[rustfmt::skip]
+pub const CNT_PLAYED_MS_CLAMPED: &str = "played_ms_clamped";
+#[rustfmt::skip]
+pub const CNT_RAIL_EDGE: &str = "rail_edge";
+#[rustfmt::skip]
+pub const CNT_RAIL_READ_FAIL: &str = "rail_read_fail";
+#[rustfmt::skip]
+pub const CNT_ROUNDS_AUDIBLE: &str = "rounds_audible";
+#[rustfmt::skip]
+pub const CNT_ROUNDS_REPLIED: &str = "rounds_replied";
+#[rustfmt::skip]
+pub const CNT_SERVO_TIMEOUT_STOP: &str = "servo_timeout_stop";
+#[rustfmt::skip]
+pub const CNT_STALE_PLAY_DROP: &str = "stale_play_drop";
+#[rustfmt::skip]
+pub const CNT_TTS_END_MISSING: &str = "tts_end_missing";
+#[rustfmt::skip]
+pub const CNT_TTS_FAIL: &str = "tts_fail";
+#[rustfmt::skip]
+pub const CNT_TTS_PLAY_REJECT: &str = "tts_play_reject";
+#[rustfmt::skip]
+pub const CNT_TTS_PLAYED: &str = "tts_played";
+#[rustfmt::skip]
+pub const CNT_TTS_QUEUE_FULL: &str = "tts_queue_full";
+#[rustfmt::skip]
+pub const CNT_TTS_START_MISSING: &str = "tts_start_missing";
+#[rustfmt::skip]
+pub const CNT_WAKE_IGNORE: &str = "wake_ignore";
+#[rustfmt::skip]
+pub const COUNTER_KEYS: [&str; 26] = [
+    "asr_empty",
+    "asr_fail",
+    "asr_ok",
+    "barge_in_detected",
+    "barge_in_ignored_guard",
+    "barge_stop_ack_miss",
+    "barge_stop_ack_ms",
+    "battery_read_fail",
+    "llm_fail",
+    "mech_cancel",
+    "mech_timeout",
+    "planned_ms_clamped",
+    "played_ms_clamped",
+    "rail_edge",
+    "rail_read_fail",
+    "rounds_audible",
+    "rounds_replied",
+    "servo_timeout_stop",
+    "stale_play_drop",
+    "tts_end_missing",
+    "tts_fail",
+    "tts_play_reject",
+    "tts_played",
+    "tts_queue_full",
+    "tts_start_missing",
+    "wake_ignore",
+];
