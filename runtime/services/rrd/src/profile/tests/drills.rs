@@ -58,8 +58,8 @@ fn esp32_boot_drill() {
     let mods = mod_names(&boot);
     assert_eq!(
         mods,
-        vec!["rr3-act", "rr3-interact", "rr3-sense"],
-        "boot 队列恰为 classic safe 三模块（enabled_slots 升序，BTreeMap 确定性）"
+        vec!["firmware"],
+        "classic 固件内承载四格（R5-a：不再列 host 总线模块）"
     );
     assert!(
         boot.missing.is_empty(),
@@ -320,14 +320,8 @@ fn s3_sources_agree(boot: &Rr3ProfileBoot) {
     let mods = mod_names(boot);
     assert_eq!(
         mods,
-        vec![
-            "rr3-act",
-            "rr3-brain",
-            "rr3-connect",
-            "rr3-interact",
-            "rr3-sense"
-        ],
-        "S3 boot 队列"
+        vec!["firmware"],
+        "S3 固件内承载全链（R5-a：不再列 host 总线模块）"
     );
     assert!(boot.missing.is_empty(), "三源一致: {:?}", boot.missing);
     assert!(

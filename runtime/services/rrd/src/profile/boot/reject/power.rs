@@ -213,6 +213,9 @@ pub(crate) fn rr3_power_gaps(
         else {
             continue;
         };
+        if module == "firmware" {
+            continue; // R5-a：固件伪模块无 host atoms 清单，预算/需求归 firmware-matrix 门
+        }
         let covered = rr3_pow_covered(scanned, module, rail);
         if !covered {
             errs.push(format!(
