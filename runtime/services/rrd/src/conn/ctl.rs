@@ -23,10 +23,12 @@ mod reboot;
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
-/// 分派表的表型：方法变体 → 臂（十条 ctl 方法）。
-type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 10];
+/// 分派表的表型：方法变体 → 臂（十一条 ctl 方法）。
+type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 11];
 
 /// ctl 分派表：键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
+/// OTA 状态读面（R4-b ota_status）三源独立取数、单源不可得如实回报，升级可用性
+/// 按受控表与槽位现状给出阻塞清单（判据源 = ota/status.rs）。
 fn rr3_ctl_arms() -> Rr3CtlTable {
     [
         (Rr3RpcMethod::CtlStatus, |ctx, _| rr3_ctl_status(ctx)),
@@ -71,6 +73,9 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         }),
         (Rr3RpcMethod::CtlCfg, |_, _| {
             Ok(crate::cfg_read::rr3_cfg_read_json())
+        }),
+        (Rr3RpcMethod::CtlOtaStatus, |_, p| {
+            ota::rr3_ctl_ota_status(p)
         }),
     ]
 }

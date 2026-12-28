@@ -387,6 +387,7 @@ dependencies = [
  "rr-bus",
  "rr-hal-api",
  "rr-ipc",
+ "rr-ota",
  "rr-registry",
  "rrd-testkit",
  "serde_json",

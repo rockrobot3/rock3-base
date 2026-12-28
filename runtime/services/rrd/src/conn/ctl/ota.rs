@@ -13,8 +13,14 @@
 use super::super::*;
 use std::process::{Command, Output};
 
+mod status;
 mod trust;
 use trust::Rr3OtaTrust;
+
+/// `ctl.ota.status` 入口（R4-b ota_status）：读面接线，判据与取数在 status 子模块。
+pub(super) fn rr3_ctl_ota_status(params: &Value) -> Rr3OtaRes<Value> {
+    status::rr3_ctl_ota_status(params)
+}
 
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。
 const RR3_OTA_KEYS: [&str; 17] = [

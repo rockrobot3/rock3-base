@@ -66,6 +66,21 @@ impl Rr3OtaTrust {
         }
     }
 
+    /// 读面路径键解析（status 用）：与写面同一受控目录前缀表核验，回解析后的路径。
+    pub(super) fn rr3_path_resolve(&self, key: &str, raw: &str) -> Rr3OtaRes<PathBuf> {
+        let dirs = match key {
+            "bootconf" => &self.bootconf,
+            "env" => &self.env,
+            "cmdline" => &self.cmdline,
+            _ => {
+                return Err(rr3_ota_err(format!(
+                    "ota 状态参数 {key} 不在允许表（bootconf/env/cmdline）"
+                )));
+            }
+        };
+        self.rr3_path_chk(key, raw, dirs).map(|(_, p)| p)
+    }
+
     /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀；回（受控根, 解析路径）。
     fn rr3_path_chk(
         &self,
