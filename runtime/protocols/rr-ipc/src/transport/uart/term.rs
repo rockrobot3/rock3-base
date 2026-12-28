@@ -82,14 +82,19 @@ fn rr3_termios_flush(fd: i32) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 收发两侧波特率（ispeed/ospeed 同值）：Linux 内核只认 c_cflag 速率位，直接
-/// 清 CBAUD 后写 Bxxx 码；不写 c_ispeed/c_ospeed（glibc x86_64 会把字段值当
-/// 数值波特率走 BOTHER）。macOS 才走 BSD 的 ispeed/ospeed 字段。
+/// 收发两侧波特率（ispeed/ospeed 同值）：Linux 内核按 c_cflag 的 CBAUD（输出）
+/// 与 CIBAUD（输入，CBAUD << 16）两组速率位识别；glibc 2.42（Ubuntu 26.04）起
+/// tcgetattr 会把输入档写进 CIBAUD，且 speed_t 改为数值波特率，只清 CBAUD 会
+/// 留下旧输入档（cfgetispeed 读回 B38400）。两组位同清同写 Bxxx 码，旧/新
+/// glibc 与内核均以 c_cflag 为准；不写 c_ispeed/c_ospeed（旧 glibc 存码、新
+/// glibc 存数值，语义相反）。macOS 才走 BSD 的 ispeed/ospeed 字段。
 fn rr3_uart_speed(t: &mut Termios, speed: SpeedT) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
         const CBAUD: u32 = 0o10017;
-        t.c_cflag = (t.c_cflag & !CBAUD) | (speed & CBAUD);
+        const CIBAUD: u32 = CBAUD << 16;
+        let code = speed & CBAUD;
+        t.c_cflag = (t.c_cflag & !(CBAUD | CIBAUD)) | code | (code << 16);
         Ok(())
     }
     #[cfg(target_os = "macos")]

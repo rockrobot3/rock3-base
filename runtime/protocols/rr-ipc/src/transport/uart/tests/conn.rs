@@ -321,7 +321,13 @@ fn raw_fd_configure() {
     #[cfg(target_os = "linux")]
     {
         const CBAUD: u32 = 0o10017;
-        assert_eq!(t.c_cflag & CBAUD, B115200, "波特率缺省档（c_cflag 速率位）");
+        const CIBAUD: u32 = CBAUD << 16;
+        assert_eq!(t.c_cflag & CBAUD, B115200, "输出波特率缺省档（CBAUD）");
+        assert_eq!(
+            t.c_cflag & CIBAUD,
+            B115200 << 16,
+            "输入波特率缺省档（CIBAUD）"
+        );
     }
     #[cfg(target_os = "macos")]
     {
