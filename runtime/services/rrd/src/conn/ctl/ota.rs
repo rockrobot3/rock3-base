@@ -13,6 +13,7 @@
 use super::super::*;
 use std::process::{Command, Output};
 
+mod factory;
 mod status;
 mod trust;
 use trust::Rr3OtaTrust;
@@ -20,6 +21,11 @@ use trust::Rr3OtaTrust;
 /// `ctl.ota.status` 入口（R4-b ota_status）：读面接线，判据与取数在 status 子模块。
 pub(super) fn rr3_ctl_ota_status(params: &Value) -> Rr3OtaRes<Value> {
     status::rr3_ctl_ota_status(params)
+}
+
+/// `ctl.ota.factory` 入口（R4-b factory_reset）：恢复出厂一次性引导，判据在 factory 子模块。
+pub(super) fn rr3_ctl_ota_factory(params: &Value) -> Rr3OtaRes<Value> {
+    factory::rr3_ctl_ota_factory(params)
 }
 
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。

@@ -48,11 +48,14 @@ pub enum Rr3RpcMethod {
     /// OTA 状态读面（R4-b ota_status）：当前槽/版本/升级可用性/回滚链状态，
     /// 三源（bootconf/env/cmdline）独立取数、单源不可得如实回报（判据源 = ota/status.rs）。
     CtlOtaStatus,
+    /// 恢复出厂一次性引导（R4-b factory_reset）：confirm 门 + 受控 bootconf 路径表，
+    /// 委托 `rr3-ota-ctl factory`（只改引导配置，rr_factory 分区本体不写；判据源 = ota/factory.rs）。
+    CtlOtaFactory,
 }
 
 /// 枚举 → 方法名（判别式即下标，与变体声明次序一一对应；`Call` 仍取 rr-bus 的
 /// 唯一真值常量）。变体增减时长度断言与 `CtlDomainSet` 下标同时红。
-const RR3_RPC_NAMES: [&str; 15] = [
+const RR3_RPC_NAMES: [&str; 16] = [
     "rr3.register",
     "rr3.heartbeat",
     "rr3.unregister",
@@ -68,13 +71,14 @@ const RR3_RPC_NAMES: [&str; 15] = [
     "rr3.ctl.domain.set",
     "rr3.ctl.cfg",
     "rr3.ctl.ota.status",
+    "rr3.ctl.ota.factory",
 ];
 
 /// ctl 方法族在册表（ADR-0010）：解析面的 ctl 反查与 [`Rr3RpcMethod::is_ctl`]
 /// 的成员判据共用本表；方法名的唯一真值在 [`RR3_RPC_NAMES`]（本表只列变体、
 /// 不携字面名，名字漂移只在一处发生）。`pub(crate)` 让 `conn/ctl.rs` 的分派表
 /// 测试能对拍同集（批618：表与白名单漂移时先红，而不是运行期落到 None 臂）。
-pub(crate) const RR3_CTL_METHODS: [Rr3RpcMethod; 11] = [
+pub(crate) const RR3_CTL_METHODS: [Rr3RpcMethod; 12] = [
     Rr3RpcMethod::CtlStatus,
     Rr3RpcMethod::CtlHealth,
     Rr3RpcMethod::CtlLogs,
@@ -86,6 +90,7 @@ pub(crate) const RR3_CTL_METHODS: [Rr3RpcMethod; 11] = [
     Rr3RpcMethod::CtlDomainSet,
     Rr3RpcMethod::CtlCfg,
     Rr3RpcMethod::CtlOtaStatus,
+    Rr3RpcMethod::CtlOtaFactory,
 ];
 
 impl Rr3RpcMethod {

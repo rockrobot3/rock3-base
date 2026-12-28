@@ -23,51 +23,28 @@ mod reboot;
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
-/// 分派表的表型：方法变体 → 臂（十一条 ctl 方法）。
-type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 11];
+/// 分派表的表型：方法变体 → 臂（十二条 ctl 方法）。
+type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 12];
 
 /// ctl 分派表：键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
-/// OTA 状态读面（R4-b ota_status）三源独立取数、单源不可得如实回报，升级可用性
-/// 按受控表与槽位现状给出阻塞清单（判据源 = ota/status.rs）。
+/// 各臂判据单点在各自子模块：状态/计数/日志/OTA（含状态与恢复出厂）/重启/
+/// 装配快照/契约审计/装配写口/配置三态；本表只接线。
 fn rr3_ctl_arms() -> Rr3CtlTable {
     [
         (Rr3RpcMethod::CtlStatus, |ctx, _| rr3_ctl_status(ctx)),
         (Rr3RpcMethod::CtlHealth, |ctx, _| rr3_ctl_health(ctx)),
         (Rr3RpcMethod::CtlLogs, |_, p| logs::rr3_ctl_logs(p)),
-        // 运维计数读面（0.0.4 批B，Q1 裁定）：与 CtlHealth 分开——health 是心跳健康
-        // 语义（watchdog 判活的输入），counters 是业务运维账（"机器慢先看数字"）。
-        // 键 = `模块名/键`（模块自报归并）或 rrd 自有键（`boots` / `conn_refused`）；
-        // 未持久化时只有内存账。
         (Rr3RpcMethod::CtlCounters, |ctx, _| {
-            let counters = rr3_lock(&ctx.shared).rr3_reg_counters();
-            Ok(json!({ "counters": counters }))
+            Ok(json!({ "counters": rr3_lock(&ctx.shared).rr3_reg_counters() }))
         }),
-        // 在线 OTA 升级（M6 板上批收口）：参数 fail-closed 校验后委托
-        // `rr3-ota-ctl online-upgrade`（下载→验签→写对侧槽+回读→上膛→切引导），
-        // 真值单点与 CLI 共用一份；缺 confirm/越权 slot/未知参数一律拒。
         (Rr3RpcMethod::CtlOta, |ctx, p| ota::rr3_ctl_ota(ctx, p)),
-        // 系统重启（0.0.4 批C，Q3 裁定）：执行面带**双重门**——cfg(linux) 且
-        // env `RR3_REBOOT_OK=1`（装机服务单元/init 脚本注入）才真跑重启命令；
-        // 其余一律 Permission 拒 + 日志点名。为什么加 env 门：cfg(linux) 单独
-        // 解锁会让 CI 的 ubuntu runner 在 e2e 里真重启——e2e 可测性要求缺省路径
-        // 恒拒，解锁面留装机环境（distro 的 rrd.service 与 buildroot 的 S99rrd 同设）。
         (Rr3RpcMethod::CtlReboot, |_, _| reboot::rr3_ctl_reboot()),
-        // 装配快照读口（批N4 件九笔4）：boot 装载链验收后的四路底账 + [pins]×
-        // wiring 全交叉逐条判果，一应答给出（判据真值单点 = assembly.rs）。快照
-        // 未在册（--manifest 调试路径）时如实回不可得，不造假数据。
         (Rr3RpcMethod::CtlWiring, |_, _| {
             Ok(crate::assembly::rr3_assembly_json())
         }),
-        // 契约完整性审计读口（批N5 件五笔4，Z-4）：boot 装载链验收后的契约四册
-        // sha256 记账 + "齐全且 sha 对"自检判果一应答给出（判据真值单点 =
-        // contracts.rs）。快照未在册（--manifest 调试路径）如实回不可得。
         (Rr3RpcMethod::CtlContracts, |_, _| {
             Ok(crate::contracts::rr3_contracts_json())
         }),
-        // 装配侧写口（批N22 件一，conventions §6.1 三写口 + ADR-0021 裁定 6）：
-        // 门序编排全在 domain_write.rs 单点（confirm 门 → 证据四道核 → key 白名单
-        // → 文本手术 → 装载链全量预核 → 原子写回 → 契约记账重记），此处只接线。
-        // 快照未在册由 run 薄壳如实拒（--manifest 调试路径无装配单可写）。
         (Rr3RpcMethod::CtlDomainSet, |_, p| {
             crate::domain_write::rr3_domain_write_run(p)
         }),
@@ -76,6 +53,9 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         }),
         (Rr3RpcMethod::CtlOtaStatus, |_, p| {
             ota::rr3_ctl_ota_status(p)
+        }),
+        (Rr3RpcMethod::CtlOtaFactory, |_, p| {
+            ota::rr3_ctl_ota_factory(p)
         }),
     ]
 }
@@ -171,11 +151,14 @@ pub(super) fn rr3_ctl_auth_check(
     Ok(())
 }
 
-/// 写操作方法集（ota/reboot/domain.set）：只放行写授权身份。
+/// 写操作方法集（ota/ota.factory/reboot/domain.set）：只放行写授权身份。
 fn rr3_ctl_is_write(method: &Rr3RpcMethod) -> bool {
     matches!(
         method,
-        Rr3RpcMethod::CtlOta | Rr3RpcMethod::CtlReboot | Rr3RpcMethod::CtlDomainSet
+        Rr3RpcMethod::CtlOta
+            | Rr3RpcMethod::CtlOtaFactory
+            | Rr3RpcMethod::CtlReboot
+            | Rr3RpcMethod::CtlDomainSet
     )
 }
 
