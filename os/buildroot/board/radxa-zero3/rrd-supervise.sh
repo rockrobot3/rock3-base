@@ -207,6 +207,32 @@ rr3_sv_poll() {
 	done
 }
 
+# 环境注入形制门（S49-520）：间隔/步长/龄非法值（空串/非数字/多小数点）会让
+# sleep 立刻失败——崩溃环下变成零间隔重启风暴（CPU 打满 + 日志洪泛 + 闪存磨损）；
+# hb_age 非法则每拍 `[ -gt ]` 报 Illegal number。非法回落缺省并点名一行。
+rr3_sv_chk() { # <变量名> <缺省> <整数only:1/0>
+	eval "rr3_sv_v=\${$1}"
+	case "$rr3_sv_v" in
+	'' | *[!0-9.]* | .* | *. | *.*.*) rr3_sv_v="" ;;
+	esac
+	if [ -n "$rr3_sv_v" ] && [ "$3" = 1 ]; then
+		case "$rr3_sv_v" in *.*) rr3_sv_v="" ;; esac
+	fi
+	if [ -n "$rr3_sv_v" ]; then
+		eval "$1=\$rr3_sv_v"
+		return 0
+	fi
+	eval "rr3_sv_o=\${$1}"
+	eval "$1=\$2"
+	rr3_sv_log "环境注入形制非法：$1='$rr3_sv_o'，回落 '$2'（零间隔会成重启风暴）"
+}
+
+rr3_sv_env() {
+	rr3_sv_chk restart_secs 2 1
+	rr3_sv_chk poll 5 0
+	rr3_sv_chk hb_age 45 1
+}
+
 # 主循环：bin + 参数由调用方给（S99rrd 传 /usr/bin/rrd 与三参数）。
 rr3_sv_main() {
 	bin=$1
@@ -216,6 +242,7 @@ rr3_sv_main() {
 		return 1
 	fi
 	rr3_sv_persist_probe
+	rr3_sv_env
 	stop=0
 	stop_at=0
 	child=""

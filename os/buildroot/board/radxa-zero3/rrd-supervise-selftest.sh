@@ -25,20 +25,9 @@ exec sleep 30
 EOS
 }
 
-rr3_sv_fx_ok() {
-	cat >"$dir/ok" <<'EOS'
-#!/bin/sh
-exit 0
-EOS
-}
+rr3_sv_fx_ok() { printf '#!/bin/sh\nexit 0\n' >"$dir/ok"; }
 
-rr3_sv_fx_noisy() {
-	cat >"$dir/noisy" <<'EOS'
-#!/bin/sh
-echo "console-boom" >&2
-exit 0
-EOS
-}
+rr3_sv_fx_noisy() { printf '#!/bin/sh\necho "console-boom" >&2\nexit 0\n' >"$dir/noisy"; }
 
 rr3_sv_fx_dead() {
 	cat >"$dir/dead" <<'EOS'
@@ -327,6 +316,15 @@ rr3_sv_st_hb_junk() {
 		echo "PASS  self-test/超长数字串与符号链接心跳按无效龄跳过（不误杀/不炸壳）"
 	else
 		echo "FAIL  self-test/超长心跳（rc=${rc}；log=$(head -3 "$dir/log10" 2>/dev/null | tr '\n' '|')；err=$(head -2 "$dir/err10" 2>/dev/null | tr '\n' '|')）"
+		fail=1
+	fi
+	RR3_SUPERVISE_LOG="$dir/log12" RR3_SUPERVISE_CHILD_PID="$dir/pid12" \
+		RR3_SUPERVISE_RESTART_SECS=abc RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/ok" >/dev/null 2>&1 || fail=1
+	if grep -q "环境注入形制非法：restart_secs='abc'，回落 '2'" "$dir/log12" 2>/dev/null \
+		&& ! grep -q '环境注入形制非法' "$dir/log1" 2>/dev/null; then
+		echo "PASS  self-test/环境注入形制门（非法回落点名；合法 0.2/0 静默放行）"
+	else
+		echo "FAIL  self-test/环境注入形制门（log12=$(head -3 "$dir/log12" 2>/dev/null | tr '\n' '|')）"
 		fail=1
 	fi
 }
