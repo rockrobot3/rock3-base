@@ -237,7 +237,8 @@ fn rr3_serve_request(
         | Rr3RpcMethod::CtlDomainSet
         | Rr3RpcMethod::CtlCfg
         | Rr3RpcMethod::CtlOtaStatus
-        | Rr3RpcMethod::CtlOtaFactory => Ok(rr3_reply_misroute(out, me, req.id, req.method)),
+        | Rr3RpcMethod::CtlOtaFactory
+        | Rr3RpcMethod::CtlModuleRestart => Ok(rr3_reply_misroute(out, me, req.id, req.method)),
         Rr3RpcMethod::Heartbeat => beat::rr3_beat_handle(out, ctx, me, req.id, &req.params),
         Rr3RpcMethod::Unregister => {
             // 主动退场 ≠ 崩溃：直接移出在册表，不走 restart_policy。

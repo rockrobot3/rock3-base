@@ -17,14 +17,15 @@ use super::*;
 // 执行面按职责拆出（批1212，守 ⑯ 的 400 行管理档）：接线住本册、执行住子模块。
 mod audit;
 mod logs;
+mod module;
 mod ota;
 mod reboot;
 
 /// ctl 分派表的臂签名：`(ctx, params)` 入、应答体出。只有 logs/domain.set 用
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
-/// 分派表的表型：方法变体 → 臂（十二条 ctl 方法）。
-type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 12];
+/// 分派表的表型：方法变体 → 臂（十三条 ctl 方法）。
+type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 13];
 
 /// ctl 分派表：键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
 /// 各臂判据单点在各自子模块：状态/计数/日志/OTA（含状态与恢复出厂）/重启/
@@ -56,6 +57,9 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         }),
         (Rr3RpcMethod::CtlOtaFactory, |_, p| {
             ota::rr3_ctl_ota_factory(p)
+        }),
+        (Rr3RpcMethod::CtlModuleRestart, |ctx, p| {
+            module::rr3_ctl_mod_restart(ctx, p)
         }),
     ]
 }
@@ -151,12 +155,13 @@ pub(super) fn rr3_ctl_auth_check(
     Ok(())
 }
 
-/// 写操作方法集（ota/ota.factory/reboot/domain.set）：只放行写授权身份。
+/// 写操作方法集（ota/ota.factory/module.restart/reboot/domain.set）：只放行写授权身份。
 fn rr3_ctl_is_write(method: &Rr3RpcMethod) -> bool {
     matches!(
         method,
         Rr3RpcMethod::CtlOta
             | Rr3RpcMethod::CtlOtaFactory
+            | Rr3RpcMethod::CtlModuleRestart
             | Rr3RpcMethod::CtlReboot
             | Rr3RpcMethod::CtlDomainSet
     )

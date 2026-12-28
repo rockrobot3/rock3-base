@@ -57,6 +57,8 @@ pub struct Rr3SpawnJob {
 pub enum Rr3SuperMsg {
     Boot(Box<Rr3SpawnJob>),
     Restart(Rr3RestartPlan),
+    /// 手动重启（R4-b）：杀该名当前子进程，由既有收尸→崩溃记账→到期重启链拉起。
+    RestartNow(String),
 }
 
 /// conn 线程与 watchdog 线程各持一份（`Sender` 可 clone）。发送失败只可能是
@@ -85,6 +87,12 @@ impl Rr3Supervisor {
         let name = plan.name.clone();
         if self.tx.send(Rr3SuperMsg::Restart(plan)).is_err() {
             rr3_log(&format!("supervisor 已退出，重启投递丢弃: {name}"));
+        }
+    }
+
+    pub fn rr3_restart_now(&self, name: String) {
+        if self.tx.send(Rr3SuperMsg::RestartNow(name.clone())).is_err() {
+            rr3_log(&format!("supervisor 已退出，手动重启投递丢弃: {name}"));
         }
     }
 }

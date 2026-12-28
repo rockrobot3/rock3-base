@@ -27,9 +27,9 @@ fn parses_three_methods() {
 /// 名字表覆盖全部变体：长度对齐、判别式连续（末变体下标 = 表长 - 1）
 #[test]
 fn name_table_variants() {
-    assert_eq!(RR3_RPC_NAMES.len(), 16);
+    assert_eq!(RR3_RPC_NAMES.len(), 17);
     assert_eq!(
-        Rr3RpcMethod::CtlOtaFactory as usize,
+        Rr3RpcMethod::CtlModuleRestart as usize,
         RR3_RPC_NAMES.len() - 1
     );
 }
@@ -138,6 +138,7 @@ fn parses_ctl_them() {
         "rr3.ctl.cfg",
         "rr3.ctl.ota.status",
         "rr3.ctl.ota.factory",
+        "rr3.ctl.module.restart",
     ] {
         let got = rr3_rpc_parse(&bytes(
             json!({"jsonrpc":"2.0","id":5,"method":m,"params":{}}),
