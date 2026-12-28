@@ -231,9 +231,13 @@ impl Rr3TurnPorts for Rr3ScriptPort {
         Ok(())
     }
 
-    fn verify(&mut self, _req: &Rr3VerifyReq, cancel: &Rr3CancelToken) -> Result<(), Rr3PortErr> {
+    fn verify(
+        &mut self,
+        _req: &Rr3VerifyReq,
+        cancel: &Rr3CancelToken,
+    ) -> Result<Rr3VerifyAck, Rr3PortErr> {
         let _ = self.rr3_call("verify", None, cancel)?;
-        Ok(())
+        Ok(Rr3VerifyAck::Verified)
     }
 
     fn emit(&mut self, ev: Rr3RunEvent) {

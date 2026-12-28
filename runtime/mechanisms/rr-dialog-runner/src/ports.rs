@@ -82,6 +82,13 @@ pub struct Rr3VerifyReq {
     pub acts: u8,
 }
 
+/// 效果核验回执：Verified = 已回读；Skipped = 动作由外部执行器认领、无本地回读。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3VerifyAck {
+    Verified,
+    Skipped,
+}
+
 /// 运行事件（trace/计数/历史唯一出口）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rr3RunEvent {
@@ -147,7 +154,11 @@ pub trait Rr3TurnPorts {
 
     fn actions(&mut self, acts: &[Rr3Action], cancel: &Rr3CancelToken) -> Result<(), Rr3PortErr>;
 
-    fn verify(&mut self, req: &Rr3VerifyReq, cancel: &Rr3CancelToken) -> Result<(), Rr3PortErr>;
+    fn verify(
+        &mut self,
+        req: &Rr3VerifyReq,
+        cancel: &Rr3CancelToken,
+    ) -> Result<Rr3VerifyAck, Rr3PortErr>;
 
     fn emit(&mut self, ev: Rr3RunEvent);
 

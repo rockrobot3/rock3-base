@@ -22,6 +22,27 @@ pub enum Rr3ErrKind {
     Unknown,
 }
 
+impl Rr3ErrKind {
+    /// 稳定短名（日志/历史/计数键用；与枚举顺序一一对应）。
+    pub fn name(self) -> &'static str {
+        const NAMES: [&str; 12] = [
+            "cancelled",
+            "timeout",
+            "connect",
+            "network",
+            "rate_limited",
+            "auth",
+            "client",
+            "quota",
+            "server",
+            "http_other",
+            "bad_json",
+            "unknown",
+        ];
+        NAMES[self as usize]
+    }
+}
+
 /// 结构化传输错误 → 契约错误码（N-19：host/ESP 双栈共用同一张表，超时按接口
 /// 分型；未列 kind 按接口落 ParseError/TtsUnsupported/AsrBad）。
 fn rr3_kind_code(kind: Rr3ErrKind) -> Option<rr_dialog_mech::Rr3ErrorCode> {

@@ -11,9 +11,9 @@ use crate::drive::rr3_drive;
 use crate::drive::Rr3Stop;
 #[cfg(feature = "verify")]
 use crate::ports::Rr3RunEvent;
-use crate::ports::Rr3TurnPorts;
 #[cfg(feature = "verify")]
 use crate::ports::Rr3VerifyReq;
+use crate::ports::{Rr3TurnPorts, Rr3VerifyAck};
 use crate::run::{rr3_emit_plan, rr3_feed, Rr3Ctx};
 use crate::stages::rr3_actions;
 
@@ -46,8 +46,11 @@ pub(crate) fn rr3_stage_verify<P: Rr3TurnPorts>(
         rr3_emit_plan(ports, Rr3Stage::Complete, plan.verify);
         return rr3_feed(ports, turn, cancel, Rr3TurnEvent::VerifySkipped);
     }
-    rr3_verify_run(ports, turn, cancel, trace, ctx)?;
-    rr3_feed(ports, turn, cancel, Rr3TurnEvent::VerifyOk)
+    let ack = rr3_verify_run(ports, turn, cancel, trace, ctx)?;
+    match ack {
+        Rr3VerifyAck::Verified => rr3_feed(ports, turn, cancel, Rr3TurnEvent::VerifyOk),
+        Rr3VerifyAck::Skipped => rr3_feed(ports, turn, cancel, Rr3TurnEvent::VerifySkipped),
+    }
 }
 
 #[cfg(feature = "verify")]
@@ -57,17 +60,17 @@ fn rr3_verify_run<P: Rr3TurnPorts>(
     cancel: &Rr3CancelToken,
     trace: u64,
     ctx: &mut Rr3Ctx,
-) -> Result<(), Rr3Stop> {
+) -> Result<Rr3VerifyAck, Rr3Stop> {
     let stage = Rr3Stage::Complete;
     ports.emit(Rr3RunEvent::StageStart(stage));
     let req = Rr3VerifyReq {
         trace,
         acts: ctx.acts.rr3_as_slice().len() as u8,
     };
-    rr3_drive(turn, ports, cancel, stage, false, |p, _b| {
+    let ack = rr3_drive(turn, ports, cancel, stage, false, |p, _b| {
         p.verify(&req, cancel)
     })?;
-    Ok(())
+    Ok(ack)
 }
 
 #[cfg(not(feature = "verify"))]
@@ -77,8 +80,8 @@ fn rr3_verify_run<P: Rr3TurnPorts>(
     cancel: &Rr3CancelToken,
     trace: u64,
     ctx: &mut Rr3Ctx,
-) -> Result<(), Rr3Stop> {
+) -> Result<Rr3VerifyAck, Rr3Stop> {
     let _ = (turn, cancel, trace, ctx);
     rr3_emit_plan(ports, Rr3Stage::Complete, Rr3Plan::Unsupported);
-    Ok(())
+    Ok(Rr3VerifyAck::Skipped)
 }

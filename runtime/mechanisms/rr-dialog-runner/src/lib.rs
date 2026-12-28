@@ -25,6 +25,6 @@ pub use drive::{rr3_drive, Rr3Stop};
 pub use err::{rr3_budget, rr3_map_err, RR3_BACKOFF_MS};
 pub use ports::{
     Rr3ActSet, Rr3Action, Rr3PlayAck, Rr3PortErr, Rr3RunEvent, Rr3StopAck, Rr3TurnPorts,
-    Rr3VerifyReq,
+    Rr3VerifyAck, Rr3VerifyReq,
 };
-pub use run::{rr3_run_turn, Rr3RunOutcome};
+pub use run::{rr3_run_turn, rr3_run_turn_budget, Rr3RunOutcome};

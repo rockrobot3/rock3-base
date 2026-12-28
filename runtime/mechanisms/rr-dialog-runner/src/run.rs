@@ -46,17 +46,28 @@ impl Rr3Ctx {
     }
 }
 
-/// 驱动一轮完整对话：规划 → 驱动 → 落终态。
+/// 驱动一轮完整对话：规划 → 驱动 → 落终态（契约默认总预算）。
 pub fn rr3_run_turn<P: Rr3TurnPorts>(
     ports: &mut P,
     caps: &Rr3TurnCaps,
     pcm: &[u8],
     trace: u64,
 ) -> Rr3RunOutcome {
+    rr3_run_turn_budget(ports, caps, pcm, trace, TURN_DEADLINE_MS)
+}
+
+/// 驱动一轮完整对话（总预算显式注入；生产用默认值，测试/装配可覆盖）。
+pub fn rr3_run_turn_budget<P: Rr3TurnPorts>(
+    ports: &mut P,
+    caps: &Rr3TurnCaps,
+    pcm: &[u8],
+    trace: u64,
+    budget_ms: u64,
+) -> Rr3RunOutcome {
     let plan = Rr3StagePlan::rr3_from(caps);
     let start = ports.clock_ms();
-    let mut turn = Rr3Turn::new_budget(start, TURN_DEADLINE_MS);
-    let cancel = Rr3CancelToken::new(start, TURN_DEADLINE_MS as u32);
+    let mut turn = Rr3Turn::new_budget(start, budget_ms);
+    let cancel = Rr3CancelToken::new(start, budget_ms.min(u64::from(u32::MAX)) as u32);
     let mut ctx = Rr3Ctx::new();
     let args = Rr3Args {
         caps,
