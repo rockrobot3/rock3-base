@@ -17,6 +17,7 @@ pub mod cmd;
 pub mod consts;
 pub mod host_call;
 pub mod ota;
+pub mod ota_gate;
 pub mod ports;
 pub mod request;
 pub mod response;
@@ -31,6 +32,10 @@ pub use ota::{
     rr3_hex_decode, rr3_hex_encode, rr3_ota_crc, rr3_ota_line_begin, rr3_ota_line_data,
     rr3_ota_parse, Rr3OtaReq, Rr3OtaRx, RR3_OTA_CHUNK, RR3_OTA_CMD_ABORT, RR3_OTA_CMD_END,
     RR3_OTA_CMD_REBOOT, RR3_OTA_CMD_STATUS, RR3_OTA_MAX_BYTES,
+};
+pub use ota_gate::{
+    Rr3OtaAction, Rr3OtaGate, Rr3OtaGateState, Rr3OtaHealth, RR3_OTA_CONFIRM_STABLE_MS,
+    RR3_OTA_CONFIRM_TIMEOUT_MS,
 };
 pub use request::{rr3_req_parse, Rr3PeriphRequest};
 pub use response::{rr3_bridge_decode, rr3_resp_frame};

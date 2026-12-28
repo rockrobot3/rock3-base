@@ -270,6 +270,13 @@ pub(crate) fn rr3_up_exec(
     let env_dev = rr3_up_arm(Path::new(&a.env_cfg), a.limit, &a.altcmd)
         .map_err(|(e, code)| (rr3_up_arm_err(a, active, written, &e), code))?;
     rr3_up_switch(a, active)?;
+    let rec =
+        crate::confirm_cmd::rr3_conf_record_arm(&a.env_cfg, a.slot, &c.version).map_err(|e| {
+            rr3_fail(format!(
+                "升级已切引导但写确认记录失败：{e}；修复后重试 ota-confirm"
+            ))
+        })?;
+    let _ = rec;
     Ok(rr3_up_done(a, c, active, &env_dev))
 }
 

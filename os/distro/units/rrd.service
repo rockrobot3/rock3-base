@@ -33,6 +33,9 @@ ExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%
 # 类型下生效，simple 类型会静默忽略（P2-2 实修）。
 Type=notify
 ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock --contracts /usr/lib/rockrobot3/contracts --profile /usr/lib/rockrobot3/profiles/variants/distro.toml
+# OTA 启动确认门（0.0.8 R3-b）：rrd 起来后异步起瞬态 unit（名字 ota-confirm），
+# 健康门通过且 boot_id 与升级记录匹配才执行 rollback ok；失败不阻断 rrd 启动。
+ExecStartPost=-/usr/bin/systemd-run --no-block --unit=ota-confirm --collect /usr/bin/rr3-ota-ctl ota-confirm --env /etc/fw_env.config
 # always（0.0.6 批F5b R12 与方案目标形态同批落）：reboot 自身退出也拉起；判死重启
 # 退避由 rrd 内层 watchdog/supervisor 管，systemd 这层只兜底，2s 足够
 Restart=always
