@@ -31,8 +31,10 @@ extern "C" {
     fn c_flock(fd: i32, operation: i32) -> i32;
     #[link_name = "cfmakeraw"]
     pub(super) fn c_cfmakeraw(termios_p: *mut Termios);
+    #[cfg(target_os = "macos")]
     #[link_name = "cfsetispeed"]
     pub(super) fn c_cfsetispeed(termios_p: *mut Termios, speed: SpeedT) -> i32;
+    #[cfg(target_os = "macos")]
     #[link_name = "cfsetospeed"]
     pub(super) fn c_cfsetospeed(termios_p: *mut Termios, speed: SpeedT) -> i32;
     /// `poll(2)`：nfds_t 宽度平台不同（macOS u32 / Linux u64），经 [`NfdsT`] 对表。
