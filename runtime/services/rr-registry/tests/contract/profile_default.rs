@@ -100,6 +100,7 @@ fn profile_set(root: &std::path::Path) {
             "pi4b-host-esp32s3|rig|host|pi4b-host-esp32s3|rigs/pi4b-host-esp32s3.toml".to_string(),
             "pi4b-host|rig|host|pi4b-host|rigs/pi4b-host.toml".to_string(),
             "pi4b-solo|product|host|pi4b-solo|products/pi4b-solo.toml".to_string(),
+            "rk3566-zero3|product|host|rk3566-zero3|products/rk3566-zero3.toml".to_string(),
             "spacemit-k1|reference|host|spacemit-k1|reference/spacemit-k1.toml".to_string(),
             "spacemit-k3|reference|host|spacemit-k3|reference/spacemit-k3.toml".to_string(),
         ],

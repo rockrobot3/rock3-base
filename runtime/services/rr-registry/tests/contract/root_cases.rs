@@ -195,6 +195,10 @@ pub(super) fn bindings_walk<'a>(
             "base",
             "基础层格位 {slot} 由基座内建承载，不得绑定模块"
         );
+        if provider == "firmware" {
+            bound.push((slot.as_str(), provider));
+            continue;
+        }
         let m = manifests
             .get(provider)
             .unwrap_or_else(|| panic!("bindings.{slot} 绑到不在册模块 {provider}"));

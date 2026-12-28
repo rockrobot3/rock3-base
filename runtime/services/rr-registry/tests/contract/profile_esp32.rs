@@ -101,8 +101,8 @@ fn mini_enabled(
         .expect("缺 [enabled_slots]");
     assert_eq!(
         enabled_slots.keys().map(|k| k.as_str()).collect::<Vec<_>>(),
-        vec!["rr3-act", "rr3-interact", "rr3-sense"],
-        "classic safe 启用模块面漂移（不启用 connect/brain/audio.playback）"
+        vec!["firmware"],
+        "classic safe 由固件内板侧执行面承载（R5-a：不再列 host 总线模块）"
     );
     for (module, face) in enabled_slots {
         let slots: Vec<String> = face
@@ -113,7 +113,11 @@ fn mini_enabled(
             .map(String::from)
             .collect();
         assert!(!slots.is_empty(), "{module} enabled_slots 不应为空");
-        let caps = str_list(&manifests[module.as_str()], "provides.capabilities");
+        let caps = if module == "firmware" {
+            slots.clone()
+        } else {
+            str_list(&manifests[module.as_str()], "provides.capabilities")
+        };
         for s in &slots {
             assert!(
                 caps.iter().any(|c| c == s),
@@ -237,12 +241,12 @@ fn esp32_mini_shape() {
     assert_eq!(
         bound,
         std::collections::BTreeMap::from([
-            ("act.servo", "rr3-act"),
-            ("audio.capture", "rr3-sense"),
-            ("audio.vad", "rr3-sense"),
-            ("ui.face", "rr3-interact"),
+            ("act.servo", "firmware"),
+            ("audio.capture", "firmware"),
+            ("audio.vad", "firmware"),
+            ("ui.face", "firmware"),
         ]),
-        "classic safe 四格绑定面漂移（裁剪是显式集合，N-33）"
+        "classic safe 四格由固件内承载（R5-a）"
     );
     mini_enabled(&v, &table, &manifests, &bound);
     let present = mini_present(&v, &table);
@@ -282,16 +286,16 @@ fn s3_harness(v: &toml::Value, root: &std::path::Path) {
         .and_then(toml::Value::as_table)
         .expect("esp32s3-mini 缺 [bindings]");
     for (slot, provider) in [
-        ("act.servo", "rr3-act"),
-        ("audio.capture", "rr3-sense"),
-        ("audio.playback", "rr3-interact"),
-        ("audio.vad", "rr3-sense"),
-        ("cognition.asr", "rr3-brain"),
-        ("cognition.dialog", "rr3-brain"),
-        ("cognition.llm", "rr3-brain"),
-        ("cognition.tts", "rr3-brain"),
-        ("net.wifi", "rr3-connect"),
-        ("ui.face", "rr3-interact"),
+        ("act.servo", "firmware"),
+        ("audio.capture", "firmware"),
+        ("audio.playback", "firmware"),
+        ("audio.vad", "firmware"),
+        ("cognition.asr", "firmware"),
+        ("cognition.dialog", "firmware"),
+        ("cognition.llm", "firmware"),
+        ("cognition.tts", "firmware"),
+        ("net.wifi", "firmware"),
+        ("ui.face", "firmware"),
     ] {
         assert_eq!(
             bindings.get(slot).and_then(toml::Value::as_str),
