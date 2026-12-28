@@ -303,6 +303,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rr-dialog-runner"
+version = "0.0.8"
+dependencies = [
+ "rr-cloud-proto",
+ "rr-dialog-mech",
+ "serde_json",
+]
+
+[[package]]
 name = "rr-hal"
 version = "0.0.8"
 dependencies = [

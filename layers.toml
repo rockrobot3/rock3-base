@@ -14,7 +14,7 @@
 [layers]
 protocols = ["rr-ipc", "rr-bus-api", "rr-ota", "rr-periph-proto"]
 kernel = ["rr-core", "rr-mech", "rr-bus"]
-mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-dialog-mech"]
+mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-dialog-mech", "rr-dialog-runner"]
 platform = ["rr-hal"]
 sdk = ["rr3mod", "rr-hal-api"]
 services = ["rrd", "rr-registry", "rrd-testkit"]
@@ -45,6 +45,7 @@ rr-cloud-proto = 2
 rr3mod = 3
 rr-hal = 3
 rrd-testkit = 3
+rr-dialog-runner = 3
 # 秩 4：服务总成（rr-registry 本体零依赖，秩 0——目录分组住 services
 # 是管理视图，依赖秩由本表单独定，两表解耦）。
 rrd = 4

@@ -1,0 +1,26 @@
+[package]
+name = "rr-dialog-runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "对话轮次运行器核心：阶段规划、FSM 驱动、取消/重试/deadline、错误映射（no_std+alloc，端口注入）"
+
+[lib]
+name = "rr_dialog_runner"
+path = "src/lib.rs"
+
+[features]
+default = ["cloud", "play", "act", "verify"]
+cloud = []
+play = []
+act = []
+verify = []
+
+[dependencies]
+rr-dialog-mech = { path = "../rr-dialog-mech" }
+rr-cloud-proto = { path = "../rr-cloud-proto" }
+
+[dev-dependencies]
+serde_json = { version = "1", default-features = false, features = ["alloc"] }

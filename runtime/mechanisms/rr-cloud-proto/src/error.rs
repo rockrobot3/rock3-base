@@ -125,3 +125,59 @@ impl From<String> for Rr3TransportError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rr_dialog_mech::Rr3ErrorCode;
+
+    const KINDS: [Rr3ErrKind; 12] = [
+        Rr3ErrKind::Cancelled,
+        Rr3ErrKind::Timeout,
+        Rr3ErrKind::Connect,
+        Rr3ErrKind::Network,
+        Rr3ErrKind::RateLimited,
+        Rr3ErrKind::Auth,
+        Rr3ErrKind::Client,
+        Rr3ErrKind::Quota,
+        Rr3ErrKind::Server,
+        Rr3ErrKind::HttpOther,
+        Rr3ErrKind::BadJson,
+        Rr3ErrKind::Unknown,
+    ];
+
+    #[test]
+    fn mech_code_table_locked() {
+        for k in KINDS {
+            for iface in ["asr", "llm", "tts"] {
+                let code = rr3_mech_code(iface, k);
+                assert_eq!(Rr3ErrorCode::from_name(code.name()), Some(code));
+                assert_eq!(code.retryable(), crate::policy::rr3_kind_retryable(k));
+            }
+        }
+    }
+
+    #[test]
+    fn mech_code_timeout_split() {
+        assert_eq!(
+            rr3_mech_code("asr", Rr3ErrKind::Timeout),
+            Rr3ErrorCode::AsrTimeout
+        );
+        assert_eq!(
+            rr3_mech_code("llm", Rr3ErrKind::Timeout),
+            Rr3ErrorCode::LlmTimeout
+        );
+        assert_eq!(
+            rr3_mech_code("tts", Rr3ErrKind::Timeout),
+            Rr3ErrorCode::TtsTimeout
+        );
+        assert_eq!(
+            rr3_mech_code("tts", Rr3ErrKind::Unknown),
+            Rr3ErrorCode::TtsUnsupported
+        );
+        assert_eq!(
+            rr3_mech_code("asr", Rr3ErrKind::Unknown),
+            Rr3ErrorCode::AsrBad
+        );
+    }
+}
