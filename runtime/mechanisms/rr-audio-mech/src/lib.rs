@@ -87,7 +87,7 @@ pub struct Rr3VadState {
 
 /// 整数平方根（牛顿二分）：`isqrt(x)` = ⌊√x⌋。sum_sq/n 最大约
 /// 320 × 32767² ≈ 3.4e11，u64 绰绰有余；`mid <= x / mid` 的写法避免 mid*mid 溢出。
-fn rr3_isqrt(x: u64) -> u64 {
+pub fn rr3_isqrt(x: u64) -> u64 {
     if x < 2 {
         return x;
     }
