@@ -283,6 +283,7 @@ mod tests {
         ]
     }
 
+    #[cfg(unix)]
     #[test]
     fn backup_restore_roundtrip() {
         let root = std::env::temp_dir().join(format!("rr3-cfgbak-{}", std::process::id()));
@@ -307,6 +308,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn restore_tamper_fail_closed() {
         let root = std::env::temp_dir().join(format!("rr3-cfgbak-t-{}", std::process::id()));

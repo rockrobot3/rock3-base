@@ -298,6 +298,7 @@ mod tests {
     /// 多写者并发（rrd 控制面 + 面板 + 模块共用一份审计档）：满档轮转只发生一次，
     /// 并发追加的每行都落现行档、上代归档完整保留（旧实现后到者会把先到者新建的
     /// 现行档再次轮走并删掉上代归档，丢整代审计）。
+    #[cfg(unix)]
     #[test]
     fn concurrent_rotate_keeps_all_lines() {
         use alloc::vec::Vec;

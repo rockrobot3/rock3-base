@@ -110,6 +110,7 @@ fn test_allow_regular_env() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn reject_bad_kind() {
     let tmp = TmpDir::new("kind");
