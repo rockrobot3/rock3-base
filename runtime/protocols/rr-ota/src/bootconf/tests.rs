@@ -155,6 +155,7 @@ fn verify_read_capped() {
 }
 
 /// 回读形制门（S49-434）：rename 与回读之间路径被换成符号链接，不得读穿目标冒充落盘结果。
+#[cfg(unix)]
 #[test]
 fn verify_symlink_rej() {
     let tmp = TmpDir::new("verifylink");

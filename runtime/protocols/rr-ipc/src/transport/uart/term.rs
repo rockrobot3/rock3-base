@@ -82,26 +82,26 @@ fn rr3_termios_flush(fd: i32) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 收发两侧波特率（ispeed/ospeed 同值）：先走 libc 接口，再把 Linux c_cflag
-/// 速率位与速度字段显式对齐——不同 libc/架构下 cfset* 只写其一，内核只认 c_cflag。
+/// 收发两侧波特率（ispeed/ospeed 同值）：Linux 内核只认 c_cflag 速率位，直接
+/// 清 CBAUD 后写 Bxxx 码；不写 c_ispeed/c_ospeed（glibc x86_64 会把字段值当
+/// 数值波特率走 BOTHER）。macOS 才走 BSD 的 ispeed/ospeed 字段。
 fn rr3_uart_speed(t: &mut Termios, speed: SpeedT) -> std::io::Result<()> {
-    // SAFETY：合法指针。
-    if unsafe { c_cfsetispeed(t, speed) } != 0 || unsafe { c_cfsetospeed(t, speed) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
     #[cfg(target_os = "linux")]
     {
         const CBAUD: u32 = 0o10017;
         t.c_cflag = (t.c_cflag & !CBAUD) | (speed & CBAUD);
-        t.c_ispeed = speed;
-        t.c_ospeed = speed;
+        Ok(())
     }
     #[cfg(target_os = "macos")]
     {
+        // SAFETY：合法指针；BSD termios 由 libc 写 ispeed/ospeed。
+        if unsafe { c_cfsetispeed(t, speed) } != 0 || unsafe { c_cfsetospeed(t, speed) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
         t.c_ispeed = speed;
         t.c_ospeed = speed;
+        Ok(())
     }
-    Ok(())
 }
 
 /// 撤除 fd 上的 `O_NONBLOCK` 位（开口序列收尾）：open 带 O_NONBLOCK 进场只为
