@@ -149,9 +149,9 @@ fn rr3_log_ring() -> &'static Mutex<VecDeque<String>> {
 }
 
 /// 日志环查询（`rr3.ctl.logs` 的数据源）：`prefix` 非空时只回包含该子串的行，
-/// `tail > 0` 时只回最后 tail 行（0 = 不限）。只有 `conn`（`#[cfg(unix)]`）读它，
-/// 所以本函数同样 cfg——Windows 侧无人调用，不 cfg 就是 `dead_code` 警告。
-#[cfg(unix)]
+/// `tail > 0` 时只回最后 tail 行（0 = 不限）。`conn` 仅 unix 有，测试面在
+/// Windows 也校验日志环点名，故 `cfg(any(unix, test))` 避免非测试构建 dead_code。
+#[cfg(any(unix, test))]
 pub fn rr3_log_query(prefix: &str, tail: usize) -> Vec<String> {
     rr3_log_filter(&rr3_lock(rr3_log_ring()), prefix, tail)
 }
@@ -160,7 +160,7 @@ pub fn rr3_log_query(prefix: &str, tail: usize) -> Vec<String> {
 ///
 /// `tail > 0` 时**只从环尾往回收 tail 条**再反转——旧写法先全量 `cloned()` 再
 /// `drain` 头部，大环（装配单 `log_ring_cap` 可调大）配小 tail 会白拷一遍全环。
-#[cfg(unix)]
+#[cfg(any(unix, test))]
 fn rr3_log_filter(lines: &VecDeque<String>, prefix: &str, tail: usize) -> Vec<String> {
     let hit = |line: &&String| prefix.is_empty() || line.contains(prefix);
     if tail == 0 {

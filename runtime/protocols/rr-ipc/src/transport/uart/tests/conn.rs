@@ -318,8 +318,16 @@ fn raw_fd_configure() {
     // raw：ISIG|ICANON|ECHO（两平台同低位 0x1|0x2|0x8）与 OPOST（0x1）清零
     assert_eq!(t.c_lflag & 0xB, 0, "raw 必须摘除 ISIG/ICANON/ECHO");
     assert_eq!(t.c_oflag & 0x1, 0, "raw 必须摘除 OPOST");
-    assert_eq!(t.c_ispeed as u64, B115200 as u64, "输入波特率缺省档");
-    assert_eq!(t.c_ospeed as u64, B115200 as u64, "输出波特率缺省档");
+    #[cfg(target_os = "linux")]
+    {
+        const CBAUD: u32 = 0o10017;
+        assert_eq!(t.c_cflag & CBAUD, B115200, "波特率缺省档（c_cflag 速率位）");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(t.c_ispeed, B115200, "输入波特率缺省档");
+        assert_eq!(t.c_ospeed, B115200, "输出波特率缺省档");
+    }
     assert_eq!(t.c_cc[VMIN], 1);
     assert_eq!(t.c_cc[VTIME], 0);
     let flags = unsafe { c_fcntl(fd, F_GETFL) };
