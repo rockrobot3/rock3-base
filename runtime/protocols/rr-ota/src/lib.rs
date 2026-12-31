@@ -14,6 +14,7 @@ pub mod bootconf;
 pub mod bootenv;
 pub mod sign;
 pub mod slot;
+pub mod update_index;
 
 /// 整镜像 A/B 与出厂槽位
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

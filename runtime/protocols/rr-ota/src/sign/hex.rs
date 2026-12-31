@@ -27,6 +27,11 @@ pub fn rr3_pubkey_parse(hex: &str) -> Result<[u8; 32], String> {
     rr3_hex_decode(hex, "pubkey")
 }
 
+/// 8 字节 key_id 十六进制解析（16 位小写）。
+pub fn rr3_keyid_parse(hex: &str) -> Result<[u8; 8], String> {
+    rr3_hex_decode(hex, "key_id")
+}
+
 pub(super) fn rr3_hex_decode<const N: usize>(s: &str, what: &str) -> Result<[u8; N], String> {
     if s.len() != N * 2 {
         return Err(format!(

@@ -27,6 +27,29 @@ pub fn rr3_sign(manifest: &[u8], seed: &[u8; 32]) -> [u8; 64] {
     SigningKey::from_bytes(seed).sign(manifest).to_bytes()
 }
 
+/// 对原始字节做分离式 Ed25519 验签并核对期望 key_id。
+pub fn rr3_verify_raw(
+    data: &[u8],
+    sig_hex: &str,
+    pubkey_hex: &str,
+    want_key: [u8; 8],
+) -> Result<(), String> {
+    let sig: [u8; 64] = rr3_hex_decode(sig_hex, "signature")?;
+    let pubkey: [u8; 32] = rr3_hex_decode(pubkey_hex, "pubkey")?;
+    if rr3_key_id(&pubkey) != want_key {
+        return Err(format!(
+            "key_id 不匹配（声明={}，公钥派生={}）",
+            rr3_hex_encode(&want_key),
+            rr3_hex_encode(&rr3_key_id(&pubkey))
+        ));
+    }
+    let vk =
+        VerifyingKey::from_bytes(&pubkey).map_err(|e| format!("公钥不是合法 Ed25519 点: {e}"))?;
+    let sig = Signature::from_bytes(&sig);
+    vk.verify_strict(data, &sig)
+        .map_err(|e| format!("Ed25519 验签失败: {e}"))
+}
+
 /// 验签：先严格解析 manifest，再核对 key_id，最后做 Ed25519 严格验签。
 pub fn rr3_verify_signed<'a>(
     manifest: &'a [u8],
@@ -34,20 +57,7 @@ pub fn rr3_verify_signed<'a>(
     pubkey_hex: &str,
 ) -> Result<Rr3OtaManifest<'a>, String> {
     let m = rr3_manifest_parse(manifest)?;
-    let sig: [u8; 64] = rr3_hex_decode(sig_hex, "signature")?;
-    let pubkey: [u8; 32] = rr3_hex_decode(pubkey_hex, "pubkey")?;
-    if rr3_key_id(&pubkey) != m.key_id {
-        return Err(format!(
-            "key_id 不匹配（manifest={}，公钥派生={}）",
-            rr3_hex_encode(&m.key_id),
-            rr3_hex_encode(&rr3_key_id(&pubkey))
-        ));
-    }
-    let vk =
-        VerifyingKey::from_bytes(&pubkey).map_err(|e| format!("公钥不是合法 Ed25519 点: {e}"))?;
-    let sig = Signature::from_bytes(&sig);
-    vk.verify_strict(manifest, &sig)
-        .map_err(|e| format!("Ed25519 验签失败: {e}"))?;
+    rr3_verify_raw(manifest, sig_hex, pubkey_hex, m.key_id)?;
     Ok(m)
 }
 

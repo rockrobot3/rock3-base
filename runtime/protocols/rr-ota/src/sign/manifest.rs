@@ -67,35 +67,33 @@ fn rr3_manifest_ids(
     ))
 }
 
-/// 文本形制：只收 ASCII，且不得含 CR/NUL（统一 LF 结尾）。
-fn rr3_text_check(text: &str) -> Result<(), String> {
+/// 行式文本公共形制：上限、UTF-8/ASCII、控制字符、LF 结尾、末尾无空行。
+pub(crate) fn rr3_lf_body<'a>(bytes: &'a [u8], max: usize, what: &str) -> Result<&'a str, String> {
+    if bytes.len() > max {
+        return Err(format!("{what} 过长（{} 字节 > 上限 {max}）", bytes.len()));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("{what} 不是 UTF-8: {e}"))?;
     if !text.is_ascii() {
-        return Err("manifest 只允许 ASCII".into());
+        return Err(format!("{what} 只允许 ASCII"));
     }
     if text.contains('\r') | text.contains('\0') {
-        return Err("manifest 不得含 CR/NUL（统一 LF 结尾）".into());
+        return Err(format!("{what} 不得含 CR/NUL（统一 LF 结尾）"));
     }
-    Ok(())
-}
-
-/// 字节层形制（自 [`rr3_manifest_lines`] 抽出）：上限、UTF-8/ASCII、LF 结尾、
-/// 无空行；返回去尾 LF 的正文。
-fn rr3_manifest_body(bytes: &[u8]) -> Result<&str, String> {
-    if bytes.len() > RR3_OTA_MANIFEST_MAX {
-        return Err(format!(
-            "manifest 过长（{} 字节 > 上限 {RR3_OTA_MANIFEST_MAX}）",
-            bytes.len()
-        ));
+    if text.bytes().any(|b| (b < 0x20 && b != b'\n') || b == 0x7f) {
+        return Err(format!("{what} 不得含控制字符"));
     }
-    let text = std::str::from_utf8(bytes).map_err(|e| format!("manifest 不是 UTF-8: {e}"))?;
-    rr3_text_check(text)?;
     let body = text
         .strip_suffix('\n')
-        .ok_or_else(|| "manifest 必须以 LF 结尾".to_string())?;
+        .ok_or_else(|| format!("{what} 必须以 LF 结尾"))?;
     if body.ends_with('\n') {
-        return Err("manifest 末尾不得有空行".into());
+        return Err(format!("{what} 末尾不得有空行"));
     }
     Ok(body)
+}
+
+/// manifest 字节层形制（公共 LF 形制 + manifest 上限与措辞）。
+fn rr3_manifest_body(bytes: &[u8]) -> Result<&str, String> {
+    rr3_lf_body(bytes, RR3_OTA_MANIFEST_MAX, "manifest")
 }
 
 /// 形制面：九行与首行（正文由 [`rr3_manifest_body`] 定型）。
