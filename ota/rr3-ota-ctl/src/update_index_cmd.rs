@@ -266,7 +266,9 @@ fn rr3_work<T>(
     tag: &str,
     f: impl FnOnce(&Path) -> Result<T, (String, ExitCode)>,
 ) -> Result<T, (String, ExitCode)> {
-    let dir = std::env::temp_dir().join(format!("rr3-{tag}-{}", std::process::id()));
+    static RR3_WORK_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = RR3_WORK_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rr3-{tag}-{}-{seq}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)
         .map_err(|e| rr3_fail(format!("创建临时目录 {} 失败：{e}", dir.display())))?;

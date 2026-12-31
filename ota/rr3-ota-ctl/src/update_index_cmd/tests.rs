@@ -44,9 +44,21 @@ impl Rr3TestSrv {
                     .iter()
                     .find(|(k, _)| *k == path)
                     .map(|(_, v)| v.as_slice());
-                let (head, data): (&[u8], &[u8]) = match body {
-                    Some(b) => (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", b),
-                    None => (b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n", b""),
+                let (head, data): (&[u8], &[u8]) = match path.as_str() {
+                    "redir" => (
+                        &b"HTTP/1.1 302 Found\r\nLocation: /hi.txt\r\nConnection: close\r\n\r\n"[..],
+                        &b""[..],
+                    ),
+                    "huge" => {
+                        let big = vec![b'x'; 70 * 1024];
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                        let _ = s.write_all(&big);
+                        continue;
+                    }
+                    _ => match body {
+                        Some(b) => (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", b),
+                        None => (b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n", b""),
+                    },
                 };
                 let _ = s.write_all(head);
                 let _ = s.write_all(data);
@@ -143,5 +155,50 @@ fn check_fetches_verifies_and_blocks_rollback() {
     let lo = format!("{}/lo.txt", srv.url);
     let err = rr3_cmd_update_check(&check_args(&lo, &pub_path, &state)).unwrap_err();
     assert!(err.0.contains("回退"), "{}", err.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_rejects_bad_sig_redirect_oversize_and_fork() {
+    let dir = std::env::temp_dir().join(format!("rr3-ucheck-neg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pub_path = dir.join("ota.pub");
+    let pub_hex = sign::rr3_hex_encode(&sign::rr3_pubkey(&SEED));
+    std::fs::write(&pub_path, format!("{pub_hex}\n")).unwrap();
+    let (idx7, sig7) = make_index(7);
+    let bad_sig = format!("{}00", &sig7[..sig7.len() - 2]);
+    let text_fork = String::from_utf8(idx7.clone())
+        .unwrap()
+        .replace("0.0.1", "0.0.2");
+    let sig_fork = sign::rr3_hex_encode(&rr3_index_sign(text_fork.as_bytes(), &SEED));
+    let files = vec![
+        ("hi.txt".to_string(), idx7.clone()),
+        ("hi.txt.sig".to_string(), sig7.into_bytes()),
+        ("bad.txt".to_string(), idx7.clone()),
+        ("bad.txt.sig".to_string(), bad_sig.into_bytes()),
+        ("fork.txt".to_string(), text_fork.into_bytes()),
+        ("fork.txt.sig".to_string(), sig_fork.into_bytes()),
+    ];
+    let srv = Rr3TestSrv::rr3_new(files);
+    let state = dir.join("state");
+    let hi = format!("{}/hi.txt", srv.url);
+    rr3_cmd_update_check(&check_args(&hi, &pub_path, &state)).expect("once");
+    let bad = format!("{}/bad.txt", srv.url);
+    let err = rr3_cmd_update_check(&check_args(&bad, &pub_path, &state)).unwrap_err();
+    assert!(err.0.contains("验签"), "{}", err.0);
+    let fork = format!("{}/fork.txt", srv.url);
+    let err = rr3_cmd_update_check(&check_args(&fork, &pub_path, &state)).unwrap_err();
+    assert!(err.0.contains("摘要"), "{}", err.0);
+    let redir = format!("{}/redir", srv.url);
+    let err = rr3_cmd_update_check(&check_args(&redir, &pub_path, &state)).unwrap_err();
+    assert!(
+        err.0.contains("3xx") || err.0.contains("重定向") || err.0.contains("状态"),
+        "{}",
+        err.0
+    );
+    let huge = format!("{}/huge", srv.url);
+    let err = rr3_cmd_update_check(&check_args(&huge, &pub_path, &state)).unwrap_err();
+    assert!(err.0.contains("上限") || err.0.contains("超"), "{}", err.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
