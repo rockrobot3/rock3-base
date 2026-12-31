@@ -15,12 +15,12 @@ use std::time::Duration;
 use crate::args::{rr3_fail, rr3_use};
 
 /// 在线命令统一结果型（业务/IO 错 exit 1，用法错 exit 2）。
-pub(super) type Rr3Res<T> = Result<T, (String, ExitCode)>;
+pub(crate) type Rr3Res<T> = Result<T, (String, ExitCode)>;
 
 /// 镜像下载上限（512 MiB；rootfs 镜像量级远小于此，上限是防恶意/异常响应撑盘）。
 pub(super) const RR3_FETCH_IMG_MAX: u64 = 512 * 1024 * 1024;
 /// 短文本（manifest/sig）下载上限（64 KiB；manifest 解析上限 4 KiB）。
-pub(super) const RR3_FETCH_TEXT_MAX: u64 = 64 * 1024;
+pub(crate) const RR3_FETCH_TEXT_MAX: u64 = 64 * 1024;
 /// 连接超时。
 const RR3_FETCH_CONNECT_SECS: u64 = 15;
 /// 单次读超时（流式下载按块续读）。
@@ -36,7 +36,7 @@ fn rr3_url_ok(raw: &str) -> bool {
 }
 
 /// URL 门：只收 http/https，去尾部 `/`；其余形制当场拒。
-pub(super) fn rr3_url_check(raw: &str) -> Rr3Res<String> {
+pub(crate) fn rr3_url_check(raw: &str) -> Rr3Res<String> {
     if rr3_url_ok(raw) {
         return Ok(raw.trim_end_matches('/').to_string());
     }
@@ -54,7 +54,7 @@ pub(super) fn rr3_names(platform: &str, version: &str) -> (String, String, Strin
 }
 
 /// 基址 + 文件名 → URL（基址已去尾斜杠）。
-pub(super) fn rr3_url_join(base: &str, name: &str) -> String {
+pub(crate) fn rr3_url_join(base: &str, name: &str) -> String {
     format!("{base}/{name}")
 }
 
@@ -69,7 +69,7 @@ fn rr3_part_path(dst: &Path) -> PathBuf {
 ///
 /// `redirects(0)`：host 允许表只校验首跳 URL；跟随 3xx 会把请求发往表外主机
 /// （允许表绕过 / SSRF）。3xx 由 [`rr3_http_open`] 点名拒绝。
-pub(super) fn rr3_agent() -> ureq::Agent {
+pub(crate) fn rr3_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(Duration::from_secs(RR3_FETCH_CONNECT_SECS))
@@ -178,7 +178,7 @@ fn rr3_http_commit(mut part: Rr3Part, file: File, dst: &Path, total: u64) -> Rr3
 }
 
 /// 流式下载单个文件到 `dst`：非 200 / 超上限 / 传输失败均显式回错并删 `.part`。
-pub(super) fn rr3_http_get(agent: &ureq::Agent, url: &str, dst: &Path, max: u64) -> Rr3Res<u64> {
+pub(crate) fn rr3_http_get(agent: &ureq::Agent, url: &str, dst: &Path, max: u64) -> Rr3Res<u64> {
     let resp = rr3_http_open(agent, url, max)?;
     let (part, mut file) = Rr3Part::rr3_create(dst)?;
     let mut reader = resp.into_reader().take(max + 1);

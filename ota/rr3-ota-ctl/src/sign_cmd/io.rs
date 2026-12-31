@@ -81,7 +81,7 @@ pub(super) fn rr3_key_open(path: &Path) -> Result<std::fs::File, (String, ExitCo
 /// 文本小文件上界：种子 64 字节、公钥 64 字节、签名 128 字节，4096 足够且防 OOM。
 const RR3_TEXT_FILE_MAX: u64 = 4096;
 
-pub(super) fn rr3_read_trimmed(path: &Path, what: &str) -> Result<String, (String, ExitCode)> {
+pub(crate) fn rr3_read_trimmed(path: &Path, what: &str) -> Result<String, (String, ExitCode)> {
     let bytes = rr3_read_capped(path, what, RR3_TEXT_FILE_MAX)?;
     String::from_utf8(bytes)
         .map(|s| s.trim().to_string())

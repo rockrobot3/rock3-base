@@ -20,6 +20,10 @@ pub(crate) const RR3_USAGE: &str = "\
   rr3-ota-ctl index-gen --channel <通道> --serial <递增序号> --generated-unix <秒>
                        --min-supported <版本> --key-file <种子文件>
                        --body <目标行文件> --out <索引文件> --sig-out <签名文件>
+  rr3-ota-ctl update-check --index-url <索引URL> --channel <通道>
+                      --platform <平台> --board <板型> --current-version <版本>
+                      (--pub <公钥文件> | --pub-dir <公钥目录>)
+                      [--state-dir <目录>] [--mode check]
   rr3-ota-ctl verify --manifest <manifest> --sig <签名文件>
                       (--pub <公钥文件> | --pub-dir <公钥目录>)
                       [--image <镜像>] [--platform <平台>] [--board <板型>]
@@ -55,6 +59,7 @@ pub(crate) const RR3_USAGE: &str = "\
   manifest      生成严格行式 manifest（sha256/bytes/key_id 由工具计算）
   sign          对 manifest 原始字节做 Ed25519 签名
   index-gen     由目标行文件生成规范化更新索引 v1 并分离式签名落盘
+  update-check  拉索引验签+serial 防回滚+选目标比版本，输出 action= 稳定行
   verify        严格验签 + 目标兼容 + 镜像摘要核对（不写槽位）
   install       验签通过后原子装到普通文件 staging 目标（块设备槽位走 upgrade）
   upgrade       验签→写对侧槽+回读→上膛回滚链→切引导配置（M6 标准序，需 --confirm）
@@ -112,6 +117,24 @@ pub(crate) fn rr3_opt_arg(args: &[String], flag: &str) -> Result<Option<String>,
         found = Some(v);
     }
     Ok(found.cloned())
+}
+
+/// 严格成对参数门：必须 `--键 值` 成对、键在允许表内且值不得以 `--` 开头。
+pub(crate) fn rr3_pairs_check(
+    args: &[String],
+    flags: &[&str],
+    cmd: &str,
+) -> Result<(), (String, ExitCode)> {
+    if args.len() % 2 != 0 {
+        return Err(rr3_use(format!("{cmd} 参数必须为 --键 值 成对")));
+    }
+    for pair in args.chunks(2) {
+        let bad = !flags.contains(&pair[0].as_str()) || pair[1].starts_with("--");
+        if bad {
+            return Err(rr3_use(format!("{cmd} 非法参数：{:?}", pair)));
+        }
+    }
+    Ok(())
 }
 
 /// 布尔开关：出现即真（重复出现不另计）。

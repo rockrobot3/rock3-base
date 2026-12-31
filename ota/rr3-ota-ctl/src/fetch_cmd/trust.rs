@@ -15,7 +15,7 @@ use crate::args::rr3_fail;
 use super::http::Rr3Res;
 
 /// 在线命令信任表（装配数据注入；测试构建放行本地回环 http 与临时目录）。
-pub(super) struct Rr3FetchTrust {
+pub(crate) struct Rr3FetchTrust {
     pub(super) hosts: Vec<String>,
     pub(super) allow_http: bool,
     pub(super) key_dirs: Vec<PathBuf>,
@@ -24,7 +24,7 @@ pub(super) struct Rr3FetchTrust {
 
 impl Rr3FetchTrust {
     /// 装载信任表：测试构建用固定本地夹具，生产面只读装配环境变量。
-    pub(super) fn rr3_load() -> Self {
+    pub(crate) fn rr3_load() -> Self {
         #[cfg(test)]
         {
             Self {
@@ -68,7 +68,7 @@ impl Rr3FetchTrust {
     }
 
     /// URL：scheme 白名单（生产面只收 https；显式装配开关下仅放行回环 http）+ host 允许表。
-    pub(super) fn rr3_url_chk(&self, raw: &str) -> Rr3Res<String> {
+    pub(crate) fn rr3_url_chk(&self, raw: &str) -> Rr3Res<String> {
         let (rest, is_http) = rr3_url_split(raw, self.allow_http)?;
         let host =
             rr3_url_host(rest).ok_or_else(|| rr3_fail(format!("--url 缺合法 host：{raw}")))?;
@@ -99,7 +99,7 @@ impl Rr3FetchTrust {
     /// 公钥路径：词法拒 `..` → 解析符号链接 → 受控密钥目录 + 对象自身形制校验；
     /// 返回**解析后真身**（S49-437）——后续验签读公钥须与门校验同一路径（按原始路径
     /// 读会在符号链接上被 O_NOFOLLOW 拒，与门放行自相矛盾）。
-    pub(super) fn rr3_key_chk(&self, key: &str, path: &Path) -> Rr3Res<PathBuf> {
+    pub(crate) fn rr3_key_chk(&self, key: &str, path: &Path) -> Rr3Res<PathBuf> {
         let raw = path.to_string_lossy();
         if rr3_key_path_bad(&raw, path) {
             return Err(rr3_fail(format!(

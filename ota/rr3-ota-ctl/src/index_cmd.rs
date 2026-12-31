@@ -14,7 +14,7 @@ use rr_ota::update_index::{
     RR3_INDEX_MAX,
 };
 
-use crate::args::{rr3_fail, rr3_req_arg, rr3_use};
+use crate::args::{rr3_fail, rr3_pairs_check, rr3_req_arg, rr3_use};
 use crate::sign_cmd::io;
 
 const GEN_FLAGS: [&str; 8] = [
@@ -37,19 +37,6 @@ struct Rr3GenArgs {
     body: PathBuf,
     out: PathBuf,
     sig_out: PathBuf,
-}
-
-fn rr3_pairs_ok(args: &[String]) -> Result<(), (String, ExitCode)> {
-    if args.len() % 2 != 0 {
-        return Err(rr3_use("index-gen 参数必须为 --键 值 成对".into()));
-    }
-    for pair in args.chunks(2) {
-        let bad = !GEN_FLAGS.contains(&pair[0].as_str()) || pair[1].starts_with("--");
-        if bad {
-            return Err(rr3_use(format!("index-gen 非法参数：{:?}", pair)));
-        }
-    }
-    Ok(())
 }
 
 fn rr3_num_arg(args: &[String], flag: &str) -> Result<u64, (String, ExitCode)> {
@@ -98,7 +85,7 @@ fn rr3_gen_text(args: &[String]) -> Result<[String; 4], (String, ExitCode)> {
 }
 
 fn rr3_gen_args(args: &[String]) -> Result<Rr3GenArgs, (String, ExitCode)> {
-    rr3_pairs_ok(args)?;
+    rr3_pairs_check(args, &GEN_FLAGS, "index-gen")?;
     let (out, sig_out) = rr3_gen_path(args)?;
     let (serial, generated_unix) = rr3_gen_nums(args)?;
     let [channel, min_supported, key, body] = rr3_gen_text(args)?;

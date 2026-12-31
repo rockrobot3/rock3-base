@@ -29,6 +29,20 @@ fn parse_err(lines: &str) -> String {
 }
 
 #[test]
+fn state_roundtrip_and_parse_errors() {
+    use crate::update_index::{rr3_state_parse, rr3_state_render};
+    let st = Rr3IndexState {
+        serial: 7,
+        sha256: [0xab; 32],
+    };
+    let text = rr3_state_render("stable", &st);
+    assert_eq!(rr3_state_parse(text.as_bytes(), "stable").unwrap(), st);
+    assert!(rr3_state_parse(text.as_bytes(), "beta").is_err());
+    assert!(rr3_state_parse(b"rock3-index-state v1\nchannel stable\n", "stable").is_err());
+    assert!(rr3_state_parse(text.replace("sha256", "sha").as_bytes(), "stable").is_err());
+}
+
+#[test]
 fn parse_and_render_roundtrip() {
     let text = sample(KID);
     let idx = rr3_index_parse(text.as_bytes(), "stable", &HOSTS).unwrap();

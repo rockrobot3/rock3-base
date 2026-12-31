@@ -23,8 +23,8 @@ use crate::upgrade_cmd::{
     rr3_up_active, rr3_up_args, rr3_up_conf, rr3_up_confirm, rr3_up_exec, Rr3UpArgs,
 };
 
-mod http;
-mod trust;
+pub(crate) mod http;
+pub(crate) mod trust;
 use http::*;
 use trust::Rr3FetchTrust;
 

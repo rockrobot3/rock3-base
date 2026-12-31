@@ -27,6 +27,11 @@ pub fn rr3_pubkey_parse(hex: &str) -> Result<[u8; 32], String> {
     rr3_hex_decode(hex, "pubkey")
 }
 
+/// 32 字节 SHA-256 摘要十六进制解析（必须 64 位小写十六进制）。
+pub fn rr3_digest_parse(hex: &str) -> Result<[u8; 32], String> {
+    rr3_hex_decode(hex, "sha256")
+}
+
 /// 8 字节 key_id 十六进制解析（16 位小写）。
 pub fn rr3_keyid_parse(hex: &str) -> Result<[u8; 8], String> {
     rr3_hex_decode(hex, "key_id")

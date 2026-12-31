@@ -380,10 +380,12 @@ pub fn rr3_index_parse<'a>(
 }
 
 mod ops;
+mod state;
 pub use ops::{
     rr3_index_accept, rr3_index_digest, rr3_index_find, rr3_index_render, rr3_index_sign,
     rr3_index_verify,
 };
+pub use state::{rr3_state_parse, rr3_state_render, RR3_STATE_HEADER, RR3_STATE_MAX};
 
 #[cfg(test)]
 mod tests;

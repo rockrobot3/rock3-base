@@ -22,7 +22,8 @@ pub use crypto::{
     rr3_key_id, rr3_manifest_expect, rr3_pubkey, rr3_sign, rr3_verify_raw, rr3_verify_signed,
 };
 pub use hex::{
-    rr3_hex_encode, rr3_keyid_parse, rr3_pubkey_parse, rr3_seed_parse, rr3_signature_parse,
+    rr3_digest_parse, rr3_hex_encode, rr3_keyid_parse, rr3_pubkey_parse, rr3_seed_parse,
+    rr3_signature_parse,
 };
 pub use image::{rr3_image_check, rr3_image_digest};
 pub(crate) use manifest::{rr3_lf_body, rr3_u64_parse};
