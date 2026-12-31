@@ -14,11 +14,11 @@ const HOSTS: [&str; 3] = [
 fn sample(kid: &str) -> String {
     format!(
         "{RR3_INDEX_HEADER}\n\
-channel=stable\n\
-serial=7\n\
-generated_unix=1798600000\n\
-min_supported=0.0.1\n\
-key_id={kid}\n\
+channel stable\n\
+serial 7\n\
+generated_unix 1798600000\n\
+min_supported 0.0.1\n\
+key_id {kid}\n\
 target rk3566 radxa-zero3 0.0.8 https://rockrobot3.spharx.cn/updates/rk3566/\n\
 target host-distro host-distro 0.0.8 https://rockrobot3.spharx.cn/updates/host/\n\
 mirror rk3566 radxa-zero3 https://github.com/spharx/rock3-releases/releases/download/v0.0.8/\n\
@@ -51,16 +51,16 @@ fn parse_and_render_roundtrip() {
 fn reject_malformed_lines() {
     let bads: Vec<String> = vec![
         sample(KID).replacen(RR3_INDEX_HEADER, "rock3-update-index v2", 1),
-        sample(KID).replace("channel=stable", "channel=beta"),
-        sample(KID).replace("serial=7", "serial=07"),
-        sample(KID).replace("serial=7", "serial=-1"),
-        sample(KID).replace("min_supported=0.0.1", "min_supported=v1"),
+        sample(KID).replace("channel stable", "channel beta"),
+        sample(KID).replace("serial 7", "serial 07"),
+        sample(KID).replace("serial 7", "serial -1"),
+        sample(KID).replace("min_supported 0.0.1", "min_supported v1"),
         sample(KID).replace(KID, "ABCDEF0123456789"),
         format!("{}\nunknown a b\n", sample(KID).trim_end()),
         sample(KID).replace("target rk3566 radxa-zero3", "target RK3566 radxa-zero3"),
         sample(KID).replace("target rk3566 radxa-zero3 ", ""),
-        sample(KID).replace("channel=stable", "channel=stable=1"),
-        sample(KID).replace("generated_unix=1798600000\n", ""),
+        sample(KID).replace("channel stable", "channel stable=1"),
+        sample(KID).replace("generated_unix 1798600000\n", ""),
         sample(KID).replace('\n', "\r\n"),
         sample(KID).replace("pause host-distro host-distro manual\n", "pause host-distro host-distro manual\ntarget pi4b pi4b-board 0.0.8 https://rockrobot3.spharx.cn/\n"),
         sample(KID).replace("mirror rk3566 radxa-zero3 https://github.com/spharx/rock3-releases/releases/download/v0.0.8/\n", "mirror rk3566 radxa-zero3 https://github.com/spharx/rock3-releases/releases/download/v0.0.8/\nmirror rk3566 radxa-zero3 https://github.com/spharx/rock3-releases/releases/download/v0.0.8/\n"),
@@ -75,7 +75,7 @@ fn reject_malformed_lines() {
         );
     }
     assert_eq!(
-        parse_err(&sample(KID).replace("channel=stable", "channel=beta")),
+        parse_err(&sample(KID).replace("channel stable", "channel beta")),
         "索引 channel 不匹配或非法: \"beta\""
     );
 }

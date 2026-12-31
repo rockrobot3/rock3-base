@@ -82,13 +82,11 @@ struct Rr3IndexMeta<'a> {
 }
 
 fn rr3_kv<'a>(line: &'a str, want: &str) -> Result<&'a str, String> {
-    let (k, v) = line
-        .split_once('=')
-        .ok_or_else(|| format!("索引元数据行缺 '=': {line:?}"))?;
-    if k != want || v.is_empty() || v.contains('=') {
+    let p: Vec<&str> = line.split(' ').collect();
+    if p.len() != 2 || p[0] != want || p[1].is_empty() {
         return Err(format!("索引元数据字段非法：期望 {want:?}，实得 {line:?}"));
     }
-    Ok(v)
+    Ok(p[1])
 }
 
 fn rr3_meta_parse<'a>(lines: &[&'a str], want_channel: &str) -> Result<Rr3IndexMeta<'a>, String> {
@@ -323,11 +321,11 @@ pub fn rr3_index_parse<'a>(
 pub fn rr3_index_render(idx: &Rr3UpdateIndex<'_>) -> String {
     let mut out = String::with_capacity(512);
     let _ = writeln!(out, "{RR3_INDEX_HEADER}");
-    let _ = writeln!(out, "channel={}", idx.channel);
-    let _ = writeln!(out, "serial={}", idx.serial);
-    let _ = writeln!(out, "generated_unix={}", idx.generated_unix);
-    let _ = writeln!(out, "min_supported={}", idx.min_supported);
-    let _ = writeln!(out, "key_id={}", rr3_hex_encode(&idx.key_id));
+    let _ = writeln!(out, "channel {}", idx.channel);
+    let _ = writeln!(out, "serial {}", idx.serial);
+    let _ = writeln!(out, "generated_unix {}", idx.generated_unix);
+    let _ = writeln!(out, "min_supported {}", idx.min_supported);
+    let _ = writeln!(out, "key_id {}", rr3_hex_encode(&idx.key_id));
     for t in &idx.targets {
         let _ = writeln!(
             out,
