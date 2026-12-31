@@ -264,7 +264,10 @@ fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> 
 pub fn rr3_truth_set(p: &Rr3Profile, profile_rel: &str, machine: &str) -> Rr3RuntimeTruthSet {
     Rr3RuntimeTruthSet {
         files: rr3_truth_names(&rr3_member_rel(profile_rel), &p.platform_chip, machine),
-        dirs: vec!["rock3-hardware/machines/axis".to_string()],
+        dirs: vec![
+            "rock3-hardware/machines/axis".to_string(),
+            "rock3-contracts/deploy".to_string(),
+        ],
     }
 }
 

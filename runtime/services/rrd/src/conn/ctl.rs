@@ -25,7 +25,7 @@ mod reboot;
 /// params，其余臂忽略它以统一表型（臂内语义仍单点在各自函数）。
 type Rr3CtlArm = fn(&Rr3ConnCtx, &Value) -> Result<Value, (Rr3StatusCode, String)>;
 /// 分派表的表型：方法变体 → 臂（十三条 ctl 方法）。
-type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 13];
+type Rr3CtlTable = [(Rr3RpcMethod, Rr3CtlArm); 14];
 
 /// ctl 分派表：键 = 方法变体（成员与 [`Rr3RpcMethod::is_ctl`] 白名单同源）。
 /// 各臂判据单点在各自子模块：状态/计数/日志/OTA（含状态与恢复出厂）/重启/
@@ -61,6 +61,7 @@ fn rr3_ctl_arms() -> Rr3CtlTable {
         (Rr3RpcMethod::CtlModuleRestart, |ctx, p| {
             module::rr3_ctl_mod_restart(ctx, p)
         }),
+        (Rr3RpcMethod::CtlOtaCheck, |_, p| ota::rr3_ctl_ota_check(p)),
     ]
 }
 

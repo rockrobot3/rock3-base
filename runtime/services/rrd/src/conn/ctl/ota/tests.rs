@@ -6,9 +6,11 @@ use super::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-struct TrustFix {
+mod idx;
+
+pub(super) struct TrustFix {
     root: PathBuf,
-    trust: Rr3OtaTrust,
+    pub(super) trust: Rr3OtaTrust,
 }
 
 impl TrustFix {
@@ -50,7 +52,7 @@ impl TrustFix {
         })
     }
 
-    fn p(&self, rel: &str) -> String {
+    pub(super) fn p(&self, rel: &str) -> String {
         self.root.join(rel).to_string_lossy().into_owned()
     }
 }

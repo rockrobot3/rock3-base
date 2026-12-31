@@ -47,7 +47,10 @@ fn runtime_set_pinned() {
             "rock3-hardware/machines/distro.toml",
         ]
     );
-    assert_eq!(t.dirs, vec!["rock3-hardware/machines/axis"]);
+    assert_eq!(
+        t.dirs,
+        vec!["rock3-hardware/machines/axis", "rock3-contracts/deploy"]
+    );
     let rtos = rr3_profile_parse(include_str!(
         "../../../../../../rock3-profiles/variants/esp32-mini.toml"
     ))
@@ -62,7 +65,10 @@ fn runtime_set_pinned() {
             .contains(&"rock3-hardware/soc/esp32.toml".to_string()),
         "chip 选册成员随装配单 [platform].chip 变（esp32-mini → esp32）"
     );
-    assert_eq!(t2.dirs, vec!["rock3-hardware/machines/axis"]);
+    assert_eq!(
+        t2.dirs,
+        vec!["rock3-hardware/machines/axis", "rock3-contracts/deploy"]
+    );
 }
 
 /// 缺顶层 `machine` 键必须明确报错（不得静默回落装配单文件名 stem）。

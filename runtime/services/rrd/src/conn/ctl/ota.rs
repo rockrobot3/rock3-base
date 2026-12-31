@@ -13,7 +13,9 @@
 use super::super::*;
 use std::process::{Command, Output};
 
+mod check;
 mod factory;
+mod index;
 mod status;
 mod trust;
 use trust::Rr3OtaTrust;
@@ -28,9 +30,16 @@ pub(super) fn rr3_ctl_ota_factory(params: &Value) -> Rr3OtaRes<Value> {
     factory::rr3_ctl_ota_factory(params)
 }
 
+/// `ctl.ota_check` 入口（U2 ota_check）：更新检查读面，判据在 check 子模块。
+pub(super) fn rr3_ctl_ota_check(params: &Value) -> Rr3OtaRes<Value> {
+    check::rr3_ctl_ota_check(params)
+}
+
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。
-const RR3_OTA_KEYS: [&str; 17] = [
+const RR3_OTA_KEYS: [&str; 19] = [
     "url",
+    "index_url",
+    "channel",
     "platform",
     "board",
     "version",
@@ -228,8 +237,11 @@ fn rr3_ota_limit(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
     Ok(())
 }
 
-/// 拼装 `rr3-ota-ctl online-upgrade` 参数（全部来自已校验参数面与注入信任表）。
+/// 拼装 `rr3-ota-ctl online-upgrade` 参数（显式模式或索引模式，全部来自已校验参数面与信任表）。
 fn rr3_ota_args_with(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
+    if index::rr3_ota_idx_mode(params) {
+        return index::rr3_ota_idx_args(params, trust);
+    }
     let mut args = vec!["online-upgrade".to_string()];
     args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ, trust)?);
     rr3_ota_down(&mut args, params, trust)?;
@@ -305,7 +317,12 @@ fn rr3_ota_reply(out: Output) -> Rr3OtaRes<Value> {
 
 /// 发起日志（只记 host 与关键字段，不记 URL 查询串/凭据）。
 fn rr3_ota_log_start(params: &Value) {
-    let host = rr3_ota_url_host(params.get("url").and_then(Value::as_str).unwrap_or(""));
+    let raw = params
+        .get("url")
+        .or_else(|| params.get("index_url"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let host = rr3_ota_url_host(raw);
     let field = |k: &str| {
         params
             .get(k)

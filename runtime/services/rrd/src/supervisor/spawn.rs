@@ -246,7 +246,7 @@ fn rr3_unit_stderr(bus_path: &Path, name: &str, attempt: u32) -> Stdio {
 ///   前缀表与 host 允许表；缺表即空表 fail-closed 拒——不转发等于升级永远被拒）；
 /// - RR3_PANEL_TOKEN：面板鉴权令牌（S04，rr3-interact 消费；缺省全拒 401，不转发等于
 ///   生产面板不可用。仅转发给同 UID 受信模块面，属最小可用面）。
-const RR3_SPAWN_ENV_ALLOW: [&str; 49] = [
+const RR3_SPAWN_ENV_ALLOW: [&str; 53] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -296,6 +296,10 @@ const RR3_SPAWN_ENV_ALLOW: [&str; 49] = [
     "RR3_OTA_TRUST_HOSTS",
     "RR3_PANEL_TOKEN",
     "RR3_PANEL_TOKEN_FILE",
+    "RR3_OTA_INDEX_URL",
+    "RR3_OTA_CHANNEL",
+    "RR3_OTA_UPDATE_MODE",
+    "RR3_OTA_CHECK_PERIOD_S",
 ];
 
 /// 白名单转发：只把显式点名的变量从 rrd 环境原样带进子进程；其余一律缺席。

@@ -122,6 +122,19 @@ pub fn rr3_contracts_snap() -> Option<Rr3ContractsSnapshot> {
         .clone()
 }
 
+/// 当前契约目录（boot 记账快照首册路径反推）：`--manifest` 调试路径未定格即 None。
+/// 消费方（如 `ctl.ota_check` 读 `deploy/ota-targets.toml`）取打包/装机同一目录，
+/// 不另拼第二份路径。
+pub fn rr3_contracts_dir() -> Option<std::path::PathBuf> {
+    let snap = rr3_contracts_snap()?;
+    snap.entries
+        .first()?
+        .path
+        .parent()?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
+
 /// 对一份契约目录记账四册 + 真值集七成员（基-40 件一②）：逐条读 + sha256。
 /// 任何一册读不到 / 不可读即 Err——调用点是 boot 装载链验收之后，这些文件刚被
 /// 装载面读过一遍（真值集成员判据 = "装载期读的文件"），这里再读失败是文件

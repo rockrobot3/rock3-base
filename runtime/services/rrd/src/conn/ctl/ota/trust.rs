@@ -60,7 +60,7 @@ impl Rr3OtaTrust {
             return self.rr3_path_chk(key, val, d).map(|_| ());
         }
         match key {
-            "url" => self.rr3_url_chk(val),
+            "url" | "index_url" => self.rr3_url_chk(key, val),
             "pub" | "pub_dir" => self.rr3_key_chk(key, val),
             _ => rr3_text_chk(key, val),
         }
@@ -114,31 +114,31 @@ impl Rr3OtaTrust {
         Ok(())
     }
 
-    /// URL：只收 https，host 必须在装配数据允许表内。
-    fn rr3_url_chk(&self, raw: &str) -> Rr3OtaRes<()> {
+    /// URL：只收 https，host 必须在装配数据允许表内（`url`/`index_url` 共用同一判据）。
+    fn rr3_url_chk(&self, key: &str, raw: &str) -> Rr3OtaRes<()> {
         let Some(rest) = raw.strip_prefix("https://") else {
             return Err(rr3_ota_err(format!(
-                "ota 参数 url 只收 https://（拒 http:// 等其它 scheme，收到 {raw}）"
+                "ota 参数 {key} 只收 https://（拒 http:// 等其它 scheme，收到 {raw}）"
             )));
         };
         if rest
             .bytes()
             .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
         {
-            return Err(rr3_ota_err("ota 参数 url 不得含空白或控制字符"));
+            return Err(rr3_ota_err(format!("ota 参数 {key} 不得含空白或控制字符")));
         }
         let host = rr3_url_host(rest)
-            .ok_or_else(|| rr3_ota_err(format!("ota 参数 url 缺合法 host（收到 {raw}）")))?;
+            .ok_or_else(|| rr3_ota_err(format!("ota 参数 {key} 缺合法 host（收到 {raw}）")))?;
         if self.hosts.is_empty() {
-            return Err(rr3_ota_err(
-                "ota 参数 url 的 host 允许表为空（装配数据未注入，fail-closed 拒）",
-            ));
+            return Err(rr3_ota_err(format!(
+                "ota 参数 {key} 的 host 允许表为空（装配数据未注入，fail-closed 拒）"
+            )));
         }
         if self.hosts.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
             return Ok(());
         }
         Err(rr3_ota_err(format!(
-            "ota 参数 url host {host} 不在装配数据 host 允许表内"
+            "ota 参数 {key} host {host} 不在装配数据 host 允许表内"
         )))
     }
 }
