@@ -42,15 +42,25 @@ const CHECK_REQ: [(&str, &str); 5] = [
     ),
 ];
 
-struct Rr3CheckArgs {
-    index_url: String,
-    channel: String,
-    platform: String,
-    board: String,
-    current: String,
-    pubkey: Option<PathBuf>,
-    pub_dir: Option<PathBuf>,
-    state_dir: PathBuf,
+pub(crate) struct Rr3CheckArgs {
+    pub(crate) index_url: String,
+    pub(crate) channel: String,
+    pub(crate) platform: String,
+    pub(crate) board: String,
+    pub(crate) current: String,
+    pub(crate) pubkey: Option<PathBuf>,
+    pub(crate) pub_dir: Option<PathBuf>,
+    pub(crate) state_dir: PathBuf,
+}
+
+/// 索引模式解析结果（供 `online-upgrade --index-url/--channel` 复用）。
+pub(crate) struct Rr3IndexHit {
+    pub(crate) action: &'static str,
+    pub(crate) version: String,
+    pub(crate) base_url: String,
+    pub(crate) reason: String,
+    pub(crate) min_supported: String,
+    pub(crate) serial: u64,
 }
 
 fn rr3_check_req(args: &[String]) -> Result<[String; 5], (String, ExitCode)> {
@@ -113,8 +123,8 @@ fn rr3_state_dir(args: &[String]) -> Result<PathBuf, (String, ExitCode)> {
     Ok(base)
 }
 
-fn rr3_check_args(args: &[String]) -> Result<Rr3CheckArgs, (String, ExitCode)> {
-    let [index_url, channel, platform, board, current] = rr3_check_parse(args)?;
+fn rr3_assemble(req: [String; 5], args: &[String]) -> Result<Rr3CheckArgs, (String, ExitCode)> {
+    let [index_url, channel, platform, board, current] = req;
     let trust = Rr3FetchTrust::rr3_load();
     let index_url = trust.rr3_url_chk(&index_url)?;
     let (pubkey, pub_dir) = rr3_check_keys(args, &trust)?;
@@ -129,6 +139,18 @@ fn rr3_check_args(args: &[String]) -> Result<Rr3CheckArgs, (String, ExitCode)> {
         pub_dir,
         state_dir,
     })
+}
+
+fn rr3_check_args(args: &[String]) -> Result<Rr3CheckArgs, (String, ExitCode)> {
+    let req = rr3_check_parse(args)?;
+    rr3_assemble(req, args)
+}
+
+/// 索引模式参数装配（`online-upgrade` 的其余升级参数不参与成对门）。
+pub(crate) fn rr3_args_online(args: &[String]) -> Result<Rr3CheckArgs, (String, ExitCode)> {
+    let req = rr3_check_req(args)?;
+    rr3_check_shape(&req)?;
+    rr3_assemble(req, args)
 }
 
 fn rr3_fetch_idx(a: &Rr3CheckArgs, dir: &Path) -> Result<(Vec<u8>, String), (String, ExitCode)> {
@@ -240,6 +262,19 @@ fn rr3_decide<'a>(idx: &'a Rr3UpdateIndex<'a>, a: &Rr3CheckArgs) -> (&'static st
     rr3_verdict(&a.current, t.version, withdrawn)
 }
 
+fn rr3_work<T>(
+    tag: &str,
+    f: impl FnOnce(&Path) -> Result<T, (String, ExitCode)>,
+) -> Result<T, (String, ExitCode)> {
+    let dir = std::env::temp_dir().join(format!("rr3-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| rr3_fail(format!("创建临时目录 {} 失败：{e}", dir.display())))?;
+    let out = f(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
 fn rr3_check_line(
     action: &str,
     a: &Rr3CheckArgs,
@@ -270,16 +305,34 @@ fn rr3_run_check(a: &Rr3CheckArgs, dir: &Path) -> Result<String, (String, ExitCo
     ))
 }
 
+fn rr3_resolve_hit(a: &Rr3CheckArgs, dir: &Path) -> Result<Rr3IndexHit, (String, ExitCode)> {
+    let bytes = rr3_verify_index(a, dir)?;
+    let idx = rr3_index_parse(&bytes, &a.channel, &RR3_INDEX_HOSTS).map_err(rr3_fail)?;
+    rr3_state_commit(a, &bytes, idx.serial)?;
+    let (action, latest, reason) = rr3_decide(&idx, a);
+    let base_url = rr3_index_find(&idx, &a.platform, &a.board)
+        .map(|t| t.base_url.to_string())
+        .unwrap_or_default();
+    Ok(Rr3IndexHit {
+        action,
+        version: latest,
+        base_url,
+        reason,
+        min_supported: idx.min_supported.to_string(),
+        serial: idx.serial,
+    })
+}
+
 /// update-check：校验参数 → 下载验签 → serial 防回滚 → 目标判定输出稳定行。
 pub(crate) fn rr3_cmd_update_check(args: &[String]) -> Result<String, (String, ExitCode)> {
     let a = rr3_check_args(args)?;
-    let dir = std::env::temp_dir().join(format!("rr3-update-check-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| rr3_fail(format!("创建临时目录 {} 失败：{e}", dir.display())))?;
-    let out = rr3_run_check(&a, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
-    out
+    rr3_work("update-check", |dir| rr3_run_check(&a, dir))
+}
+
+/// 索引模式查询：供 online-upgrade 取目标版本/基址并更新 serial 状态。
+pub(crate) fn rr3_query_hit(args: &[String]) -> Result<Rr3IndexHit, (String, ExitCode)> {
+    let a = rr3_args_online(args)?;
+    rr3_work("index-query", |dir| rr3_resolve_hit(&a, dir))
 }
 
 #[cfg(test)]

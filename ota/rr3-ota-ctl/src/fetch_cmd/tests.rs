@@ -389,4 +389,5 @@ fn upgrade_bad_dir() {
     assert!(msg.contains("--out-dir"), "拒因: {msg}");
 }
 
+mod index_mode;
 mod url;

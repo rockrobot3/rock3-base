@@ -19,6 +19,7 @@ use rr_ota::sign;
 
 use crate::args::{rr3_fail, rr3_flag, rr3_opt_use, rr3_req_arg, rr3_use};
 use crate::sign_cmd::{rr3_check_pkg, rr3_downgrade_ok, rr3_key_src, Rr3Checked, Rr3VerifyArgs};
+use crate::update_index_cmd;
 use crate::upgrade_cmd::{
     rr3_up_active, rr3_up_args, rr3_up_conf, rr3_up_confirm, rr3_up_exec, Rr3UpArgs,
 };
@@ -279,10 +280,67 @@ fn rr3_no_out(args: &[String]) -> Rr3Res<()> {
     })
 }
 
-/// online-upgrade 参数预检：拒 out-dir、解析在线参数、确认门、解析升级四步参数。
+fn rr3_four_opt(args: &[String]) -> Rr3Res<[Option<String>; 4]> {
+    let mut out: [Option<String>; 4] = std::array::from_fn(|_| None);
+    let flags = ["--index-url", "--channel", "--url", "--version"];
+    for (i, flag) in flags.iter().enumerate() {
+        out[i] = rr3_opt_use(args, flag)?;
+    }
+    Ok(out)
+}
+
+fn rr3_index_mode(args: &[String]) -> Rr3Res<bool> {
+    let m = rr3_four_opt(args)?;
+    match (&m[0], &m[1], &m[2], &m[3]) {
+        (None, None, _, _) => Ok(false),
+        (Some(_), Some(_), None, None) => Ok(true),
+        _ => Err(rr3_use(
+            "索引模式 --index-url/--channel 必须成对，且与 --url/--version 互斥".into(),
+        )),
+    }
+}
+
+fn rr3_idx_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
+    let hit = update_index_cmd::rr3_query_hit(args)?;
+    if hit.action != "update-available" {
+        return Err(rr3_fail(format!(
+            "索引判定 action={} latest={} min_supported={} serial={} reason={}（不执行升级）",
+            hit.action, hit.version, hit.min_supported, hit.serial, hit.reason
+        )));
+    }
+    let platform = rr3_req_arg(args, "--platform", "索引模式必须显式传 --platform")?;
+    let board = rr3_req_arg(args, "--board", "索引模式必须显式传 --board")?;
+    let current = rr3_req_arg(
+        args,
+        "--current-version",
+        "索引模式必须显式传 --current-version",
+    )?;
+    let trust = Rr3FetchTrust::rr3_load();
+    let (pubkey, pub_dir) = rr3_online_key_src(args, &trust)?;
+    Ok(Rr3OnlineArgs {
+        url: hit.base_url,
+        platform,
+        board,
+        version: hit.version,
+        current: Some(current),
+        allow_downgrade: false,
+        pubkey,
+        pub_dir,
+    })
+}
+
+fn rr3_online_pick(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
+    if rr3_index_mode(args)? {
+        rr3_idx_args(args)
+    } else {
+        rr3_online_args(args)
+    }
+}
+
+/// online-upgrade 参数预检：拒 out-dir、解析在线参数（显式或索引模式）、确认门、解析升级四步参数。
 fn rr3_online_pre(args: &[String]) -> Rr3Res<(Rr3OnlineArgs, Rr3UpArgs)> {
     rr3_no_out(args)?;
-    let a = rr3_online_args(args)?;
+    let a = rr3_online_pick(args)?;
     rr3_up_confirm(args)?;
     rr3_up_args(args).map(|up| (a, up))
 }
