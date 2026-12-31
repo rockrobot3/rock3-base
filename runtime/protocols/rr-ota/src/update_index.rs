@@ -13,6 +13,12 @@ pub const RR3_INDEX_HEADER: &str = "rock3-update-index v1";
 pub const RR3_INDEX_MAX: usize = 64 * 1024;
 /// 当前唯一发布通道词表。
 pub const RR3_INDEX_CHANNELS: [&str; 1] = ["stable"];
+/// 索引允许的受信主机（官方站点主域、CDN 与 GitHub 镜像）。
+pub const RR3_INDEX_HOSTS: [&str; 3] = [
+    "rockrobot3.spharx.cn",
+    "cdn.rockrobot3.spharx.cn",
+    "github.com",
+];
 
 /// 一条目标当前版本行。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,11 +5,7 @@ use super::*;
 use crate::sign::{rr3_hex_encode, rr3_key_id, rr3_pubkey};
 
 const KID: &str = "0102030405060708";
-const HOSTS: [&str; 3] = [
-    "rockrobot3.spharx.cn",
-    "cdn.rockrobot3.spharx.cn",
-    "github.com",
-];
+const HOSTS: [&str; 3] = RR3_INDEX_HOSTS;
 
 fn sample(kid: &str) -> String {
     format!(

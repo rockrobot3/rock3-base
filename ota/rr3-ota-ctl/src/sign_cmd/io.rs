@@ -17,7 +17,7 @@ use crate::args::rr3_fail;
 /// `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即 ELOOP、FIFO 不阻塞）＋
 /// 同句柄 `fstat` 核普通文件与 0600 权限——形制校验与读取共用一个 fd，无
 /// 「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1110 同族）。
-pub(super) fn rr3_read_seed(path: &Path) -> Result<[u8; 32], (String, ExitCode)> {
+pub(crate) fn rr3_read_seed(path: &Path) -> Result<[u8; 32], (String, ExitCode)> {
     use std::io::Read;
     let mut f = rr3_key_open(path)?;
     let mut buf = Vec::new();
@@ -93,7 +93,7 @@ pub(super) fn rr3_read_bytes(path: &Path, what: &str) -> Result<Vec<u8>, (String
 }
 
 /// 签名面读入口：上界与失败文案按签名面口径包一层（机制在 `rr_ipc::read`）。
-pub(super) fn rr3_read_capped(
+pub(crate) fn rr3_read_capped(
     path: &Path,
     what: &str,
     max: u64,
@@ -104,7 +104,7 @@ pub(super) fn rr3_read_capped(
 
 /// 同目录临时件 + 原子换名（复用 rr-ipc 的单一写序：独占建 → fsync → rename
 /// → 父目录 fsync）。失败清临时件，不留半成品。
-pub(super) fn rr3_write_atomic(path: &Path, bytes: &[u8]) -> Result<(), (String, ExitCode)> {
+pub(crate) fn rr3_write_atomic(path: &Path, bytes: &[u8]) -> Result<(), (String, ExitCode)> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("out");
     let tmp = parent.join(format!(".{name}.{}.rr3-tmp", std::process::id()));

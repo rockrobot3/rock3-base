@@ -17,6 +17,9 @@ pub(crate) const RR3_USAGE: &str = "\
   rr3-ota-ctl manifest --image <镜像> --platform <平台> --board <板型> --version <版本>
                        --key-file <种子文件> --out <manifest 路径>
   rr3-ota-ctl sign --manifest <manifest> --key-file <种子文件> --sig-out <签名文件>
+  rr3-ota-ctl index-gen --channel <通道> --serial <递增序号> --generated-unix <秒>
+                       --min-supported <版本> --key-file <种子文件>
+                       --body <目标行文件> --out <索引文件> --sig-out <签名文件>
   rr3-ota-ctl verify --manifest <manifest> --sig <签名文件>
                       (--pub <公钥文件> | --pub-dir <公钥目录>)
                       [--image <镜像>] [--platform <平台>] [--board <板型>]
@@ -51,6 +54,7 @@ pub(crate) const RR3_USAGE: &str = "\
   keypub        从私钥种子派生公钥与 key_id（私钥不输出）
   manifest      生成严格行式 manifest（sha256/bytes/key_id 由工具计算）
   sign          对 manifest 原始字节做 Ed25519 签名
+  index-gen     由目标行文件生成规范化更新索引 v1 并分离式签名落盘
   verify        严格验签 + 目标兼容 + 镜像摘要核对（不写槽位）
   install       验签通过后原子装到普通文件 staging 目标（块设备槽位走 upgrade）
   upgrade       验签→写对侧槽+回读→上膛回滚链→切引导配置（M6 标准序，需 --confirm）

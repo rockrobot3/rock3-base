@@ -353,7 +353,7 @@ fn rr3_install_file(
     })
 }
 
-mod io;
+pub(crate) mod io;
 use io::*;
 
 #[cfg(test)]
