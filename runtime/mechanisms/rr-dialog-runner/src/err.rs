@@ -11,14 +11,17 @@ pub const RR3_BACKOFF_MS: u32 = RETRY_BACKOFF_MS as u32;
 
 /// 阶段 + 结构化错误种类 → 契约错误码（共享表唯一入口）。
 pub fn rr3_map_err(stage: Rr3Stage, kind: Rr3ErrKind) -> Rr3ErrorCode {
-    match stage {
-        Rr3Stage::Asr => rr3_mech_code("asr", kind),
-        Rr3Stage::Intent => rr3_mech_code("llm", kind),
-        Rr3Stage::Tts => rr3_mech_code("tts", kind),
-        Rr3Stage::Play => Rr3ErrorCode::PlaybackFail,
-        Rr3Stage::Act | Rr3Stage::Complete => rr3_act_err(kind),
-        Rr3Stage::Wake | Rr3Stage::Capture => Rr3ErrorCode::Deadline,
+    const IFACE: [&str; 8] = ["", "", "asr", "llm", "tts", "", "", ""];
+    let s = stage as usize;
+    if !IFACE[s].is_empty() {
+        return rr3_mech_code(IFACE[s], kind);
     }
+    let deadline = Rr3ErrorCode::Deadline;
+    let play = Rr3ErrorCode::PlaybackFail;
+    let act = rr3_act_err(kind);
+    [
+        deadline, deadline, deadline, deadline, deadline, play, act, act,
+    ][s]
 }
 
 fn rr3_act_err(kind: Rr3ErrKind) -> Rr3ErrorCode {

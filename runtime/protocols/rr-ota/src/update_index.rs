@@ -89,42 +89,68 @@ fn rr3_kv<'a>(line: &'a str, want: &str) -> Result<&'a str, String> {
     Ok(p[1])
 }
 
+fn rr3_meta_lines<'a>(lines: &[&'a str]) -> Result<[&'a str; 5], String> {
+    const KEYS: [&str; 5] = [
+        "channel",
+        "serial",
+        "generated_unix",
+        "min_supported",
+        "key_id",
+    ];
+    let mut vals = [""; 5];
+    for (i, key) in KEYS.iter().enumerate() {
+        vals[i] = rr3_kv(lines[i + 1], key)?;
+    }
+    Ok(vals)
+}
+
+fn rr3_meta_num(vals: &[&str; 5]) -> Result<(u64, u64, [u8; 8]), String> {
+    let serial = rr3_u64_parse(vals[1], "serial")?;
+    let generated_unix = rr3_u64_parse(vals[2], "generated_unix")?;
+    rr3_version_parse(vals[3])?;
+    let key_id = rr3_keyid_parse(vals[4])?;
+    Ok((serial, generated_unix, key_id))
+}
+
 fn rr3_meta_parse<'a>(lines: &[&'a str], want_channel: &str) -> Result<Rr3IndexMeta<'a>, String> {
-    if lines.len() < 6 || lines[0] != RR3_INDEX_HEADER {
+    if lines.len() < 6 || lines.first() != Some(&RR3_INDEX_HEADER) {
         return Err(format!("索引首行必须为 {RR3_INDEX_HEADER:?}"));
     }
-    let channel = rr3_kv(lines[1], "channel")?;
-    if !RR3_INDEX_CHANNELS.contains(&channel) || channel != want_channel {
-        return Err(format!("索引 channel 不匹配或非法: {channel:?}"));
+    let vals = rr3_meta_lines(lines)?;
+    if !RR3_INDEX_CHANNELS.contains(&vals[0]) || vals[0] != want_channel {
+        return Err(format!("索引 channel 不匹配或非法: {:?}", vals[0]));
     }
-    let serial = rr3_u64_parse(rr3_kv(lines[2], "serial")?, "serial")?;
-    let generated_unix = rr3_u64_parse(rr3_kv(lines[3], "generated_unix")?, "generated_unix")?;
-    let min_supported = rr3_kv(lines[4], "min_supported")?;
-    rr3_version_parse(min_supported)?;
-    let key_id = rr3_keyid_parse(rr3_kv(lines[5], "key_id")?)?;
+    let (serial, generated_unix, key_id) = rr3_meta_num(&vals)?;
     Ok(Rr3IndexMeta {
-        channel,
+        channel: vals[0],
         serial,
         generated_unix,
-        min_supported,
+        min_supported: vals[3],
         key_id,
     })
 }
 
 /// 取 URL 主机名：只收 https，拒绝 userinfo/端口/控制字符。
 pub fn rr3_index_host(url: &str) -> Result<&str, String> {
-    if url.is_empty() || url.len() > 512 || !url.is_ascii() {
+    let pre = [
+        (1..=512).contains(&url.len()),
+        url.is_ascii(),
+        !url.bytes().any(|b| matches!(b, 0..=0x20 | 0x7f)),
+    ];
+    if !pre.iter().all(|ok| *ok) {
         return Err("URL 必须为 1..=512 字节 ASCII".into());
-    }
-    if url.bytes().any(|b| b <= 0x20 || b == 0x7f) {
-        return Err("URL 不得含空白或控制字符".into());
     }
     let rest = url
         .strip_prefix("https://")
         .ok_or_else(|| format!("URL 必须为 https: {url:?}"))?;
     let end = rest.find('/').unwrap_or(rest.len());
     let host = &rest[..end];
-    if host.is_empty() || host.contains('@') || host.contains(':') || host.starts_with('.') {
+    let bad = [
+        host.is_empty(),
+        host.chars().any(|c| matches!(c, '@' | ':')),
+        host.starts_with('.'),
+    ];
+    if bad.iter().any(|x| *x) {
         return Err(format!("URL 主机非法: {url:?}"));
     }
     Ok(host)
@@ -138,6 +164,22 @@ fn rr3_url_check(url: &str, hosts: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+enum Rr3Line<'a> {
+    Target(Rr3IndexTarget<'a>),
+    Mirror(Rr3IndexMirror<'a>),
+    Pause(Rr3IndexPause<'a>),
+    Withdraw(Rr3IndexWithdraw<'a>),
+}
+
+type Rr3LineParse = for<'a, 'b> fn(&'a str, &[&'b str]) -> Result<Rr3Line<'a>, String>;
+
+const RR3_LINE_PARSERS: [(&str, Rr3LineParse); 4] = [
+    ("target", rr3_target_parse),
+    ("mirror", rr3_mirror_parse),
+    ("pause", rr3_pause_parse),
+    ("withdraw", rr3_withdraw_parse),
+];
+
 fn rr3_args<'a>(line: &'a str, want: &str, n: usize) -> Result<Vec<&'a str>, String> {
     let parts: Vec<&str> = line.split(' ').collect();
     if parts.len() != n + 1 || parts[0] != want {
@@ -149,84 +191,108 @@ fn rr3_args<'a>(line: &'a str, want: &str, n: usize) -> Result<Vec<&'a str>, Str
     Ok(parts)
 }
 
-fn rr3_target_parse<'a>(line: &'a str, hosts: &[&str]) -> Result<Rr3IndexTarget<'a>, String> {
+fn rr3_target_parse<'a>(line: &'a str, hosts: &[&str]) -> Result<Rr3Line<'a>, String> {
     let p = rr3_args(line, "target", 4)?;
     rr3_token_check(p[1], 32, "platform")?;
     rr3_token_check(p[2], 32, "board")?;
     rr3_version_parse(p[3])?;
     rr3_url_check(p[4], hosts)?;
-    Ok(Rr3IndexTarget {
+    Ok(Rr3Line::Target(Rr3IndexTarget {
         platform: p[1],
         board: p[2],
         version: p[3],
         base_url: p[4],
-    })
+    }))
 }
 
-fn rr3_mirror_parse<'a>(line: &'a str, hosts: &[&str]) -> Result<Rr3IndexMirror<'a>, String> {
+fn rr3_mirror_parse<'a>(line: &'a str, hosts: &[&str]) -> Result<Rr3Line<'a>, String> {
     let p = rr3_args(line, "mirror", 3)?;
     rr3_token_check(p[1], 32, "platform")?;
     rr3_token_check(p[2], 32, "board")?;
     rr3_url_check(p[3], hosts)?;
-    Ok(Rr3IndexMirror {
+    Ok(Rr3Line::Mirror(Rr3IndexMirror {
         platform: p[1],
         board: p[2],
         url: p[3],
-    })
+    }))
 }
 
-fn rr3_pause_parse<'a>(line: &'a str) -> Result<Rr3IndexPause<'a>, String> {
+fn rr3_pause_parse<'a>(line: &'a str, _hosts: &[&str]) -> Result<Rr3Line<'a>, String> {
     let p = rr3_args(line, "pause", 3)?;
     rr3_token_check(p[1], 32, "platform")?;
     rr3_token_check(p[2], 32, "board")?;
     rr3_token_check(p[3], 32, "reason")?;
-    Ok(Rr3IndexPause {
+    Ok(Rr3Line::Pause(Rr3IndexPause {
         platform: p[1],
         board: p[2],
         reason: p[3],
-    })
+    }))
 }
 
-fn rr3_withdraw_parse<'a>(line: &'a str) -> Result<Rr3IndexWithdraw<'a>, String> {
+fn rr3_withdraw_parse<'a>(line: &'a str, _hosts: &[&str]) -> Result<Rr3Line<'a>, String> {
     let p = rr3_args(line, "withdraw", 3)?;
     rr3_token_check(p[1], 32, "platform")?;
     rr3_token_check(p[2], 32, "board")?;
     rr3_version_parse(p[3])?;
-    Ok(Rr3IndexWithdraw {
+    Ok(Rr3Line::Withdraw(Rr3IndexWithdraw {
         platform: p[1],
         board: p[2],
         version: p[3],
-    })
+    }))
 }
 
-fn rr3_rank(prefix: &str) -> Option<u8> {
-    match prefix {
-        "target" => Some(0),
-        "mirror" => Some(1),
-        "pause" => Some(2),
-        "withdraw" => Some(3),
-        _ => None,
+fn rr3_add_target<'a>(idx: &mut Rr3UpdateIndex<'a>, t: Rr3IndexTarget<'a>) -> Result<(), String> {
+    let dup = idx
+        .targets
+        .iter()
+        .any(|x| x.platform == t.platform && x.board == t.board);
+    if dup {
+        return Err(format!("重复 target: {} {}", t.platform, t.board));
     }
+    idx.targets.push(t);
+    Ok(())
 }
 
-fn rr3_target_dup(list: &[Rr3IndexTarget<'_>], t: &Rr3IndexTarget<'_>) -> bool {
-    list.iter()
-        .any(|x| x.platform == t.platform && x.board == t.board)
+fn rr3_add_mirror<'a>(idx: &mut Rr3UpdateIndex<'a>, m: Rr3IndexMirror<'a>) -> Result<(), String> {
+    let dup = idx
+        .mirrors
+        .iter()
+        .any(|x| x.platform == m.platform && x.board == m.board && x.url == m.url);
+    if dup {
+        return Err(format!("重复 mirror: {} {} {}", m.platform, m.board, m.url));
+    }
+    idx.mirrors.push(m);
+    Ok(())
 }
 
-fn rr3_mirror_dup(list: &[Rr3IndexMirror<'_>], m: &Rr3IndexMirror<'_>) -> bool {
-    list.iter()
-        .any(|x| x.platform == m.platform && x.board == m.board && x.url == m.url)
+fn rr3_add_pause<'a>(idx: &mut Rr3UpdateIndex<'a>, p: Rr3IndexPause<'a>) -> Result<(), String> {
+    let dup = idx
+        .pauses
+        .iter()
+        .any(|x| x.platform == p.platform && x.board == p.board);
+    if dup {
+        return Err(format!("重复 pause: {} {}", p.platform, p.board));
+    }
+    idx.pauses.push(p);
+    Ok(())
 }
 
-fn rr3_pause_dup(list: &[Rr3IndexPause<'_>], p: &Rr3IndexPause<'_>) -> bool {
-    list.iter()
-        .any(|x| x.platform == p.platform && x.board == p.board)
-}
-
-fn rr3_withdraw_dup(list: &[Rr3IndexWithdraw<'_>], w: &Rr3IndexWithdraw<'_>) -> bool {
-    list.iter()
-        .any(|x| x.platform == w.platform && x.board == w.board && x.version == w.version)
+fn rr3_add_withdraw<'a>(
+    idx: &mut Rr3UpdateIndex<'a>,
+    w: Rr3IndexWithdraw<'a>,
+) -> Result<(), String> {
+    let dup = idx
+        .withdraws
+        .iter()
+        .any(|x| x.platform == w.platform && x.board == w.board && x.version == w.version);
+    if dup {
+        return Err(format!(
+            "重复 withdraw: {} {} {}",
+            w.platform, w.board, w.version
+        ));
+    }
+    idx.withdraws.push(w);
+    Ok(())
 }
 
 fn rr3_withdrawn(id: &Rr3UpdateIndex<'_>, t: &Rr3IndexTarget<'_>) -> Result<(), String> {
@@ -243,45 +309,42 @@ fn rr3_withdrawn(id: &Rr3UpdateIndex<'_>, t: &Rr3IndexTarget<'_>) -> Result<(), 
     Ok(())
 }
 
-fn rr3_push<'a>(idx: &mut Rr3UpdateIndex<'a>, line: &'a str, hosts: &[&str]) -> Result<u8, String> {
+fn rr3_line_parse<'a>(line: &'a str, hosts: &[&str]) -> Result<(u8, Rr3Line<'a>), String> {
     let (prefix, _) = line
         .split_once(' ')
         .ok_or_else(|| format!("未知索引行: {line:?}"))?;
-    let rank = rr3_rank(prefix).ok_or_else(|| format!("未知索引行: {line:?}"))?;
-    match rank {
-        0 => {
-            let t = rr3_target_parse(line, hosts)?;
-            if rr3_target_dup(&idx.targets, &t) {
-                return Err(format!("重复 target: {} {}", t.platform, t.board));
-            }
-            idx.targets.push(t);
-        }
-        1 => {
-            let m = rr3_mirror_parse(line, hosts)?;
-            if rr3_mirror_dup(&idx.mirrors, &m) {
-                return Err(format!("重复 mirror: {} {} {}", m.platform, m.board, m.url));
-            }
-            idx.mirrors.push(m);
-        }
-        2 => {
-            let p = rr3_pause_parse(line)?;
-            if rr3_pause_dup(&idx.pauses, &p) {
-                return Err(format!("重复 pause: {} {}", p.platform, p.board));
-            }
-            idx.pauses.push(p);
-        }
-        _ => {
-            let w = rr3_withdraw_parse(line)?;
-            if rr3_withdraw_dup(&idx.withdraws, &w) {
-                return Err(format!(
-                    "重复 withdraw: {} {} {}",
-                    w.platform, w.board, w.version
-                ));
-            }
-            idx.withdraws.push(w);
-        }
+    let (rank, (_, parse)) = RR3_LINE_PARSERS
+        .iter()
+        .enumerate()
+        .find(|(_, (p, _))| *p == prefix)
+        .ok_or_else(|| format!("未知索引行: {line:?}"))?;
+    Ok((rank as u8, parse(line, hosts)?))
+}
+
+fn rr3_apply<'a>(idx: &mut Rr3UpdateIndex<'a>, line: Rr3Line<'a>) -> Result<(), String> {
+    match line {
+        Rr3Line::Target(t) => rr3_add_target(idx, t),
+        Rr3Line::Mirror(m) => rr3_add_mirror(idx, m),
+        Rr3Line::Pause(p) => rr3_add_pause(idx, p),
+        Rr3Line::Withdraw(w) => rr3_add_withdraw(idx, w),
     }
-    Ok(rank)
+}
+
+fn rr3_sections<'a>(
+    idx: &mut Rr3UpdateIndex<'a>,
+    lines: &[&'a str],
+    hosts: &[&str],
+) -> Result<(), String> {
+    let mut last = 0u8;
+    for &line in lines {
+        let (rank, item) = rr3_line_parse(line, hosts)?;
+        if rank < last {
+            return Err("索引分节顺序必须为 target/mirror/pause/withdraw".into());
+        }
+        last = rank;
+        rr3_apply(idx, item)?;
+    }
+    Ok(())
 }
 
 /// 严格解析更新索引：固定首行与元数据顺序、目标/镜像/暂停/撤版分节有序，
@@ -308,14 +371,7 @@ pub fn rr3_index_parse<'a>(
         pauses: Vec::new(),
         withdraws: Vec::new(),
     };
-    let mut last_rank = 0u8;
-    for line in &lines[6..] {
-        let rank = rr3_push(&mut idx, line, hosts)?;
-        if rank < last_rank {
-            return Err("索引分节顺序必须为 target/mirror/pause/withdraw".into());
-        }
-        last_rank = rank;
-    }
+    rr3_sections(&mut idx, &lines[6..], hosts)?;
     for t in &idx.targets {
         rr3_withdrawn(&idx, t)?;
     }

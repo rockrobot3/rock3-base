@@ -51,12 +51,18 @@ fn rr3_ref_num_ok(num: &str) -> bool {
 /// （`..` 会把引用路径放大到证据容器之外），`\\` 在 Windows 是分隔符，`:` 会带出盘符前缀；
 /// 双引号与控制字符拒（引用原样嵌入装配单双引号串，须可往返 TOML）。
 fn rr3_ref_form_ok(form: &str) -> bool {
-    !form.is_empty()
-        && !matches!(form, "." | "..")
-        && !form
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '"')
-        && !form.contains(['\\', ':'])
+    let bad_char = form.chars().any(|c| {
+        [c.is_whitespace(), c.is_control(), c == '"']
+            .iter()
+            .any(|x| *x)
+    });
+    let checks = [
+        !form.is_empty(),
+        !matches!(form, "." | ".."),
+        !bad_char,
+        !form.contains(['\\', ':']),
+    ];
+    checks.iter().all(|ok| *ok)
 }
 
 /// 证据引用完整校验：`root`＝证据容器根（仓内上下文为 `rock3-docs/evidence`），

@@ -103,11 +103,14 @@ fn rr3_axis_evidence(
 /// 名字直接拼进轴档路径，放开就成"写口可改轴目录外的任意在册轴档"——实例名是
 /// 标识符不是路径，形制核在拼路径的单点处裁，fail-closed。
 pub(super) fn rr3_axis_name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\'])
-        && !name.chars().any(char::is_control)
+    let checks = [
+        !name.is_empty(),
+        name != ".",
+        name != "..",
+        !name.contains(['/', '\\']),
+        !name.chars().any(char::is_control),
+    ];
+    checks.iter().all(|ok| *ok)
 }
 
 /// 轴档定位：rock3-hardware/machines/axis/<machine>-<instance>.toml（接线布局推导的

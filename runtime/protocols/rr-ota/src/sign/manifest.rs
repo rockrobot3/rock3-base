@@ -67,21 +67,34 @@ fn rr3_manifest_ids(
     ))
 }
 
+/// 文本字面形制：ASCII / CR/NUL / 其他控制字符（单趟判定，逐因点名）。
+fn rr3_text_shape(text: &str, what: &str) -> Result<(), String> {
+    let fails = [
+        (text.is_ascii(), "只允许 ASCII"),
+        (
+            !text.chars().any(|c| matches!(c, '\r' | '\0')),
+            "不得含 CR/NUL（统一 LF 结尾）",
+        ),
+        (
+            !text
+                .bytes()
+                .any(|b| matches!(b, 0..=0x09 | 0x0b..=0x1f | 0x7f)),
+            "不得含控制字符",
+        ),
+    ];
+    if let Some((_, why)) = fails.iter().find(|(ok, _)| !*ok) {
+        return Err(format!("{what} {why}"));
+    }
+    Ok(())
+}
+
 /// 行式文本公共形制：上限、UTF-8/ASCII、控制字符、LF 结尾、末尾无空行。
 pub(crate) fn rr3_lf_body<'a>(bytes: &'a [u8], max: usize, what: &str) -> Result<&'a str, String> {
     if bytes.len() > max {
         return Err(format!("{what} 过长（{} 字节 > 上限 {max}）", bytes.len()));
     }
     let text = std::str::from_utf8(bytes).map_err(|e| format!("{what} 不是 UTF-8: {e}"))?;
-    if !text.is_ascii() {
-        return Err(format!("{what} 只允许 ASCII"));
-    }
-    if text.contains('\r') | text.contains('\0') {
-        return Err(format!("{what} 不得含 CR/NUL（统一 LF 结尾）"));
-    }
-    if text.bytes().any(|b| (b < 0x20 && b != b'\n') || b == 0x7f) {
-        return Err(format!("{what} 不得含控制字符"));
-    }
+    rr3_text_shape(text, what)?;
     let body = text
         .strip_suffix('\n')
         .ok_or_else(|| format!("{what} 必须以 LF 结尾"))?;

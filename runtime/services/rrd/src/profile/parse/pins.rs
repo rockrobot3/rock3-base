@@ -115,18 +115,22 @@ fn rr3_pin_str_opt(
 
 /// 可空字符串键的类型错文案（逐键点名，与拆分前逐字一致）。
 fn rr3_pin_str_miss(i: usize, k: &str) -> String {
-    match k {
-        "instance" => format!("pin #{i}.instance 应为字符串"),
-        "controller" => format!("pin #{i}.controller 应为字符串"),
-        "rail" => format!("pin #{i}.rail 应为字符串（供电轨名；信号侧控制线显式写 \"none\"）"),
-        "addr" => {
-            format!("pin #{i}.addr 应为字符串（0x 前缀十六进制；\"合法不适用\"显式写 \"none\"）")
-        }
-        "device" => format!(
-            "pin #{i}.device 应为字符串（器件型号词，外键 → rock3-contracts/capability/devices.toml——批N3 件八）"
+    const HINTS: &[(&str, &str)] = &[
+        ("instance", ""),
+        ("controller", ""),
+        ("rail", "（供电轨名；信号侧控制线显式写 \"none\"）"),
+        ("addr", "（0x 前缀十六进制；\"合法不适用\"显式写 \"none\"）"),
+        (
+            "device",
+            "（器件型号词，外键 → rock3-contracts/capability/devices.toml——批N3 件八）",
         ),
-        _ => format!("pin #{i}.failsafe 应为字符串（release/hold/driven_low/driven_high）"),
-    }
+        ("failsafe", "（release/hold/driven_low/driven_high）"),
+    ];
+    let hint = HINTS
+        .iter()
+        .find(|(key, _)| *key == k)
+        .map_or("（release/hold/driven_low/driven_high）", |(_, h)| *h);
+    format!("pin #{i}.{k} 应为字符串{hint}")
 }
 
 /// 字面值落位（可空字符串键）。
@@ -143,9 +147,10 @@ fn rr3_pin_str_set(pin: &mut Rr3PinEntry, k: &str, s: &str) {
 
 /// 数组类键：physical（整数数组）与 mux_group（非空字符串数组）。
 fn rr3_pin_list(i: usize, k: &str, v: &toml::Value, pin: &mut Rr3PinEntry, errs: &mut Vec<String>) {
-    match k {
-        "physical" => rr3_pin_phys(i, v, pin, errs),
-        _ => rr3_pin_mux(i, v, pin, errs),
+    if k == "physical" {
+        rr3_pin_phys(i, v, pin, errs);
+    } else {
+        rr3_pin_mux(i, v, pin, errs);
     }
 }
 

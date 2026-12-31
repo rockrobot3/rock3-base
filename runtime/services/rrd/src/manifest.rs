@@ -52,13 +52,15 @@ fn lookup<'a>(root: &'a Value, dotted: &str) -> Option<&'a Value> {
 /// 日志路径分量（supervisor 落 `<socket>.log/<name>.log`）与计数键前缀，
 /// 带路径分隔符即越出日志目录的根因——只收 ASCII 字母/数字/-/_/.。
 fn rr3_name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && name != "."
-        && name != ".."
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    let checks = [
+        !name.is_empty(),
+        name.len() <= 64,
+        name != ".",
+        name != "..",
+        name.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')),
+    ];
+    checks.iter().all(|ok| *ok)
 }
 
 /// 可选字符串数组段（rpc.exposes / depends.required / events.subscribes /

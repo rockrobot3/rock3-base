@@ -42,25 +42,13 @@ impl Rr3Task {
     ];
 
     pub fn index(self) -> usize {
-        match self {
-            Self::Net => 0,
-            Self::AudioIn => 1,
-            Self::Dialog => 2,
-            Self::AudioOut => 3,
-            Self::Motion => 4,
-            Self::Ui => 5,
-        }
+        self as usize
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Net => "net",
-            Self::AudioIn => "audio-in",
-            Self::Dialog => "dialog",
-            Self::AudioOut => "audio-out",
-            Self::Motion => "motion",
-            Self::Ui => "ui",
-        }
+        const NAMES: [&str; RR3_TASK_COUNT] =
+            ["net", "audio-in", "dialog", "audio-out", "motion", "ui"];
+        NAMES[self.index()]
     }
 }
 

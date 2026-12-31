@@ -268,7 +268,12 @@ fn rr3_pin_addr_take(
     owner: &mut BTreeMap<(String, String), usize>,
     errs: &mut Vec<String>,
 ) {
-    if pin.controller.is_empty() || pin.addr.is_empty() || pin.addr == "none" {
+    let skip = [
+        pin.controller.is_empty(),
+        pin.addr.is_empty(),
+        pin.addr == "none",
+    ];
+    if skip.iter().any(|x| *x) {
         return;
     }
     let key = (pin.controller.clone(), pin.addr.clone());

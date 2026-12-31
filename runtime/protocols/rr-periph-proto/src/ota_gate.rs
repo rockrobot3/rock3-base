@@ -25,6 +25,7 @@ pub struct Rr3OtaHealth {
 
 /// 确认门状态（状态面/面板展示用）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
 pub enum Rr3OtaGateState {
     Pending,
     Confirmed,
@@ -36,23 +37,26 @@ pub enum Rr3OtaGateState {
 impl Rr3OtaGateState {
     /// 状态面中文词（待确认/已确认/已回滚）。
     pub fn rr3_word(self) -> &'static str {
-        match self {
-            Rr3OtaGateState::Pending => "待确认",
-            Rr3OtaGateState::Confirmed | Rr3OtaGateState::AlreadyValid => "已确认",
-            Rr3OtaGateState::Factory => "出厂槽(不确认)",
-            Rr3OtaGateState::TimedOut => "未确认(待回滚)",
-        }
+        const WORDS: [&str; 5] = [
+            "待确认",
+            "已确认",
+            "出厂槽(不确认)",
+            "未确认(待回滚)",
+            "已确认",
+        ];
+        WORDS[self as usize]
     }
 
     /// 稳定枚举名（日志/JSON 机读）。
     pub fn rr3_name(self) -> &'static str {
-        match self {
-            Rr3OtaGateState::Pending => "pending",
-            Rr3OtaGateState::Confirmed => "confirmed",
-            Rr3OtaGateState::Factory => "factory",
-            Rr3OtaGateState::TimedOut => "timed_out",
-            Rr3OtaGateState::AlreadyValid => "already_valid",
-        }
+        const NAMES: [&str; 5] = [
+            "pending",
+            "confirmed",
+            "factory",
+            "timed_out",
+            "already_valid",
+        ];
+        NAMES[self as usize]
     }
 }
 
@@ -80,20 +84,15 @@ pub struct Rr3OtaGate {
 }
 
 fn rr3_health_reason(h: &Rr3OtaHealth) -> Result<(), &'static str> {
-    if !h.periph_ready {
-        return Err("periph-ready");
-    }
-    if !h.services_ready {
-        return Err("services");
-    }
-    if !h.audio_ready {
-        return Err("audio");
-    }
-    if !h.config_ok {
-        return Err("config");
-    }
-    if !h.dialog_idle {
-        return Err("dialog-idle");
+    let checks = [
+        (h.periph_ready, "periph-ready"),
+        (h.services_ready, "services"),
+        (h.audio_ready, "audio"),
+        (h.config_ok, "config"),
+        (h.dialog_idle, "dialog-idle"),
+    ];
+    if let Some((_, why)) = checks.iter().find(|(ok, _)| !*ok) {
+        return Err(why);
     }
     Ok(())
 }

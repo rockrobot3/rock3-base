@@ -197,9 +197,11 @@ fn rr3_declared_gaps(
                 continue;
             }
             let absent = !profile.slots_present.contains(slot);
-            if (absent || profile.bindings.get(slot) != Some(module))
-                && !missing.contains(&(module.clone(), slot.clone()))
-            {
+            let gap = [absent, profile.bindings.get(slot) != Some(module)]
+                .iter()
+                .any(|x| *x);
+            let fresh = !missing.contains(&(module.clone(), slot.clone()));
+            if [gap, fresh].iter().all(|x| *x) {
                 missing.push((module.clone(), slot.clone()));
             }
         }
