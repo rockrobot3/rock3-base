@@ -229,7 +229,7 @@ fn rr3_withdraw_dup(list: &[Rr3IndexWithdraw<'_>], w: &Rr3IndexWithdraw<'_>) -> 
         .any(|x| x.platform == w.platform && x.board == w.board && x.version == w.version)
 }
 
-fn rr3_withdrawn<'a>(id: &Rr3UpdateIndex<'a>, t: &Rr3IndexTarget<'a>) -> Result<(), String> {
+fn rr3_withdrawn(id: &Rr3UpdateIndex<'_>, t: &Rr3IndexTarget<'_>) -> Result<(), String> {
     if id
         .withdraws
         .iter()
@@ -241,6 +241,47 @@ fn rr3_withdrawn<'a>(id: &Rr3UpdateIndex<'a>, t: &Rr3IndexTarget<'a>) -> Result<
         ));
     }
     Ok(())
+}
+
+fn rr3_push<'a>(idx: &mut Rr3UpdateIndex<'a>, line: &'a str, hosts: &[&str]) -> Result<u8, String> {
+    let (prefix, _) = line
+        .split_once(' ')
+        .ok_or_else(|| format!("未知索引行: {line:?}"))?;
+    let rank = rr3_rank(prefix).ok_or_else(|| format!("未知索引行: {line:?}"))?;
+    match rank {
+        0 => {
+            let t = rr3_target_parse(line, hosts)?;
+            if rr3_target_dup(&idx.targets, &t) {
+                return Err(format!("重复 target: {} {}", t.platform, t.board));
+            }
+            idx.targets.push(t);
+        }
+        1 => {
+            let m = rr3_mirror_parse(line, hosts)?;
+            if rr3_mirror_dup(&idx.mirrors, &m) {
+                return Err(format!("重复 mirror: {} {} {}", m.platform, m.board, m.url));
+            }
+            idx.mirrors.push(m);
+        }
+        2 => {
+            let p = rr3_pause_parse(line)?;
+            if rr3_pause_dup(&idx.pauses, &p) {
+                return Err(format!("重复 pause: {} {}", p.platform, p.board));
+            }
+            idx.pauses.push(p);
+        }
+        _ => {
+            let w = rr3_withdraw_parse(line)?;
+            if rr3_withdraw_dup(&idx.withdraws, &w) {
+                return Err(format!(
+                    "重复 withdraw: {} {} {}",
+                    w.platform, w.board, w.version
+                ));
+            }
+            idx.withdraws.push(w);
+        }
+    }
+    Ok(rank)
 }
 
 /// 严格解析更新索引：固定首行与元数据顺序、目标/镜像/暂停/撤版分节有序，
@@ -269,47 +310,11 @@ pub fn rr3_index_parse<'a>(
     };
     let mut last_rank = 0u8;
     for line in &lines[6..] {
-        let (prefix, _) = line
-            .split_once(' ')
-            .ok_or_else(|| format!("未知索引行: {line:?}"))?;
-        let rank = rr3_rank(prefix).ok_or_else(|| format!("未知索引行: {line:?}"))?;
+        let rank = rr3_push(&mut idx, line, hosts)?;
         if rank < last_rank {
             return Err("索引分节顺序必须为 target/mirror/pause/withdraw".into());
         }
         last_rank = rank;
-        match rank {
-            0 => {
-                let t = rr3_target_parse(line, hosts)?;
-                if rr3_target_dup(&idx.targets, &t) {
-                    return Err(format!("重复 target: {} {}", t.platform, t.board));
-                }
-                idx.targets.push(t);
-            }
-            1 => {
-                let m = rr3_mirror_parse(line, hosts)?;
-                if rr3_mirror_dup(&idx.mirrors, &m) {
-                    return Err(format!("重复 mirror: {} {} {}", m.platform, m.board, m.url));
-                }
-                idx.mirrors.push(m);
-            }
-            2 => {
-                let p = rr3_pause_parse(line)?;
-                if rr3_pause_dup(&idx.pauses, &p) {
-                    return Err(format!("重复 pause: {} {}", p.platform, p.board));
-                }
-                idx.pauses.push(p);
-            }
-            _ => {
-                let w = rr3_withdraw_parse(line)?;
-                if rr3_withdraw_dup(&idx.withdraws, &w) {
-                    return Err(format!(
-                        "重复 withdraw: {} {} {}",
-                        w.platform, w.board, w.version
-                    ));
-                }
-                idx.withdraws.push(w);
-            }
-        }
     }
     for t in &idx.targets {
         rr3_withdrawn(&idx, t)?;
