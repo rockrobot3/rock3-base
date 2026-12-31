@@ -62,40 +62,53 @@ fn rr3_num_arg(args: &[String], flag: &str) -> Result<u64, (String, ExitCode)> {
         .map_err(|_| rr3_use(format!("{flag} 必须是非负十进制整数：{raw:?}")))
 }
 
-fn rr3_gen_args(args: &[String]) -> Result<Rr3GenArgs, (String, ExitCode)> {
-    rr3_pairs_ok(args)?;
-    let out = PathBuf::from(rr3_req_arg(
-        args,
-        "--out",
-        "index-gen 必须显式传 --out <索引路径>",
-    )?);
-    let sig_out = PathBuf::from(rr3_req_arg(
-        args,
-        "--sig-out",
-        "index-gen 必须显式传 --sig-out <签名路径>",
-    )?);
-    if out == sig_out {
+const GEN_PATH: [(&str, &str); 2] = [
+    ("--out", "index-gen 必须显式传 --out <索引路径>"),
+    ("--sig-out", "index-gen 必须显式传 --sig-out <签名路径>"),
+];
+
+const GEN_TEXT: [(&str, &str); 4] = [
+    ("--channel", "index-gen 必须显式传 --channel"),
+    ("--min-supported", "index-gen 必须显式传 --min-supported"),
+    ("--key-file", "index-gen 必须显式传 --key-file"),
+    ("--body", "index-gen 必须显式传 --body <目标行文件>"),
+];
+
+fn rr3_gen_path(args: &[String]) -> Result<(PathBuf, PathBuf), (String, ExitCode)> {
+    let out = PathBuf::from(rr3_req_arg(args, GEN_PATH[0].0, GEN_PATH[0].1)?);
+    let sig = PathBuf::from(rr3_req_arg(args, GEN_PATH[1].0, GEN_PATH[1].1)?);
+    if out == sig {
         return Err(rr3_use("--out 与 --sig-out 不得相同".into()));
     }
+    Ok((out, sig))
+}
+
+fn rr3_gen_nums(args: &[String]) -> Result<(u64, u64), (String, ExitCode)> {
+    let serial = rr3_num_arg(args, "--serial")?;
+    let generated = rr3_num_arg(args, "--generated-unix")?;
+    Ok((serial, generated))
+}
+
+fn rr3_gen_text(args: &[String]) -> Result<[String; 4], (String, ExitCode)> {
+    let mut out: [String; 4] = std::array::from_fn(|_| String::new());
+    for (i, (flag, why)) in GEN_TEXT.iter().enumerate() {
+        out[i] = rr3_req_arg(args, flag, why)?;
+    }
+    Ok(out)
+}
+
+fn rr3_gen_args(args: &[String]) -> Result<Rr3GenArgs, (String, ExitCode)> {
+    rr3_pairs_ok(args)?;
+    let (out, sig_out) = rr3_gen_path(args)?;
+    let (serial, generated_unix) = rr3_gen_nums(args)?;
+    let [channel, min_supported, key, body] = rr3_gen_text(args)?;
     Ok(Rr3GenArgs {
-        channel: rr3_req_arg(args, "--channel", "index-gen 必须显式传 --channel")?,
-        serial: rr3_num_arg(args, "--serial")?,
-        generated_unix: rr3_num_arg(args, "--generated-unix")?,
-        min_supported: rr3_req_arg(
-            args,
-            "--min-supported",
-            "index-gen 必须显式传 --min-supported",
-        )?,
-        key: PathBuf::from(rr3_req_arg(
-            args,
-            "--key-file",
-            "index-gen 必须显式传 --key-file",
-        )?),
-        body: PathBuf::from(rr3_req_arg(
-            args,
-            "--body",
-            "index-gen 必须显式传 --body <目标行文件>",
-        )?),
+        channel,
+        serial,
+        generated_unix,
+        min_supported,
+        key: PathBuf::from(key),
+        body: PathBuf::from(body),
         out,
         sig_out,
     })
