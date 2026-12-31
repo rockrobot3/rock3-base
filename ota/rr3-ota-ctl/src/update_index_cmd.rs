@@ -138,8 +138,7 @@ fn rr3_fetch_idx(a: &Rr3CheckArgs, dir: &Path) -> Result<(Vec<u8>, String), (Str
     let agent = http::rr3_agent();
     http::rr3_http_get(&agent, &a.index_url, &idx_path, http::RR3_FETCH_TEXT_MAX)?;
     http::rr3_http_get(&agent, &sig_url, &sig_path, http::RR3_FETCH_TEXT_MAX)?;
-    let bytes = std::fs::read(&idx_path)
-        .map_err(|e| rr3_fail(format!("读索引临时件 {} 失败：{e}", idx_path.display())))?;
+    let bytes = io::rr3_read_capped(&idx_path, "索引临时件", http::RR3_FETCH_TEXT_MAX)?;
     let sig = io::rr3_read_trimmed(&sig_path, "索引签名")?;
     Ok((bytes, sig))
 }

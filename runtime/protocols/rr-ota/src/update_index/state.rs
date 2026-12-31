@@ -27,23 +27,43 @@ fn rr3_state_field<'a>(lines: &[&'a str], idx: usize, key: &str) -> Result<&'a s
     val.ok_or_else(|| format!("索引状态字段非法（第 {} 行须为 {key} <值>）", idx + 1))
 }
 
-/// 解析状态文件：头、通道、serial、sha256 逐项校验，任何多余行/缺行即拒。
-pub fn rr3_state_parse(bytes: &[u8], want_channel: &str) -> Result<Rr3IndexState, String> {
-    let body = rr3_lf_body(bytes, RR3_STATE_MAX, "索引状态")?;
-    let lines: Vec<&str> = body.split('\n').collect();
-    let bad = lines.len() != 4 || lines.first() != Some(&RR3_STATE_HEADER);
-    if bad {
+fn rr3_state_head(lines: &[&str]) -> Result<(), String> {
+    let checks = [
+        lines.len() == 4,
+        lines.first().copied() == Some(RR3_STATE_HEADER),
+    ];
+    if checks.iter().any(|ok| !*ok) {
         return Err(format!(
             "索引状态形制非法：须为首行 {RR3_STATE_HEADER:?} 的四行文本"
         ));
     }
-    let ch = rr3_state_field(&lines, 1, "channel")?;
+    Ok(())
+}
+
+fn rr3_state_u64(lines: &[&str]) -> Result<u64, String> {
+    rr3_u64_parse(rr3_state_field(lines, 2, "serial")?, "索引状态 serial")
+}
+
+fn rr3_state_sha(lines: &[&str]) -> Result<[u8; 32], String> {
+    rr3_digest_parse(rr3_state_field(lines, 3, "sha256")?)
+}
+
+fn rr3_state_meta(lines: &[&str], want_channel: &str) -> Result<Rr3IndexState, String> {
+    let ch = rr3_state_field(lines, 1, "channel")?;
     if ch != want_channel {
         return Err(format!(
             "索引状态通道不符：文件 channel={ch:?}，期望 {want_channel:?}"
         ));
     }
-    let serial = rr3_u64_parse(rr3_state_field(&lines, 2, "serial")?, "索引状态 serial")?;
-    let sha256 = rr3_digest_parse(rr3_state_field(&lines, 3, "sha256")?)?;
+    let serial = rr3_state_u64(lines)?;
+    let sha256 = rr3_state_sha(lines)?;
     Ok(Rr3IndexState { serial, sha256 })
+}
+
+/// 解析状态文件：头、通道、serial、sha256 逐项校验，任何多余行/缺行即拒。
+pub fn rr3_state_parse(bytes: &[u8], want_channel: &str) -> Result<Rr3IndexState, String> {
+    let body = rr3_lf_body(bytes, RR3_STATE_MAX, "索引状态")?;
+    let lines: Vec<&str> = body.split('\n').collect();
+    rr3_state_head(&lines)?;
+    rr3_state_meta(&lines, want_channel)
 }
