@@ -19,6 +19,7 @@ mod confirm_cmd;
 mod fetch_cmd;
 mod index_cmd;
 mod sign_cmd;
+mod stage_cmd;
 mod update_index_cmd;
 mod upgrade_cmd;
 
@@ -62,16 +63,17 @@ const BOOT_CMDS: [&str; 3] = ["switch", "factory", "rollback"];
 const SIGN_CMDS: [&str; 5] = ["keypub", "manifest", "sign", "verify", "install"];
 /// 独立子命令表（命令名 → 处理函数）。
 type Rr3CmdFn = fn(&[String]) -> Result<String, (String, ExitCode)>;
-const RR3_CMDS: [(&str, Rr3CmdFn); 6] = [
+const RR3_CMDS: [(&str, Rr3CmdFn); 7] = [
     ("upgrade", upgrade_cmd::rr3_cmd_upgrade),
     ("fetch", fetch_cmd::rr3_cmd_fetch),
+    ("stage-update", stage_cmd::rr3_cmd_stage),
     ("online-upgrade", fetch_cmd::rr3_cmd_online),
     ("ota-confirm", confirm_cmd::rr3_cmd_confirm),
     ("index-gen", index_cmd::rr3_cmd_index_gen),
     ("update-check", update_index_cmd::rr3_cmd_update_check),
 ];
 const RR3_SUBCMDS: &str =
-    "slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade / ota-confirm / index-gen / update-check";
+    "slots / switch / factory / rollback / keypub / manifest / sign / verify / install / upgrade / fetch / online-upgrade / ota-confirm / index-gen / update-check / stage-update";
 
 /// 两级分派：槽位/引导面进 bootconf_cmd，制品签名面进 sign_cmd；未知子命令一次点名。
 fn rr3_dispatch(argv: &[String]) -> Result<String, (String, ExitCode)> {

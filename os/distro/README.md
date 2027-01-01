@@ -40,8 +40,9 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   |---|---|---|---|
   | `RR3_OTA_INDEX_URL` | rrd `ctl.ota_check` / 周期检查 | 签名索引 URL（只收 https 且 host 须在 `RR3_OTA_TRUST_HOSTS`） | 未设 → 周期检查关闭；手动 check 缺源拒 |
   | `RR3_OTA_CHANNEL` | rrd `ctl.ota_check` / 周期检查 | 通道（须在通道词表，如 `stable`） | `stable` |
-  | `RR3_OTA_UPDATE_MODE` | rrd 周期检查 | `notify`（本轮仅启用检查/通知；`download`/`apply` 未启用时 fail-closed 关闭并点名） | `notify` |
+  | `RR3_OTA_UPDATE_MODE` | rrd 周期检查 | `notify` 检查/通知；`download` 命中 `update-available` 后调 `rr3-ota-ctl stage-update` 下载验签并原子写入暂存（不切槽/不重启）；`apply` 自动应用本轮 fail-closed 关闭并点名 | `notify` |
   | `RR3_OTA_CHECK_PERIOD_S` | rrd 周期检查 | 检查周期秒（钳位 `[300, 604800]`，±`min(3600, period/4)` 抖动，失败 300s 翻倍封顶周期） | `86400` |
+  | `RR3_OTA_STAGE_DIR` | rrd 周期检查（download 段） | 暂存根（须绝对路径且不含 `.`/`..` 穿越分量；按 `<channel>-<platform>-<board>-<version>` 落位，成功替换后清同目标旧版） | `/var/lib/rr3/staging/ota` |
 
   装配侧还需在 `/etc/rockrobot3/rrd-trust.env` 的 `RR3_OTA_TRUST_HOSTS` 含索引 host；
   周期检查状态经 `rr3.ctl.status` 的 `ota_watch`（`checks/errors/last_action/last_error`）可查。

@@ -194,7 +194,7 @@ impl Drop for Rr3WorkDir {
 }
 
 /// 已存在输出路径形制判定：真目录 → `Ok(true)`；缺省 → `Ok(false)`；符号链接/非目录拒。
-fn rr3_out_exist(dir: &Path) -> Rr3Res<bool> {
+fn rr3_out_exist(dir: &Path, opt: &str) -> Rr3Res<bool> {
     let md = match std::fs::symlink_metadata(dir) {
         Ok(md) => md,
         Err(e) => {
@@ -209,13 +209,13 @@ fn rr3_out_exist(dir: &Path) -> Rr3Res<bool> {
     };
     if md.file_type().is_symlink() {
         return Err(rr3_use(format!(
-            "--out-dir {} 是符号链接（拒绝跟随，防落盘目录越界）",
+            "{opt} {} 是符号链接（拒绝跟随，防落盘目录越界）",
             dir.display()
         )));
     }
     if !md.file_type().is_dir() {
         return Err((
-            format!("--out-dir {} 不是目录", dir.display()),
+            format!("{opt} {} 不是目录", dir.display()),
             ExitCode::from(2),
         ));
     }
@@ -224,15 +224,19 @@ fn rr3_out_exist(dir: &Path) -> Rr3Res<bool> {
 
 /// 校验并准备输出目录：已存在的真目录直接用（不改其权限）；符号链接拒（不跟随、
 /// 不 chmod 目标）；不存在则新建并收 0700。
-fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
+pub(crate) fn rr3_dir_prepare(raw: &str, opt: &str) -> Rr3Res<PathBuf> {
     let dir = PathBuf::from(raw);
-    if rr3_out_exist(&dir)? {
+    if rr3_out_exist(&dir, opt)? {
         return Ok(dir);
     }
     std::fs::create_dir_all(&dir)
-        .map_err(|e| rr3_fail(format!("创建输出目录 {} 失败：{e}", dir.display())))?;
+        .map_err(|e| rr3_fail(format!("创建目录 {} 失败：{e}", dir.display())))?;
     rr3_chmod_700(&dir);
     Ok(dir)
+}
+
+fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
+    rr3_dir_prepare(raw, "--out-dir")
 }
 
 /// `fetch` 输出目录参数（必填 + 目录形制校验）。
@@ -254,6 +258,11 @@ fn rr3_fetch_msg(a: &Rr3OnlineArgs, c: &Rr3Checked) -> String {
         c.image.display(),
         a.url
     )
+}
+
+/// 规范镜像文件名（stage-update 复核暂存件字节数用；命名单点仍在 http::rr3_names）。
+pub(crate) fn rr3_img_name(platform: &str, version: &str) -> String {
+    rr3_names(platform, version).0
 }
 
 /// `fetch`：下载到 `--out-dir` 并验签，只落盘不碰槽位/env/引导。

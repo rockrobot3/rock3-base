@@ -9,6 +9,8 @@ fn cfg(period_s: u64, jitter_s: u64) -> Rr3WatchCfg {
         channel: "stable".into(),
         period_s,
         jitter_s,
+        download: false,
+        stage_dir: String::new(),
     }
 }
 
@@ -40,8 +42,10 @@ fn note_counts_and_json() {
         let mut s = crate::rr3_lock(&WATCH);
         s.checks = 0;
         s.errors = 0;
+        s.staged = 0;
         s.last_action.clear();
         s.last_error.clear();
+        s.last_stage.clear();
         (s.checks, s.errors)
     };
     assert_eq!((c1, e1), (0, 0));
@@ -56,4 +60,22 @@ fn note_counts_and_json() {
     assert_eq!(v["checks"], 2);
     assert_eq!(v["errors"], 1);
     assert_eq!(v["last_error"], "DNS 失败");
+
+    assert_eq!(rr3_watch_mode("download"), Some(true));
+    assert_eq!(rr3_watch_mode("apply"), None);
+    assert_eq!(rr3_watch_mode("unknown"), None);
+    let ok = Rr3OtaRes::Ok(serde_json::json!({"action": "update-available"}));
+    let bad = Rr3OtaRes::Err((crate::conn::Rr3StatusCode::Permission, "x".into()));
+    let none = Rr3OtaRes::Ok(serde_json::json!({"action": "up-to-date"}));
+    assert!(rr3_watch_avail(&ok));
+    assert!(!rr3_watch_avail(&bad));
+    assert!(!rr3_watch_avail(&none));
+    assert_eq!(rr3_watch_stage_log(Ok("staged 0.0.9".into()), 0), 0);
+    let v = rr3_watch_json();
+    assert_eq!(v["staged"], 1);
+    assert_eq!(v["last_stage"], "staged 0.0.9");
+    assert_eq!(rr3_watch_stage_log(Err("boom".into()), 0), 1);
+    let v = rr3_watch_json();
+    assert_eq!(v["errors"], 2);
+    assert!(v["last_stage"].as_str().unwrap_or("").contains("boom"));
 }

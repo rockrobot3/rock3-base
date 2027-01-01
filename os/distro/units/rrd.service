@@ -21,7 +21,7 @@ Environment=RR3_DATA_DIR=/var/lib/rockrobot3
 # 值域按装机实况在部署侧落（root 属主 0600），本 unit 不硬编码路径策略。
 EnvironmentFile=-/etc/rockrobot3/rrd-trust.env
 # OTA 周期检查策略面（可选；缺省索引源未配置时 rrd 不建周期线程）：
-#   RR3_OTA_INDEX_URL / RR3_OTA_CHANNEL / RR3_OTA_UPDATE_MODE / RR3_OTA_CHECK_PERIOD_S
+#   RR3_OTA_INDEX_URL / RR3_OTA_CHANNEL / RR3_OTA_UPDATE_MODE / RR3_OTA_CHECK_PERIOD_S / RR3_OTA_STAGE_DIR
 EnvironmentFile=-/etc/rockrobot3/ota.env
 # 真 reboot 解锁面（0.0.6 批F5b R12）：conn.rs 双重门（cfg(linux) + 本变量）缺省恒拒，
 # 发行版装机注入即解锁——sim/容器直跑无此变量仍恒拒，运维面不随包裸奔

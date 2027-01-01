@@ -43,6 +43,10 @@ pub(crate) const RR3_USAGE: &str = "\
   rr3-ota-ctl fetch --url <制品基址> --platform <平台> --board <板型> --version <版本>
                     (--pub <公钥文件> | --pub-dir <公钥目录>) --out-dir <输出目录>
                     [--current-version <版本>] [--allow-downgrade]
+  rr3-ota-ctl stage-update --index-url <索引URL> --channel <通道>
+                    --platform <平台> --board <板型> --current-version <版本>
+                    (--pub <公钥文件> | --pub-dir <公钥目录>) --stage-dir <暂存根>
+                    [--state-dir <目录>]
   rr3-ota-ctl online-upgrade --url <制品基址> --platform <平台> --board <板型> --version <版本>
                       (--pub <公钥文件> | --pub-dir <公钥目录>)
                       --slot <rr_a|rr_b> (--slot-dev <设备路径> | --dev-dir <by-label 目录>)
@@ -71,6 +75,7 @@ pub(crate) const RR3_USAGE: &str = "\
   install       验签通过后原子装到普通文件 staging 目标（块设备槽位走 upgrade）
   upgrade       验签→写对侧槽+回读→上膛回滚链→切引导配置（M6 标准序，需 --confirm）
   fetch         按规范名从基址下载镜像/manifest/签名并验签落盘（不碰槽位）
+  stage-update  按签名索引判定有更新后下载验签并原子写入受控暂存根（不切槽/不重启）
   online-upgrade 在线下载→验签→标准四步升级（显式 --url/--version 或索引模式 --index-url/--channel；临时目录自动清理，需 --confirm）";
 
 /// 用法错统一出口：文案后附用法全文（一次输出，不两次打印）。

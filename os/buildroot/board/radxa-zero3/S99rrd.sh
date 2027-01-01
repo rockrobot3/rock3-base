@@ -125,7 +125,7 @@ case "$1" in
 		if [ -f /data/rockrobot3/ota.env ]; then
 			while IFS='=' read -r ok ov || [ -n "$ok" ]; do
 				case "$ok" in
-				RR3_OTA_INDEX_URL|RR3_OTA_CHANNEL|RR3_OTA_UPDATE_MODE|RR3_OTA_CHECK_PERIOD_S)
+				RR3_OTA_INDEX_URL|RR3_OTA_CHANNEL|RR3_OTA_UPDATE_MODE|RR3_OTA_CHECK_PERIOD_S|RR3_OTA_STAGE_DIR)
 					export "$ok=$ov" ;;
 				esac
 			done < /data/rockrobot3/ota.env

@@ -4,11 +4,13 @@
 //!
 //! 配置走装机 env（`/etc/rockrobot3/ota.env` 注入）：`RR3_OTA_INDEX_URL` 缺省
 //! 即关闭（不建线程）；`RR3_OTA_CHANNEL` 默认 stable 且必须过通道词表；
-//! `RR3_OTA_UPDATE_MODE` 本轮只接受 notify（download/apply 未启用自动动作时
-//! fail-closed 关闭并点名，不静默降级）；`RR3_OTA_CHECK_PERIOD_S` 非法按缺省。
+//! `RR3_OTA_UPDATE_MODE` 接受 notify（检查/通知）与 download（检查命中后
+//! `stage-update` 下载验签写受控暂存）；apply 自动应用未启用（fail-closed 关闭
+//! 并点名），未知模式同样关闭；`RR3_OTA_CHECK_PERIOD_S` 非法按缺省。
 //! 检查复用 `ctl.ota_check` 同一执行链（目标表/受控表/验签索引单点），失败
 //! 统一归类 error 并计入状态快照（ctl.status.ota_watch），不阻塞启动主链。
 
+use std::path::{Component, Path};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -29,27 +31,37 @@ const RR3_WATCH_JITTER_S: u64 = 3_600;
 const RR3_WATCH_BOOT_S: u64 = 60;
 /// 失败指数退避的起始秒（首败后等 5 分钟，逐败翻倍直到周期上限）。
 const RR3_WATCH_BACKOFF_S: u64 = 300;
+/// 下载段受控暂存根缺省：Buildroot rr_staging 挂载点下的 OTA 子目录。
+const RR3_WATCH_STAGE_DIR: &str = "/var/lib/rr3/staging/ota";
+
+mod stage;
 
 struct Rr3WatchCfg {
     index_url: String,
     channel: String,
     period_s: u64,
     jitter_s: u64,
+    download: bool,
+    stage_dir: String,
 }
 
 /// 周期检查状态快照（日志环之外的机器可读账：ctl.status.ota_watch）。
 struct Rr3WatchSnap {
     checks: u64,
     errors: u64,
+    staged: u64,
     last_action: String,
     last_error: String,
+    last_stage: String,
 }
 
 static WATCH: Mutex<Rr3WatchSnap> = Mutex::new(Rr3WatchSnap {
     checks: 0,
     errors: 0,
+    staged: 0,
     last_action: String::new(),
     last_error: String::new(),
+    last_stage: String::new(),
 });
 
 /// 读环境串（坏 UTF-8 留痕并按缺省处理；空串视作未设）。
@@ -74,12 +86,12 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
         return None;
     }
     let mode = rr3_watch_env("RR3_OTA_UPDATE_MODE").unwrap_or_else(|| "notify".to_string());
-    if mode != "notify" {
-        rr3_log(&format!(
-            "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={mode} 尚未启用自动动作（仅 notify 可启用检查线程）"
-        ));
-        return None;
-    }
+    let download = rr3_watch_mode(&mode)?;
+    let stage_dir = if download {
+        rr3_watch_stage_dir()?
+    } else {
+        String::new()
+    };
     let raw = crate::envnum::rr3_env_num("RR3_OTA_CHECK_PERIOD_S", RR3_WATCH_PERIOD_S);
     let period_s = raw.clamp(RR3_WATCH_MIN_S, RR3_WATCH_MAX_S);
     if period_s != raw {
@@ -93,7 +105,43 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
         channel,
         period_s,
         jitter_s,
+        download,
+        stage_dir,
     })
+}
+
+/// 更新模式裁决：notify/download 启用；apply 与未知值 fail-closed 关闭并点名。
+fn rr3_watch_mode(mode: &str) -> Option<bool> {
+    match mode {
+        "notify" => Some(false),
+        "download" => Some(true),
+        "apply" => {
+            rr3_log("OTA 周期检查关闭：RR3_OTA_UPDATE_MODE=apply 尚未启用自动应用（fail-closed）");
+            None
+        }
+        other => {
+            rr3_log(&format!(
+                "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={other} 非法（在册：notify/download/apply）"
+            ));
+            None
+        }
+    }
+}
+
+/// 下载段暂存根：绝对路径且不含 `.`/`..` 分量，缺省走 rr_staging 挂载点。
+fn rr3_watch_stage_dir() -> Option<String> {
+    let raw = rr3_watch_env("RR3_OTA_STAGE_DIR").unwrap_or_else(|| RR3_WATCH_STAGE_DIR.to_string());
+    let p = Path::new(&raw);
+    let clean = p.is_absolute()
+        && p.components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+    if clean {
+        return Some(raw);
+    }
+    rr3_log(&format!(
+        "OTA 周期检查关闭：RR3_OTA_STAGE_DIR={raw} 非法（须绝对路径且不得含穿越分量）"
+    ));
+    None
 }
 
 /// 计算下一拍休眠秒数：成功回周期基准；失败按 300s 翻倍封顶周期；再叠 ±抖动。
@@ -149,7 +197,33 @@ fn rr3_watch_note(act: &str, detail: &str, bad: bool) -> (u64, u64) {
     (s.checks, s.errors)
 }
 
-/// 周期循环：首查延迟后进入 check→note→sleep 循环（配置/参数面已定格）。
+/// 检查结果是否命中可下载更新（失败/其它 action 均不触发下载段）。
+fn rr3_watch_avail(res: &Rr3OtaRes<Value>) -> bool {
+    res.as_ref()
+        .is_ok_and(|v| v["action"].as_str() == Some("update-available"))
+}
+
+/// 下载段结果记账：成功只增 staged；失败计入 errors 并让下一拍按退避重试。
+fn rr3_watch_stage_log(next: Result<String, String>, fails: u32) -> u32 {
+    match next {
+        Ok(msg) => {
+            let mut s = crate::rr3_lock(&WATCH);
+            s.staged += 1;
+            s.last_stage = msg.clone();
+            rr3_log(&format!("OTA 周期暂存#{}：{msg}", s.staged));
+            fails
+        }
+        Err(e) => {
+            let mut s = crate::rr3_lock(&WATCH);
+            s.errors += 1;
+            s.last_stage = format!("error: {e}");
+            rr3_log(&format!("OTA 周期暂存失败：{e} errors={}", s.errors));
+            fails.max(1)
+        }
+    }
+}
+
+/// 周期循环：首查延迟后进入 check→(download)→note→sleep 循环（配置已定格）。
 fn rr3_watch_loop(cfg: Rr3WatchCfg) {
     let params = json!({ "index_url": cfg.index_url, "channel": cfg.channel });
     std::thread::sleep(Duration::from_secs(RR3_WATCH_BOOT_S));
@@ -157,6 +231,11 @@ fn rr3_watch_loop(cfg: Rr3WatchCfg) {
     loop {
         let res = super::check::rr3_ctl_ota_check(&params);
         fails = rr3_watch_apply(&res, fails);
+        if let Ok(reply) = &res {
+            if cfg.download && rr3_watch_avail(&res) {
+                fails = rr3_watch_stage_log(stage::rr3_watch_stage(&cfg, reply), fails);
+            }
+        }
         std::thread::sleep(Duration::from_secs(rr3_watch_sleep(&cfg, fails)));
     }
 }
@@ -167,11 +246,12 @@ pub(super) fn rr3_watch_spawn() {
         return;
     };
     rr3_log(&format!(
-        "OTA 周期检查已启动：channel={} host={} period={}s jitter=±{}s mode=notify（首查延迟 {}s）",
+        "OTA 周期检查已启动：channel={} host={} period={}s jitter=±{}s mode={}（首查延迟 {}s）",
         cfg.channel,
         super::rr3_ota_url_host(&cfg.index_url),
         cfg.period_s,
         cfg.jitter_s,
+        if cfg.download { "download" } else { "notify" },
         RR3_WATCH_BOOT_S
     ));
     let spawned = std::thread::Builder::new()
@@ -188,8 +268,10 @@ pub(super) fn rr3_watch_json() -> Value {
     json!({
         "checks": s.checks,
         "errors": s.errors,
+        "staged": s.staged,
         "last_action": s.last_action,
         "last_error": s.last_error,
+        "last_stage": s.last_stage,
     })
 }
 
