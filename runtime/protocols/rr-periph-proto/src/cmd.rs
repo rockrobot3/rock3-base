@@ -15,17 +15,18 @@ use crate::host_call::rr3_bridge_call;
 use crate::response::rr3_result_err;
 
 /// 板外设语义命令（旁路载荷；帧构造在生产/消费任一侧的单点，id/帧头/信封
-/// 全走桥形状）。
+/// 全走桥形状）。舵机角一律**规范逻辑角**（pan 60..120 中位 90；tilt -25..+25，
+/// 负值抬头、0=垂直、正值低头），raw 只在板侧执行边界换算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rr3PeriphCmd {
-    /// 舵机 pan 轴绝对角 → `rr3-act/servo/command`，args
+    /// 舵机 pan 轴规范逻辑角 → `rr3-act/servo/command`，args
     /// `{"angle_deg":N,"axis":"pan"}`（payload 形状事实源
     /// rock3-contracts/messaging/events/act-servo-command.schema.json）。板侧行程收窄
     /// fail-closed：越界拒收点名，宿主侧不猜行程不预钳。
-    ServoPan(u16),
-    /// 舵机 tilt 轴绝对角 → 同主题 args `{"angle_deg":N,"axis":"tilt"}`
+    ServoPan(i16),
+    /// 舵机 tilt 轴规范逻辑角 → 同主题 args `{"angle_deg":N,"axis":"tilt"}`
     /// （点头示意动作）。行程同样板侧裁决。
-    ServoTilt(u16),
+    ServoTilt(i16),
 }
 
 /// 语义命令 → 整帧（纯函数）：桥同形单点，见模块文档。
@@ -103,16 +104,16 @@ mod tests {
     /// 命令帧与桥帧字节级同形（payload 逐字节；帧头位形同值，时间戳不参与对拍）。
     #[test]
     fn cmd_frame_shape() {
-        let frame = rr3_esp32_cmd_frame(7, &Rr3PeriphCmd::ServoPan(105));
+        let frame = rr3_esp32_cmd_frame(7, &Rr3PeriphCmd::ServoPan(90));
         assert_eq!(frame.header.src_task, RR3_TASK_HOST);
         assert_eq!(frame.header.dst_task, crate::consts::RR3_PERIPH_TASK);
         assert_eq!(frame.header.trace_id, RR3_TRACE_DIRECT);
 
-        let tilt_frame = rr3_esp32_cmd_frame(8, &Rr3PeriphCmd::ServoTilt(98));
+        let tilt_frame = rr3_esp32_cmd_frame(8, &Rr3PeriphCmd::ServoTilt(-8));
         let tilt_bridge = rr3_bridge_call(
             8,
             RR3_SERVO_TOPIC,
-            &json!({ "angle_deg": 98, "axis": "tilt" }),
+            &json!({ "angle_deg": -8, "axis": "tilt" }),
         );
         assert_eq!(
             tilt_frame.payload, tilt_bridge.payload,
@@ -122,7 +123,7 @@ mod tests {
         let bridge = rr3_bridge_call(
             7,
             RR3_SERVO_TOPIC,
-            &json!({ "angle_deg": 105, "axis": "pan" }),
+            &json!({ "angle_deg": 90, "axis": "pan" }),
         );
         assert_eq!(frame.payload, bridge.payload, "payload 字节级同形");
         assert_eq!(frame.header.src_task, bridge.header.src_task);

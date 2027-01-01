@@ -243,18 +243,18 @@ fn cmd_frame_shape() {
     assert_eq!(v["params"]["args"]["angle_deg"], 105);
     assert_eq!(v["params"]["args"]["axis"], "pan");
     // tilt 轴同形（点头示意批）：仅 axis 键换值，其余逐字同源
-    let tilt_frame = rr3_esp32_cmd_frame(8, &Rr3PeriphCmd::ServoTilt(98));
+    let tilt_frame = rr3_esp32_cmd_frame(8, &Rr3PeriphCmd::ServoTilt(-8));
     let (ty, body) = rr3_body_split(&tilt_frame.payload).expect("payload 前缀合法");
     assert_eq!(ty, Rr3PayloadType::Request);
     let tv: Value = serde_json::from_slice(&body).expect("体为 JSON");
     assert_eq!(tv["id"], 8);
     assert_eq!(tv["params"]["topic"], crate::esp32_uart::RR3_SERVO_TOPIC);
-    assert_eq!(tv["params"]["args"]["angle_deg"], 98);
+    assert_eq!(tv["params"]["args"]["angle_deg"], -8);
     assert_eq!(tv["params"]["args"]["axis"], "tilt");
     let tilt_bridge = crate::esp32_uart::rr3_bridge_call(
         8,
         crate::esp32_uart::RR3_SERVO_TOPIC,
-        &serde_json::json!({ "angle_deg": 98, "axis": "tilt" }),
+        &serde_json::json!({ "angle_deg": -8, "axis": "tilt" }),
     );
     assert_eq!(
         tilt_frame.payload, tilt_bridge.payload,
