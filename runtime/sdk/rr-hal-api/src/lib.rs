@@ -28,6 +28,8 @@ mod profile;
 mod unavailable;
 
 #[cfg(test)]
+mod profile_tests;
+#[cfg(test)]
 mod tests;
 
 pub use act::{
