@@ -25,6 +25,7 @@
 
 mod audio;
 mod frame;
+mod ws;
 
 pub use audio::{
     rr3_gw_audio_down, rr3_gw_audio_pcm, rr3_gw_audio_split, rr3_gw_audio_up, rr3_gw_utter_end,
@@ -33,6 +34,11 @@ pub use audio::{
 pub use frame::{
     rr3_gw_decode, rr3_gw_encode, rr3_gw_text, Rr3GwErr, Rr3GwFrame, Rr3GwType, RR3_GW_HEADER_LEN,
     RR3_GW_MAGIC, RR3_GW_MAX_PAYLOAD, RR3_GW_VERSION,
+};
+pub use ws::{
+    rr3_b64, rr3_sha1, rr3_ws_accept, rr3_ws_ext_n, rr3_ws_frame_dec, rr3_ws_frame_put,
+    rr3_ws_h2, rr3_ws_len, rr3_ws_ok, rr3_ws_req, rr3_ws_unmask, Rr3Sha1, Rr3WsErr, Rr3WsFrame,
+    Rr3WsH2, RR3_WS_ACCEPT_LEN, RR3_WS_MAX_PAYLOAD,
 };
 
 #[cfg(test)]
