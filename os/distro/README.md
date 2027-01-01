@@ -33,6 +33,19 @@ OS 双轨的**快路**：不自己构建 OS，用现成发行版（Armbian / Deb
   | `RR3_ALLOWED_UIDS` | rrd UDS 握手身份门 | 逗号/空白分隔允许 UID 集（`SO_PEERCRED` 比对） | 缺省仅 rrd 自身 euid |
   | `RR3_CTL_WRITE_UIDS` | rrd `ctl.ota`/`ctl.reboot`/`ctl.domain.set` | 写操作授权 UID 集（读操作不额外收窄） | 缺省沿用允许 UID 集 |
 
+- `ota.env`（可选装配注入面，`rrd.service` 以 `EnvironmentFile=-/etc/rockrobot3/ota.env`
+  消费；缺省不建则索引源未配、rrd 不建周期检查线程；值与站点差异在部署侧落，不硬编码）：
+
+  | 键 | 消费方 | 语义 | 缺省行为 |
+  |---|---|---|---|
+  | `RR3_OTA_INDEX_URL` | rrd `ctl.ota_check` / 周期检查 | 签名索引 URL（只收 https 且 host 须在 `RR3_OTA_TRUST_HOSTS`） | 未设 → 周期检查关闭；手动 check 缺源拒 |
+  | `RR3_OTA_CHANNEL` | rrd `ctl.ota_check` / 周期检查 | 通道（须在通道词表，如 `stable`） | `stable` |
+  | `RR3_OTA_UPDATE_MODE` | rrd 周期检查 | `notify`（本轮仅启用检查/通知；`download`/`apply` 未启用时 fail-closed 关闭并点名） | `notify` |
+  | `RR3_OTA_CHECK_PERIOD_S` | rrd 周期检查 | 检查周期秒（钳位 `[300, 604800]`，±`min(3600, period/4)` 抖动，失败 300s 翻倍封顶周期） | `86400` |
+
+  装配侧还需在 `/etc/rockrobot3/rrd-trust.env` 的 `RR3_OTA_TRUST_HOSTS` 含索引 host；
+  周期检查状态经 `rr3.ctl.status` 的 `ota_watch`（`checks/errors/last_action/last_error`）可查。
+
 - `boards/` —— 各发行版在各板卡上的已验证笔记（镜像来源、内核版本、
   ALSA/UART 可用性），一板一文件（如 [boards/raspberry-pi-64.md](boards/raspberry-pi-64.md)——树莓派 64-bit，
   0.0.6 真板验证批；[boards/rk3566-zero3.md](boards/rk3566-zero3.md)——RK3566 参考机，

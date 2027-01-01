@@ -120,6 +120,16 @@ case "$1" in
 				esac
 			done < /data/rockrobot3/rrd-trust.env
 		fi
+		# OTA 更新策略面（U3）：/data/rockrobot3/ota.env 逐行 KEY=VALUE 读入（只认
+		# 在册键，不 eval 不执行内容）；缺省索引源未配则 rrd 不建周期线程。
+		if [ -f /data/rockrobot3/ota.env ]; then
+			while IFS='=' read -r ok ov || [ -n "$ok" ]; do
+				case "$ok" in
+				RR3_OTA_INDEX_URL|RR3_OTA_CHANNEL|RR3_OTA_UPDATE_MODE|RR3_OTA_CHECK_PERIOD_S)
+					export "$ok=$ov" ;;
+				esac
+			done < /data/rockrobot3/ota.env
+		fi
 		# 假死判龄接线（批920 #33）：心跳文件路径一处注入两端消费——rrd 的喂狗
 		# 线程每 5s 落 epoch 秒（RR3_HEARTBEAT_FILE），壳按龄判假死
 		# （RR3_SUPERVISE_HEARTBEAT 同值；阈值 45s ≥ 9× 喂狗周期 5s，壳内置缺省，
