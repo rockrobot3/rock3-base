@@ -46,7 +46,7 @@ pub(super) fn stage_profile(root: &E2eRoot, bin: &Path) -> PathBuf {
 
 /// ① 正门 boot：spawn 行回显真 entry → 注册 → running；返回 act 的分配 task。
 pub(super) fn boot_act(rrd: &mut RrdTest, bin: &Path) -> u64 {
-    rrd.rr3_wait_log("rrd: 装配单已加载: ");
+    rrd.rr3_wait_log("装配单已加载: ");
     let spawn = rrd.rr3_wait_log("spawn rr3-act pid=");
     assert!(
         spawn.contains(&format!("entry={}", bin.display())),

@@ -12,7 +12,7 @@ use rrd_testkit::*;
 
 /// 三条 spawn 行：模块名来自 enabled_slots，entry 回显夹具里的 sim_peer 绝对路径。
 fn spawn_modules(rrd: &mut RrdTest) {
-    rrd.rr3_wait_log("rrd: 装配单已加载: ");
+    rrd.rr3_wait_log("装配单已加载: ");
     for name in ["rr3-pa", "rr3-pb", "rr3-pc"] {
         let spawn = rrd.rr3_wait_log(&format!("spawn {name} pid="));
         assert!(

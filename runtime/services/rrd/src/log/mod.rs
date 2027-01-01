@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::rr3_lock;
 
+mod fmt;
 #[cfg(unix)]
 mod sink;
 #[cfg(unix)]
@@ -43,7 +44,7 @@ fn rr3_line_bytes(line: &str) -> Vec<u8> {
 /// 批N5 件二笔2（§17 运维留痕）：sink 已定格时同一行再同步 append 进
 /// `<socket>.log/rrd.log`——stdout/环/文件三面同源，重启回填见 [`rr3_log_backfill`]。
 pub fn rr3_log(msg: &str) {
-    let line = format!("rrd: {}", rr_ipc::rr3_redact_secrets(msg));
+    let line = fmt::rr3_line("INFO", msg);
     // **先入环 → 再落盘 → 最后 stdout**：环是崩溃前的第一现场（进程随时可能
     // 在写盘/写管道间被杀），先落盘后入环会在窗口内丢掉已打出的行；文件是
     // 重启取证面，stdout 是观测通道（2026-11-17 macOS 腿实证：收尸行晚于
@@ -64,7 +65,7 @@ pub fn rr3_log(msg: &str) {
 /// 与 [`rr3_log`] 共用脱敏/环/落盘臂，但通道是 stderr 且不依赖 daemon 已起；
 /// daemon 启动前的 CLI/装配单/主题/装配失败一律走本函数，不能只走裸 `eprintln!`。
 pub fn rr3_log_fatal(msg: &str) {
-    let line = format!("rrd: {}", rr_ipc::rr3_redact_secrets(msg));
+    let line = fmt::rr3_line("ERROR", msg);
     {
         let mut ring = rr3_lock(rr3_log_ring());
         rr3_ring_push(&mut ring, line.clone(), rr3_log_ring_cap());

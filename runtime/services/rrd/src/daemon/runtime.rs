@@ -33,6 +33,7 @@ pub(super) fn rr3_daemon_logs(cfg: &RrdConfig) {
         )),
     }
     crate::rr3_log_backfill();
+    rr3_log("启动边界: 日志面就绪（落盘/回填完成，daemon 装配开始）");
 }
 
 /// 独占绑定 + 访问控制放行（chmod 0o660/chgrp 属主组，尽力而为不拒启）。

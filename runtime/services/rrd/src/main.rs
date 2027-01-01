@@ -87,23 +87,23 @@ fn rr3_banner_print(
     }
     if let Some(p) = &cfg.profile {
         // 装配单的可见凭证：绝对路径（0.0.2 方案 Q3：装机正门），与 CWD 无关
-        println!("rrd: 装配单已加载: {}", p.display());
+        rrd::rr3_log(&format!("装配单已加载: {}", p.display()));
     }
     // 模块崩溃现场落在 per-unit 日志（spawn 时 stderr 接 `<socket>.log/<unit>.log`）。
     // 启动即点明目录：否则"连续崩溃达上限 → 运行时降级"那行日志只报结果不指现场
     // （2026-11-16 真板实证——interact 因声卡缺件连崩 5 次，根因只在该文件里）。
     #[cfg(unix)]
-    println!(
-        "rrd: per-unit 日志目录: {}（模块崩溃现场在此）",
+    rrd::rr3_log(&format!(
+        "per-unit 日志目录: {}（模块崩溃现场在此）",
         rr3_unit_log_dir(&cfg.socket).display()
-    );
+    ));
 }
 
 /// 叠加层横幅段：路径一行 + 每条新增主题一行（键序由调用方给）。
 fn rr3_banner_overlay(ov: &std::path::Path, added: &[String]) {
-    println!("rrd: 主题叠加层已加载（仅测试用）: {}", ov.display());
+    rrd::rr3_log(&format!("主题叠加层已加载（仅测试用）: {}", ov.display()));
     for t in added {
-        println!("rrd: 叠加主题 {t}");
+        rrd::rr3_log(&format!("叠加主题 {t}"));
     }
 }
 

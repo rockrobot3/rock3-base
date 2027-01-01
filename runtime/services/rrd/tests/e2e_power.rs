@@ -97,7 +97,7 @@ fn stage_profile(root: &E2eRoot, bin: &Path) -> PathBuf {
 
 /// ① 正门 boot：spawn → 注册 → running → 兜底触发；返回 (spawn 行, power 的分配 task)。
 fn boot_power(rrd: &mut RrdTest, bin: &Path) -> (String, u64) {
-    rrd.rr3_wait_log("rrd: 装配单已加载: ");
+    rrd.rr3_wait_log("装配单已加载: ");
     let spawn = rrd.rr3_wait_log("spawn rr3-power pid=");
     assert!(
         spawn.contains(&format!("entry={}", bin.display())),

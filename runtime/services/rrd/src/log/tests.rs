@@ -319,7 +319,8 @@ fn fatal_enters_ring() {
     rr3_log_fatal(&format!("{marker} key=sk-probe-1234567890"));
     let hit = rr3_log_query(&marker, 1);
     assert_eq!(hit.len(), 1, "致命行须先入环: {hit:?}");
-    assert!(hit[0].starts_with("rrd: "), "{hit:?}");
+    assert!(hit[0].contains(" ERROR component=rrd boot="), "{hit:?}");
+    assert!(hit[0].contains(&marker), "{hit:?}");
     assert!(
         !hit[0].contains("sk-probe-1234567890"),
         "脱敏须生效: {hit:?}"

@@ -85,7 +85,7 @@ fn boot_connect(tag: &str, env: &[(&str, &str)]) -> (RrdTest, RrdClient, u64, E2
 
     // tick 必传小值（E2E_TICK_MS）：supervisor 扫尸节拍复用同一旋钮（e2e_act 同条纪律）
     let mut rrd = RrdTest::rr3_start_profile_env(tag, &profile, E2E_TICK_MS, env);
-    rrd.rr3_wait_log("rrd: 装配单已加载: ");
+    rrd.rr3_wait_log("装配单已加载: ");
     rrd.rr3_wait_log("spawn rr3-connect pid=");
     rrd.rr3_wait_log("rr3-connect → running");
     let (obs, obs_task) = rr3_connect_observer(&mut rrd);
