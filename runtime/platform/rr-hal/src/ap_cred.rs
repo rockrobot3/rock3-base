@@ -79,11 +79,7 @@ impl Rr3FileApCred {
     }
 
     fn rr3_read(&self) -> Result<Option<String>, Rr3HalError> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(text) => Ok(Some(text)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(rr3_ap_err(&format!("读取配网热点凭据失败: {e}"))),
-        }
+        rr3_read_text(&self.path, RR3_AP_READ_MAX)
     }
 }
 
@@ -151,12 +147,37 @@ fn rr3_write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 
 /// 设备短序列号尾 4 位：优先设备树 serial-number，回落 `/etc/machine-id`。
 #[cfg(target_os = "linux")]
+const RR3_AP_READ_MAX: u64 = 512;
+
+/// 带帽文本读取（⑨-aa 生产面禁裸整读）：不存在回 `None`，超帽/非 UTF-8 显式回错。
+#[cfg(target_os = "linux")]
+fn rr3_read_text(path: &std::path::Path, max: u64) -> Result<Option<String>, Rr3HalError> {
+    use std::io::Read;
+    let f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(rr3_ap_err(&format!("读取配网热点凭据失败: {e}"))),
+    };
+    let mut bytes = Vec::new();
+    f.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| rr3_ap_err(&format!("读取配网热点凭据失败: {e}")))?;
+    if bytes.len() as u64 > max {
+        return Err(rr3_ap_err("配网热点凭据文件超上界（坏挂载或误指）"));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|e| rr3_ap_err(&format!("配网热点凭据文件非 UTF-8: {e}")))
+}
+
+#[cfg(target_os = "linux")]
 fn rr3_device_sn_tail() -> Option<String> {
     ["/proc/device-tree/serial-number", "/etc/machine-id"]
         .iter()
         .find_map(|p| {
-            std::fs::read_to_string(p)
+            rr3_read_text(std::path::Path::new(p), 64)
                 .ok()
+                .flatten()
                 .and_then(|raw| rr3_sn_tail(&raw))
         })
 }

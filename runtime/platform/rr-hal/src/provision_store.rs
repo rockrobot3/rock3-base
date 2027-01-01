@@ -19,6 +19,10 @@ use std::time::Duration;
 use crate::nmcli_support::{rr3_nm_field, rr3_nm_run, rr3_nm_unescape};
 use crate::{Rr3ErrText, Rr3HalError, Rr3SsidText};
 
+#[cfg(target_os = "linux")]
+pub use crate::ap_cred::Rr3FileApCred;
+pub use crate::ap_cred::{Rr3ApCred, Rr3ApCredStore, Rr3ApCredUnavailable, Rr3SimApCred};
+
 /// 配网连接的固定 profile 名（本后端的在册锚，见模块 doc）
 pub const RR3_NM_PROVISION_CON: &str = "rr3-provision";
 

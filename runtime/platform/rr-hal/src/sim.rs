@@ -23,6 +23,8 @@ mod tests;
 
 use crate::{Rr3AudioCfg, Rr3ErrText, Rr3HalError};
 
+pub use crate::ap_cred::Rr3SimApCred;
+
 /// 两个音频后端共用的开档判据（16bit + rate/channels 非零；`who` 进错误文案）：
 /// 契约层不拦的非法组合必须在这里拒，否则 sim 会产出"看起来在跑"的流——两处各写
 /// 一遍判据时，改一处就会留下一个后端放行非法 cfg。
