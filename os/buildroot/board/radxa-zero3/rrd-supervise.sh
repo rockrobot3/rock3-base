@@ -18,8 +18,9 @@
 #
 # 退出语义：子进程 rc=0（rrd 收到终止信号后的正常收尾）不再拉起；非 0（崩溃）
 # 记一行日志后按间隔重启；本壳收到 TERM/INT 时把信号转交子进程并退出。
-# 控制台：每次拉起前截断并接住 rrd 的 stdout/stderr（/var/log/rrd-console.log）——
-# start-stop-daemon -b 会丢弃它们，早期失败否则只剩"未存活"一句。
+# 控制台：每次拉起前把当前代轮转为 `.1` 再新建（/var/log/rrd-console.log）——
+# start-stop-daemon -b 会丢弃 stdout/stderr；截断会抹掉上一代崩溃的早期失败行，
+# 轮转保留最近一代（上界 2 代 × rrd 启动期输出），重启后仍可回溯。
 # CI 判据链（批920）：镜像内三道判据（在场/两级语法/宿主自检全套用例）住
 # ci/platform/buildroot-image-check-init.sh（buildroot 轨 image job 执法，
 # S99rrd 锚钉心跳接线三键）；假死判据的板上演练（kill -STOP/-CONT 双向）
@@ -86,7 +87,9 @@ rr3_sv_pid_set() {
 
 # 控制台捕获（批474）：rrd 的横幅与"日志 sink 装好之前"的早期失败只走 stdout/
 # stderr，而 start-stop-daemon -b 把它们丢进 /dev/null——现场只剩"未存活"一句。
-# 每次拉起前截断并接住本次输出（rrd 启动后留痕改走自己的 sink，文件不会继续长）。
+# 每次拉起前把上一代控制台轮转为 `.1`（旧 `.1` 覆盖）再新建本次输出（rrd 启动后
+# 留痕改走自己的 sink，文件不会继续长）。轮转而非截断：崩溃重启窗口内上一代的
+# 横幅/早期失败行仍留 `.1`，跨重启 rollover 不丢面。
 #
 # 为什么用 printf 而不是 `:`（批475 CI 实测根因）：`:` 是 POSIX **特殊内建**，
 # 重定向失败会让整个非交互 shell 退出（dash 实测 rc=2；BusyBox ash 同族语义）。
@@ -94,7 +97,12 @@ rr3_sv_pid_set() {
 # 正是"守护壳反而成了单点"。printf 是普通内建，失败只返回非零，交调用方走降级。
 # 2>/dev/null 写在重定向链**前面**：重定向从左到右处理，写后面拦不住本次报错。
 rr3_sv_console_reset() {
-	rm -f "$console" 2>/dev/null || true
+	if [ -L "$console" ] || { [ -e "$console" ] && [ ! -f "$console" ]; }; then
+		rm -f "$console" 2>/dev/null || true
+	elif [ -f "$console" ]; then
+		rm -f "${console}.1" 2>/dev/null || true
+		mv "$console" "${console}.1" 2>/dev/null || true
+	fi
 	# 先摘链 + noclobber 独占建（S49-460）：控制台位被符号链接占住时不得截断目标。
 	(set -C; printf '' 2>/dev/null >"$console") || return 1
 	return 0

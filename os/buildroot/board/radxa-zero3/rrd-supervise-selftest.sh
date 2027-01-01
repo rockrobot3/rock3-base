@@ -162,13 +162,15 @@ rr3_sv_st_log() {
 
 # 例四：控制台捕获（早期失败在 stderr 上也要留下）。
 rr3_sv_st_console() {
+	printf 'prev-boom\n' >"$dir/console4"
 	RR3_SUPERVISE_LOG="$dir/log4" RR3_SUPERVISE_CHILD_PID="$dir/pid4" \
 		RR3_SUPERVISE_CONSOLE="$dir/console4" RR3_SUPERVISE_RESTART_SECS=0 \
 		RR3_SUPERVISE_POLL=0.2 sh "$0" "$dir/noisy" >/dev/null 2>&1 || fail=1
-	if grep -q 'console-boom' "$dir/console4" 2>/dev/null; then
-		echo "PASS  self-test/控制台输出被截断捕获（早期失败可见）"
+	if grep -q 'console-boom' "$dir/console4" 2>/dev/null \
+		&& grep -q 'prev-boom' "$dir/console4.1" 2>/dev/null; then
+		echo "PASS  self-test/控制台轮转保留上一代且新版捕获（早期失败不丢）"
 	else
-		echo "FAIL  self-test/控制台捕获"
+		echo "FAIL  self-test/控制台轮转捕获"
 		fail=1
 	fi
 }
