@@ -90,16 +90,14 @@ impl BleSession {
 
     fn rr3_conn_edge(&self, c: &mut BleConnCache, now: Instant, peer: Rr3Peer) {
         if c.connected && !peer.connected {
+            let old = c.dev_path.clone().unwrap_or_else(|| "?".to_string());
             self.shared.rr3_reset();
             c.conn_at = None;
             c.dev_path = None;
             c.drop_retry = None;
             c.drop_err = false;
             c.adv_retry = None;
-            eprintln!(
-                "[ble] 中心断开: path={} 配对门/控制队列/通知旗标已复位",
-                c.dev_path.as_deref().unwrap_or("?")
-            );
+            eprintln!("[ble] 中心断开: path={old} 配对门/控制队列/通知旗标已复位");
         }
         if !c.connected && peer.connected {
             c.conn_at = Some(now);
