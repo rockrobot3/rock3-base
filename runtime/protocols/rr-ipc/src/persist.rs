@@ -76,17 +76,13 @@ pub fn rr3_stage_stream(
     Ok(())
 }
 
-/// 已落候选档的原子换位（两段式写的收口）：候选档先 fsync（[`rr3_stage_excl`]
+/// 已落候选档的原子换位（两段式写的收口）：候选档先过形制门 + fsync（[`rr3_stage_excl`]
 /// 不带 fsync），再同目录 rename 覆盖目标，父目录 fsync（尽力而为）。供"先落
 /// 候选 → 过全判据预核 → 再换正档"的写口用：预核过的候选不再经 [`rr3_store_perm`]
 /// 删掉重写（那会白写全量 + 白 fsync，且换掉刚预核的对象）。失败清 tmp。
 pub fn rr3_commit_staged(path: &Path, tmp: &Path) -> Result<(), String> {
-    let sync = std::fs::OpenOptions::new()
-        .write(true)
-        .open(tmp)
-        .and_then(|f| f.sync_all());
-    if let Err(e) = sync {
-        return rr3_tmp_gone(tmp, format!("fsync {} 失败: {e}", tmp.display()));
+    if let Err(e) = rr3_stage_sync(tmp) {
+        return rr3_tmp_gone(tmp, e);
     }
     if let Err(e) = std::fs::rename(tmp, path) {
         return rr3_tmp_gone(
@@ -96,6 +92,30 @@ pub fn rr3_commit_staged(path: &Path, tmp: &Path) -> Result<(), String> {
     }
     let _ = rr3_sync_dir(path);
     Ok(())
+}
+
+/// 候选档换位前形制门 + fsync：Linux/macOS 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// 并以同句柄 fstat 判普通文件（符号链接/非普通文件拒换位，不把链接换成正档），
+/// 其余平台仅留同句柄 fstat 形制门；形制与落盘校验共用一 fd。
+fn rr3_stage_sync(tmp: &Path) -> Result<(), String> {
+    let mut opt = std::fs::OpenOptions::new();
+    opt.write(true);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(crate::read::fl::NOFOLLOW | crate::read::fl::NONBLOCK);
+    }
+    let f = opt.open(tmp).map_err(|e| {
+        format!(
+            "候选档 {} 不可开或形制不合法（fsync 前形制门）: {e}",
+            tmp.display()
+        )
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(format!("候选档 {} 不是普通文件（拒绝换位）", tmp.display()));
+    }
+    f.sync_all()
+        .map_err(|e| format!("fsync {} 失败: {e}", tmp.display()))
 }
 
 /// 失败清 tmp（换位失败不留候选档）。
@@ -302,6 +322,30 @@ mod tests {
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"{\"v\":1}");
         assert!(!tmp.exists(), "rename 后 tmp 不残留");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 两段式收口：候选档是符号链接时拒换位（不把链接换成正档、不写穿目标）。
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn commit_rejects_link_tmp() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("rr3-commit-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        let dst = dir.join("dst.toml");
+        let tmp = dir.join("cand.tmp");
+        symlink(&victim, &tmp).unwrap();
+        let e = rr3_commit_staged(&dst, &tmp).expect_err("符号链接候选必须拒换位");
+        assert!(
+            e.contains("形制不合法") || e.contains("不是普通文件"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(!dst.exists(), "不得把链接换位成正档");
+        assert!(!tmp.exists(), "坏候选须清掉");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
