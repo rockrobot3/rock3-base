@@ -12,9 +12,14 @@ pub struct Rr3BleCred {
     pub pin: String,
 }
 
-/// BLE 配网凭据存储面：取当前凭据，首次不存在时生成并落盘。
+/// BLE 配网凭据存储面：取当前凭据，首次不存在时生成并落盘；配网成功后
+/// 轮换一次性配对码（缺省 Unsupported，调用方显式留痕不静默）。
 pub trait Rr3BleCredStore: Send + Sync {
     fn rr3_ble_cred(&self) -> Result<Rr3BleCred, Rr3HalError>;
+
+    fn rr3_ble_rotate(&self) -> Result<Rr3BleCred, Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ble-cred-rotate"))
+    }
 }
 
 /// 广播名形制：1..=32 octets、无控制字符、不以 '-' 开头（拒绝 argv 注入面）。
@@ -41,6 +46,14 @@ pub(crate) fn rr3_ble_pin_check(pin: &str) -> Result<(), Rr3HalError> {
 /// Linux 受控配对码文件缺省路径（文件权限 0600）。
 #[cfg(target_os = "linux")]
 pub const RR3_BLE_PIN_FILE: &str = "/etc/rockrobot3/ble-pin";
+
+#[cfg(target_os = "linux")]
+fn rr3_new_pin() -> Result<String, Rr3HalError> {
+    let pin = rr_ipc::rr3_rand_digits(6)
+        .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("随机源不可用: {e}")))?;
+    rr3_ble_pin_check(&pin)?;
+    Ok(pin)
+}
 
 /// Linux 配对码文件后端：首次生成 6 位随机码落盘，之后稳定读回；非法内容
 /// fail-closed 回错不静默重生成；广播名与 AP SSID 同源（`RR3-<短序列号>`）。
@@ -79,9 +92,7 @@ impl Rr3FileBlePin {
     }
 
     fn rr3_create(&self, name: &str) -> Result<Rr3BleCred, Rr3HalError> {
-        let pin = rr_ipc::rr3_rand_digits(6)
-            .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("随机源不可用: {e}")))?;
-        rr3_ble_pin_check(&pin)?;
+        let pin = rr3_new_pin()?;
         let text = format!("{pin}\n");
         if let Err(e) = crate::ap_cred::rr3_write_new(&self.path, &text) {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -93,6 +104,28 @@ impl Rr3FileBlePin {
         }
         Ok(Rr3BleCred {
             name: Rr3SsidText::rr3_ssid_text_new(name),
+            pin,
+        })
+    }
+
+    fn rr3_store_pin(&self, pin: &str) -> Result<(), Rr3HalError> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("建 BLE 配对码目录失败: {e}")))?;
+        }
+        let tmp = rr_ipc::persist::rr3_tmp_of(&self.path, "tmp");
+        let body = format!("{pin}\n");
+        rr_ipc::persist::rr3_store_perm(&self.path, &tmp, body.as_bytes(), 0o600)
+            .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("轮换 BLE 配对码失败: {e}")))
+    }
+
+    fn rr3_rotate(&self) -> Result<Rr3BleCred, Rr3HalError> {
+        let name = self.rr3_name()?;
+        rr3_ble_name_check(&name)?;
+        let pin = rr3_new_pin()?;
+        self.rr3_store_pin(&pin)?;
+        Ok(Rr3BleCred {
+            name: Rr3SsidText::rr3_ssid_text_new(&name),
             pin,
         })
     }
@@ -122,6 +155,10 @@ impl Rr3BleCredStore for Rr3FileBlePin {
         rr3_ble_name_check(&name)?;
         self.rr3_create(&name)
     }
+
+    fn rr3_ble_rotate(&self) -> Result<Rr3BleCred, Rr3HalError> {
+        self.rr3_rotate()
+    }
 }
 
 /// sim 凭据档：确定性凭据，供 sim/e2e 复现。
@@ -133,6 +170,10 @@ impl Rr3BleCredStore for Rr3SimBleCred {
             name: Rr3SsidText::rr3_ssid_text_new("RR3-SIM"),
             pin: "123456".to_string(),
         })
+    }
+
+    fn rr3_ble_rotate(&self) -> Result<Rr3BleCred, Rr3HalError> {
+        self.rr3_ble_cred()
     }
 }
 
@@ -169,6 +210,33 @@ mod tests {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         assert_eq!(store.rr3_ble_cred().unwrap(), c1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_pin_rotate_atomic_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = rr3_tmp("rotate");
+        let path = dir.join("ble-pin");
+        let store = Rr3FileBlePin::rr3_new_with_sn(&path, "abcd1234");
+        let c1 = store.rr3_ble_cred().unwrap();
+        let c2 = store.rr3_ble_rotate().unwrap();
+        assert_eq!(c2.name.rr3_ssid_text_as_str(), "RR3-1234");
+        assert!(rr3_ble_pin_check(&c2.pin).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            format!("{}\n", c2.pin)
+        );
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(store.rr3_ble_cred().unwrap(), c2);
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "轮换后不得残留 tmp"
+        );
+        assert!(rr3_ble_pin_check(&c1.pin).is_ok());
+        assert!(Rr3BleCredUnavailable.rr3_ble_rotate().is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
