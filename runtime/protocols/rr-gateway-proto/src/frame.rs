@@ -17,6 +17,7 @@ pub enum Rr3GwType {
     Ping = 7,
     Pong = 8,
     Error = 9,
+    TurnEnd = 10,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +56,7 @@ impl Rr3GwType {
     }
 
     pub fn rr3_from_u8(v: u8) -> Result<Self, Rr3GwErr> {
-        const TYPES: [Rr3GwType; 9] = [
+        const TYPES: [Rr3GwType; 10] = [
             Rr3GwType::Hello,
             Rr3GwType::Ready,
             Rr3GwType::AudioUp,
@@ -65,6 +66,7 @@ impl Rr3GwType {
             Rr3GwType::Ping,
             Rr3GwType::Pong,
             Rr3GwType::Error,
+            Rr3GwType::TurnEnd,
         ];
         v.checked_sub(1)
             .and_then(|i| TYPES.get(usize::from(i)).copied())

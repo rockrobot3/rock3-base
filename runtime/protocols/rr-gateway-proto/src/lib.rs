@@ -12,7 +12,7 @@
 //! - `8..`   payload（≤ [`RR3_GW_MAX_PAYLOAD`]）
 //!
 //! 负载约定：
-//! - 控制类（Hello/Ready/Action/Error）：UTF-8 JSON，字段在消费方按真源校验；
+//! - 控制类（Hello/Ready/Action/Error/TurnEnd）：UTF-8 JSON，字段在消费方按真源校验；
 //! - 音频上行（AudioUp）：`[doa:u8][pcm s16le/16k/mono]`，PCM 为偶数长度；
 //! - 音频下行（AudioDown）：`pcm s16le/16k/mono`，PCM 为偶数长度；
 //! - 断句（UtterEnd）：4 字节大端 duration_ms；

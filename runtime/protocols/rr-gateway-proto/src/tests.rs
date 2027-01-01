@@ -41,6 +41,11 @@ fn frame_rejects_bad() {
     );
     assert_eq!(rr3_gw_text(&[0xff]), Err(Rr3GwErr::BadUtf8));
     assert_eq!(Rr3GwType::rr3_from_u8(0), Err(Rr3GwErr::UnknownType));
+
+    let m = rr3_gw_encode(Rr3GwType::TurnEnd, 8, b"{\"status\":\"ok\"}", &mut out).unwrap();
+    let f = rr3_gw_decode(&out[..m]).unwrap();
+    assert_eq!(f.kind, Rr3GwType::TurnEnd);
+    assert_eq!(f.seq, 8);
 }
 
 #[test]
