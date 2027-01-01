@@ -3,8 +3,7 @@
 
 use super::Rr3WsErr;
 
-const TBL: &[u8; 65] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+const TBL: &[u8; 65] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
 
 pub const RR3_WS_ACCEPT_LEN: usize = 28;
 

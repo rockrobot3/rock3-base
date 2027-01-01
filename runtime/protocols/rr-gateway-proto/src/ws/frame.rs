@@ -24,8 +24,8 @@ const OP_OK: [bool; 16] = [
     false, false,
 ];
 const OP_CTRL: [bool; 16] = [
-    false, false, false, false, false, false, false, false, true, true, true, false, false,
-    false, false, false,
+    false, false, false, false, false, false, false, false, true, true, true, false, false, false,
+    false, false,
 ];
 
 pub fn rr3_ws_h2(b0: u8, b1: u8) -> Result<Rr3WsH2, Rr3WsErr> {
@@ -104,7 +104,10 @@ pub fn rr3_ws_frame_dec(raw: &mut [u8], from_cli: bool) -> Result<Rr3WsFrame<'_>
 }
 
 fn rr3_ws_frame_head(raw: &[u8], from_cli: bool) -> Result<Rr3WsHead, Rr3WsErr> {
-    let h = rr3_ws_h2(raw.first().copied().unwrap_or(0), raw.get(1).copied().unwrap_or(0))?;
+    let h = rr3_ws_h2(
+        raw.first().copied().unwrap_or(0),
+        raw.get(1).copied().unwrap_or(0),
+    )?;
     if h.masked != from_cli {
         return Err(Rr3WsErr::BadMask);
     }
