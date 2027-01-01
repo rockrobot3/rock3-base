@@ -316,7 +316,9 @@ fn rr3_check_with(params: &Value, trust: &Rr3OtaTrust, target: Rr3CheckTarget) -
         spec.current
     ));
     let out = rr3_ota_spawn(&rr3_check_args(&spec))?;
-    let reply = rr3_check_out(&out, &spec.current)?;
+    let mut reply = rr3_check_out(&out, &spec.current)?;
+    reply["index_url"] = json!(spec.index_url);
+    reply["channel"] = json!(spec.channel);
     rr3_check_log(&reply);
     Ok(reply)
 }
