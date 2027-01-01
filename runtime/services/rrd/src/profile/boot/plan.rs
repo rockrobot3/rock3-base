@@ -258,9 +258,8 @@ fn rr3_truth_names(profile_rel: &str, chip: &str, machine: &str) -> Vec<String> 
     names
 }
 
-/// 按装配单解析结果、装配单相对路径与最终 machine 列装载消费真值集
-/// （清单真值点，见 [`Rr3RuntimeTruthSet`]）。`machine` 已是 `--machine` 覆盖后的
-/// 最终机型名，不得回落到装配单文件名 stem。
+/// 按装配单解析结果/相对路径/最终 machine 列装载消费真值集（清单真值点，
+/// 见 [`Rr3RuntimeTruthSet`]）；machine 已是 `--machine` 覆盖后的最终机型名。
 pub fn rr3_truth_set(p: &Rr3Profile, profile_rel: &str, machine: &str) -> Rr3RuntimeTruthSet {
     Rr3RuntimeTruthSet {
         files: rr3_truth_names(&rr3_member_rel(profile_rel), &p.platform_chip, machine),
@@ -379,7 +378,6 @@ pub fn rr3_truth_locations(
         .map(|(member, path)| Rr3TruthSetLocation { member, path })
         .collect())
 }
-
 /// 真值集七成员的定位映射（与 [`rr3_truth_names`] 同序）：装配单本体 → 契约四册
 /// → 平台事实表 → 接线档。
 fn rr3_truth_paths(

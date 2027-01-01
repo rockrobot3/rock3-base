@@ -118,6 +118,8 @@ fn assert_status_cols(v: &serde_json::Value) {
             "log_sink_path",
             "log_sink_slow",
             "modules",
+            // U3a 周期检查状态快照（只读，未配置索引源时为零态）。
+            "ota_watch",
             // 欠账三格（批1212）：计划 / 活 / 待启随 status 上线——"现在欠着什么"
             // 不再只住在 10min 一行的摘要日志里。
             "sup_alive",
