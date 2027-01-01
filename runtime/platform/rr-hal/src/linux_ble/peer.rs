@@ -97,6 +97,7 @@ impl BleSession {
             c.drop_retry = None;
             c.drop_err = false;
             c.adv_retry = None;
+            c.adv_err = false;
             eprintln!("[ble] 中心断开: path={old} 配对门/控制队列/通知旗标已复位");
         }
         if !c.connected && peer.connected {
