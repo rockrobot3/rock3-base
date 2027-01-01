@@ -7,10 +7,7 @@
 use serde_json::Value;
 
 use super::trust::Rr3OtaTrust;
-use super::{
-    rr3_ota_allow, rr3_ota_err, rr3_ota_limit, rr3_ota_pair_chk, rr3_ota_pairs, rr3_ota_push,
-    rr3_ota_slot, rr3_ota_str, Rr3OtaRes,
-};
+use super::{rr3_ota_allow, rr3_ota_err, rr3_ota_pairs, rr3_ota_tail, Rr3OtaRes};
 
 /// 索引模式必填项 → CLI flag 表（与显式 url/version 模式互斥）。
 const RR3_OTA_IDX: [(&str, &str); 5] = [
@@ -31,44 +28,42 @@ const RR3_OTA_PATH: [(&str, &str); 4] = [
 
 /// 是否索引模式：出现 index_url 或 channel 任一键即入索引分支（成对与互斥在分支内判）。
 pub(super) fn rr3_ota_idx_mode(params: &Value) -> bool {
-    let has = |k: &str| !matches!(params.get(k), None | Some(Value::Null));
-    has("index_url") || has("channel")
+    ["index_url", "channel"]
+        .into_iter()
+        .any(|k| !matches!(params.get(k), None | Some(Value::Null)))
 }
 
-/// 索引模式通道门：必须在通道词表内（与 rr-ota 同一张表）。
-fn rr3_ota_channel(params: &Value) -> Rr3OtaRes<String> {
-    let ch = rr3_ota_str(params, "channel")?;
-    if rr_ota::update_index::RR3_INDEX_CHANNELS.contains(&ch.as_str()) {
-        return Ok(ch);
-    }
-    Err(rr3_ota_err(format!(
-        "ota 参数 channel {ch} 不在通道词表（在册：{}）",
-        rr_ota::update_index::RR3_INDEX_CHANNELS.join("/")
-    )))
+/// 索引模式互斥门：禁显式 url/version 混给、禁 allow_downgrade（降级走显式模式）。
+fn rr3_ota_idx_pre(params: &Value) -> Rr3OtaRes<()> {
+    let mixed = ["url", "version"]
+        .into_iter()
+        .any(|k| !matches!(params.get(k), None | Some(Value::Null)));
+    let checks = [
+        (mixed, "ota 索引模式与 url/version 互斥（二选一，不得混给）"),
+        (
+            rr3_ota_allow(params)?,
+            "ota 索引模式不支持 allow_downgrade（降级走显式 url/version 模式）",
+        ),
+    ];
+    checks
+        .iter()
+        .find(|(bad, _)| *bad)
+        .map_or(Ok(()), |(_, msg)| Err(rr3_ota_err(*msg)))
+}
+
+/// 索引模式必填对：channel 词表门 + 索引必填表 + 四步升级路径表。
+fn rr3_ota_idx_pairs(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
+    let mut out = Vec::new();
+    out.extend(rr3_ota_pairs(params, &RR3_OTA_IDX, trust)?);
+    out.extend(rr3_ota_pairs(params, &RR3_OTA_PATH, trust)?);
+    Ok(out)
 }
 
 /// 索引模式参数拼装：index-url/channel/目标身份/当前版本 + 四步升级参数（无 url/version）。
 pub(super) fn rr3_ota_idx_args(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
-    if !matches!(params.get("url"), None | Some(Value::Null))
-        || !matches!(params.get("version"), None | Some(Value::Null))
-    {
-        return Err(rr3_ota_err(
-            "ota 索引模式与 url/version 互斥（二选一，不得混给）",
-        ));
-    }
-    if rr3_ota_allow(params)? {
-        return Err(rr3_ota_err(
-            "ota 索引模式不支持 allow_downgrade（降级走显式 url/version 模式）",
-        ));
-    }
-    rr3_ota_channel(params)?;
+    rr3_ota_idx_pre(params)?;
     let mut args = vec!["online-upgrade".to_string()];
-    args.extend(rr3_ota_pairs(params, &RR3_OTA_IDX, trust)?);
-    args.extend(rr3_ota_pairs(params, &RR3_OTA_PATH, trust)?);
-    rr3_ota_pair_chk(&mut args, params, "pub", "pub_dir", trust)?;
-    rr3_ota_push(&mut args, "--slot", rr3_ota_slot(params)?);
-    rr3_ota_pair_chk(&mut args, params, "slot_dev", "dev_dir", trust)?;
-    rr3_ota_limit(&mut args, params)?;
-    args.push("--confirm".to_string());
+    args.extend(rr3_ota_idx_pairs(params, trust)?);
+    rr3_ota_tail(&mut args, params, trust)?;
     Ok(args)
 }

@@ -16,7 +16,7 @@ use rr_ipc::Rr3StatusCode;
 use serde_json::{json, Value};
 
 use super::trust::Rr3OtaTrust;
-use super::{rr3_ota_bin, rr3_ota_err, rr3_ota_spawn, rr3_ota_url_host, Rr3OtaRes};
+use super::{rr3_ota_err, rr3_ota_spawn, rr3_ota_url_host, Rr3OtaRes};
 use crate::rr3_log;
 
 const RR3_CHECK_KEYS: [&str; 2] = ["channel", "index_url"];
@@ -59,25 +59,29 @@ fn rr3_check_obj(params: &Value) -> Rr3OtaRes<Option<&serde_json::Map<String, Va
     let Some(obj) = params.as_object() else {
         return Err(rr3_ota_err("ota_check 参数须为对象（可空）"));
     };
-    if let Some(k) = obj.keys().find(|k| !RR3_CHECK_KEYS.contains(&k.as_str())) {
-        return Err(rr3_ota_err(format!(
-            "ota_check 未知参数键 {k}（在册：channel/index_url）"
-        )));
-    }
-    Ok(Some(obj))
+    obj.keys()
+        .find(|k| !RR3_CHECK_KEYS.contains(&k.as_str()))
+        .map_or(Ok(Some(obj)), |k| {
+            Err(rr3_ota_err(format!(
+                "ota_check 未知参数键 {k}（在册：channel/index_url）"
+            )))
+        })
 }
 
 fn rr3_check_field(
     obj: Option<&serde_json::Map<String, Value>>,
     key: &str,
 ) -> Rr3OtaRes<Option<String>> {
-    match obj.and_then(|o| o.get(key)) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
-        _ => Err(rr3_ota_err(format!(
-            "ota_check 参数 {key} 必须是非空字符串"
-        ))),
+    let raw = obj.and_then(|o| o.get(key));
+    if matches!(raw, None | Some(Value::Null)) {
+        return Ok(None);
     }
+    let Some(s) = raw.and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return Err(rr3_ota_err(format!(
+            "ota_check 参数 {key} 必须是非空字符串"
+        )));
+    };
+    Ok(Some(s.to_string()))
 }
 
 fn rr3_check_env(key: &str) -> Rr3OtaRes<Option<String>> {
@@ -86,12 +90,11 @@ fn rr3_check_env(key: &str) -> Rr3OtaRes<Option<String>> {
 
 /// 通道：参数 > env `RR3_OTA_CHANNEL` > `stable`；必须在通道词表内。
 fn rr3_check_channel(obj: Option<&serde_json::Map<String, Value>>) -> Rr3OtaRes<String> {
-    let val = match rr3_check_field(obj, "channel")? {
-        Some(v) => v,
-        None => rr3_check_env("RR3_OTA_CHANNEL")?
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "stable".to_string()),
-    };
+    let from_param = rr3_check_field(obj, "channel")?.filter(|s| !s.is_empty());
+    let from_env = rr3_check_env("RR3_OTA_CHANNEL")?.filter(|s| !s.is_empty());
+    let val = from_param
+        .or(from_env)
+        .unwrap_or_else(|| "stable".to_string());
     if rr_ota::update_index::RR3_INDEX_CHANNELS.contains(&val.as_str()) {
         return Ok(val);
     }
@@ -106,56 +109,63 @@ fn rr3_check_index(
     obj: Option<&serde_json::Map<String, Value>>,
     trust: &Rr3OtaTrust,
 ) -> Rr3OtaRes<String> {
-    let raw = match rr3_check_field(obj, "index_url")? {
-        Some(v) => Some(v),
-        None => rr3_check_env("RR3_OTA_INDEX_URL")?.filter(|s| !s.is_empty()),
-    };
-    let url = raw.ok_or_else(|| {
-        rr3_ota_err("ota_check 缺索引源：参数 index_url 与环境 RR3_OTA_INDEX_URL 均未提供")
-    })?;
+    let url = rr3_pick_or_env(obj, "index_url", "RR3_OTA_INDEX_URL")?;
     trust.rr3_val_chk("index_url", &url)?;
     Ok(url)
+}
+
+fn rr3_pick_or_env(
+    obj: Option<&serde_json::Map<String, Value>>,
+    key: &str,
+    env: &str,
+) -> Rr3OtaRes<String> {
+    let missing = format!("ota_check 缺索引源：参数 {key} 与环境 {env} 均未提供");
+    let from_param = rr3_check_field(obj, key)?.filter(|s| !s.is_empty());
+    let from_env = rr3_check_env(env)?.filter(|s| !s.is_empty());
+    from_param.or(from_env).ok_or_else(|| rr3_ota_err(missing))
 }
 
 /// 目标表选行：machine 唯一命中，取 platform/board；表形状不符或未命中即点名拒。
 fn rr3_target_pick(text: &str, machine: &str) -> Result<Rr3CheckTarget, String> {
     let root: toml::Value =
         toml::from_str(text).map_err(|e| format!("ota-targets.toml 解析失败：{e}"))?;
-    let schema_ok = root.get("schema_version").and_then(toml::Value::as_integer) == Some(1)
-        && root.get("schema").and_then(toml::Value::as_str) == Some("ota-targets");
-    if !schema_ok {
+    let shape = (
+        root.get("schema_version").and_then(toml::Value::as_integer),
+        root.get("schema").and_then(toml::Value::as_str),
+    ) == (Some(1), Some("ota-targets"));
+    if !shape {
         return Err("ota-targets.toml schema_version/schema 不符".to_string());
     }
     let rows = root
         .get("target")
         .and_then(toml::Value::as_array)
         .ok_or_else(|| "ota-targets.toml 缺 [[target]]".to_string())?;
-    let mut hit: Option<Rr3CheckTarget> = None;
-    for row in rows {
-        let Some(m) = row.get("machine").and_then(toml::Value::as_str) else {
-            return Err("ota-targets.toml target 缺 machine".to_string());
-        };
-        if m != machine {
-            continue;
-        }
-        if hit.is_some() {
-            return Err(format!(
-                "ota-targets.toml 多个 target 匹配 machine={machine}"
-            ));
-        }
-        let pick = |key: &str| {
-            row.get(key)
-                .and_then(toml::Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .ok_or_else(|| format!("ota-targets.toml machine={machine} 缺 {key}"))
-        };
-        hit = Some(Rr3CheckTarget {
-            platform: pick("platform")?,
-            board: pick("board")?,
-        });
+    let hits: Vec<&toml::Value> = rows
+        .iter()
+        .filter(|row| row.get("machine").and_then(toml::Value::as_str) == Some(machine))
+        .collect();
+    if hits.len() != 1 {
+        return Err(format!(
+            "ota-targets.toml machine={machine} 命中 {} 行（须唯一）",
+            hits.len()
+        ));
     }
-    hit.ok_or_else(|| format!("ota-targets.toml 无 machine={machine} 的 target 行"))
+    let row = hits[0];
+    let get = |k: &str| {
+        row.get(k)
+            .and_then(toml::Value::as_str)
+            .filter(|s| !s.is_empty())
+    };
+    let miss = ["platform", "board"].into_iter().find(|k| get(k).is_none());
+    miss.map_or_else(
+        || {
+            Ok(Rr3CheckTarget {
+                platform: get("platform").unwrap_or_default().to_string(),
+                board: get("board").unwrap_or_default().to_string(),
+            })
+        },
+        |k| Err(format!("ota-targets.toml machine={machine} 缺 {k}")),
+    )
 }
 
 /// 从契约目录读目标表并按 machine 选行（未 boot 装配单/缺表 fail-closed 点名）。
@@ -193,18 +203,21 @@ fn rr3_check_args(spec: &Rr3CheckSpec) -> Vec<String> {
 /// 稳定行 `key=value` 拆包并验封闭 action 词表。
 fn rr3_check_parse(line: &str) -> Rr3OtaRes<Value> {
     let mut map: BTreeMap<&str, &str> = BTreeMap::new();
-    for part in line.split_whitespace().filter(|p| !p.is_empty()) {
-        if let Some((k, v)) = part.split_once('=') {
+    line.split_whitespace()
+        .filter_map(|p| p.split_once('='))
+        .for_each(|(k, v)| {
             map.insert(k, v);
-        }
+        });
+    let need = ["action", "current", "latest", "reason"];
+    let miss = need
+        .iter()
+        .find(|k| map.get(*k).is_none_or(|v| v.is_empty()));
+    if let Some(k) = miss {
+        return Err(rr3_check_rej(format!(
+            "update-check 输出缺字段 {k}：{line}"
+        )));
     }
-    let need = |k: &str| {
-        map.get(k)
-            .copied()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| rr3_check_rej(format!("update-check 输出缺字段 {k}：{line:?}")))
-    };
-    let action = need("action")?;
+    let action = map["action"];
     if !RR3_CHECK_ACTIONS.contains(&action) {
         return Err(rr3_check_rej(format!(
             "update-check 输出 action 不在封闭词表：{action}"
@@ -212,11 +225,11 @@ fn rr3_check_parse(line: &str) -> Rr3OtaRes<Value> {
     }
     Ok(json!({
         "action": action,
-        "current": need("current")?,
-        "latest": need("latest")?,
-        "reason": need("reason")?,
-        "platform": map.get("platform").copied().unwrap_or("?"),
-        "board": map.get("board").copied().unwrap_or("?"),
+        "current": map["current"],
+        "latest": map["latest"],
+        "reason": map["reason"],
+        "platform": map.get("platform").copied().unwrap_or("-"),
+        "board": map.get("board").copied().unwrap_or("-"),
         "min_supported": map.get("min_supported").copied(),
         "serial": map.get("serial").and_then(|s| s.parse::<u64>().ok()),
     }))
@@ -263,17 +276,17 @@ fn rr3_check_log(reply: &Value) {
     if reply["action"] == "error" {
         rr3_log(&format!(
             "ctl.ota_check 失败（current={}）：{}",
-            reply["current"].as_str().unwrap_or("?"),
+            reply["current"].as_str().unwrap_or("-"),
             reply["message"].as_str().unwrap_or("")
         ));
         return;
     }
     rr3_log(&format!(
         "ctl.ota_check 完成：action={} current={} latest={} reason={}",
-        reply["action"].as_str().unwrap_or("?"),
-        reply["current"].as_str().unwrap_or("?"),
-        reply["latest"].as_str().unwrap_or("?"),
-        reply["reason"].as_str().unwrap_or("?")
+        reply["action"].as_str().unwrap_or("-"),
+        reply["current"].as_str().unwrap_or("-"),
+        reply["latest"].as_str().unwrap_or("-"),
+        reply["reason"].as_str().unwrap_or("-")
     ));
 }
 
@@ -302,7 +315,7 @@ fn rr3_check_with(params: &Value, trust: &Rr3OtaTrust, target: Rr3CheckTarget) -
         spec.board,
         spec.current
     ));
-    let out = rr3_ota_spawn(&rr3_ota_bin()?, &rr3_check_args(&spec))?;
+    let out = rr3_ota_spawn(&rr3_check_args(&spec))?;
     let reply = rr3_check_out(&out, &spec.current)?;
     rr3_check_log(&reply);
     Ok(reply)

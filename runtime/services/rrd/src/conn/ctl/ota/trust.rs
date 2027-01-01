@@ -62,23 +62,24 @@ impl Rr3OtaTrust {
         match key {
             "url" | "index_url" => self.rr3_url_chk(key, val),
             "pub" | "pub_dir" => self.rr3_key_chk(key, val),
+            "channel" => rr3_channel_chk(val),
             _ => rr3_text_chk(key, val),
         }
     }
 
     /// 读面路径键解析（status 用）：与写面同一受控目录前缀表核验，回解析后的路径。
     pub(super) fn rr3_path_resolve(&self, key: &str, raw: &str) -> Rr3OtaRes<PathBuf> {
-        let dirs = match key {
-            "bootconf" => &self.bootconf,
-            "env" => &self.env,
-            "cmdline" => &self.cmdline,
-            _ => {
-                return Err(rr3_ota_err(format!(
-                    "ota 状态参数 {key} 不在允许表（bootconf/env/cmdline）"
-                )));
-            }
+        let dirs = [
+            ("bootconf", &self.bootconf),
+            ("env", &self.env),
+            ("cmdline", &self.cmdline),
+        ];
+        let Some((_, d)) = dirs.iter().find(|(k, _)| *k == key) else {
+            return Err(rr3_ota_err(format!(
+                "ota 状态参数 {key} 不在允许表（bootconf/env/cmdline）"
+            )));
         };
-        self.rr3_path_chk(key, raw, dirs).map(|(_, p)| p)
+        self.rr3_path_chk(key, raw, d).map(|(_, p)| p)
     }
 
     /// 路径键：词法拒 `..` → 解析符号链接 → 再验受控目录前缀；回（受控根, 解析路径）。
@@ -143,12 +144,23 @@ impl Rr3OtaTrust {
     }
 }
 
+/// 通道参数：必须在 rr-ota 通道词表内（与索引解析同一张表）。
+fn rr3_channel_chk(val: &str) -> Rr3OtaRes<()> {
+    if rr_ota::update_index::RR3_INDEX_CHANNELS.contains(&val) {
+        return Ok(());
+    }
+    Err(rr3_ota_err(format!(
+        "ota 参数 channel {val} 不在通道词表（在册：{}）",
+        rr_ota::update_index::RR3_INDEX_CHANNELS.join("/")
+    )))
+}
+
 /// 自由文本参数（platform/board/version/slot/altcmd 等）：拒控制字符与前导
 /// `-`，防被 ota-ctl 的 `--flag` 扫描误认成开关（如 `--allow-downgrade`）。
 fn rr3_text_chk(key: &str, val: &str) -> Rr3OtaRes<()> {
     if val.starts_with('-') || val.bytes().any(|b| b.is_ascii_control()) {
         return Err(rr3_ota_err(format!(
-            "ota 参数 {key} 不得以 '-' 开头或含控制字符（收到 {val:?}）"
+            "ota 参数 {key} 不得以 '-' 开头或含控制字符（收到 '{val}'）"
         )));
     }
     Ok(())
@@ -229,18 +241,16 @@ fn rr3_match(resolved: &Path, dirs: &[PathBuf], key: &str) -> Result<PathBuf, St
             "ota 参数 {key} 的受控目录表为空（装配数据未注入，fail-closed 拒）"
         ));
     }
-    for dir in dirs {
-        let Ok(base) = std::fs::canonicalize(dir) else {
-            continue;
-        };
-        if resolved.starts_with(&base) {
-            return Ok(base);
-        }
-    }
-    Err(format!(
-        "ota 参数 {key} 路径 {} 不在受控目录前缀表内（来源校验拒绝）",
-        resolved.display()
-    ))
+    let hit = dirs
+        .iter()
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .find(|base| resolved.starts_with(base));
+    hit.ok_or_else(|| {
+        format!(
+            "ota 参数 {key} 路径 {} 不在受控目录前缀表内（来源校验拒绝）",
+            resolved.display()
+        )
+    })
 }
 
 /// 受控根到公钥所在目录逐级判据：只查受控根会漏掉根下可写子目录里被塞入的公钥。

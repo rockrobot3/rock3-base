@@ -89,7 +89,7 @@ fn target_single_hit() {
         }
     );
     let err = rr3_target_pick(sample_targets(), "nope").unwrap_err();
-    assert!(err.contains("无 machine=nope"), "{err}");
+    assert!(err.contains("machine=nope 命中 0 行"), "{err}");
     let dup = format!(
         "{}[[target]]\nid = \"c\"\nplatform = \"x\"\nboard = \"x\"\n\
 machine = \"rk3566-zero3\"\nasset_supported = true\n",
@@ -97,7 +97,7 @@ machine = \"rk3566-zero3\"\nasset_supported = true\n",
     );
     assert!(rr3_target_pick(&dup, "rk3566-zero3")
         .unwrap_err()
-        .contains("多个 target"));
+        .contains("命中 2 行"));
     let bad_schema = sample_targets().replace("schema_version = 1", "schema_version = 2");
     assert!(rr3_target_pick(&bad_schema, "rk3566-zero3")
         .unwrap_err()

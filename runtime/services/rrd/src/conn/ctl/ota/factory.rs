@@ -8,9 +8,7 @@
 
 use super::super::*;
 use super::trust::Rr3OtaTrust;
-use super::{
-    rr3_ota_bin, rr3_ota_code, rr3_ota_confirm, rr3_ota_err, rr3_ota_spawn, rr3_ota_str, Rr3OtaRes,
-};
+use super::{rr3_ota_code, rr3_ota_confirm, rr3_ota_err, rr3_ota_spawn, rr3_ota_str, Rr3OtaRes};
 
 /// 参数键白名单（未知键即拒，防手误被静默吞掉）。
 const RR3_FAC_KEYS: [&str; 2] = ["confirm", "bootconf"];
@@ -19,7 +17,7 @@ const RR3_FAC_KEYS: [&str; 2] = ["confirm", "bootconf"];
 pub(super) fn rr3_ctl_ota_factory(params: &Value) -> Rr3OtaRes<Value> {
     let args = rr3_fac_args(params, &Rr3OtaTrust::rr3_from_env())?;
     rr3_log("ctl.ota.factory 发起恢复出厂：引导切 rr_factory（一次性，分区本体不写）");
-    let out = rr3_ota_spawn(&rr3_ota_bin()?, &args)?;
+    let out = rr3_ota_spawn(&args)?;
     rr3_fac_reply(out)
 }
 
@@ -59,7 +57,10 @@ fn rr3_fac_reply(out: std::process::Output) -> Rr3OtaRes<Value> {
         .find(|s| !s.is_empty())
         .unwrap_or_default();
     let code = rr3_ota_code(&out);
-    rr3_log(&format!("ctl.ota.factory 被拒（code={code:?}）：{msg}"));
+    rr3_log(&format!(
+        "ctl.ota.factory 被拒（code={}）：{msg}",
+        code as i32
+    ));
     Err((code, format!("恢复出厂被拒：{msg}")))
 }
 

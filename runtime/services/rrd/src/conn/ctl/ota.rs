@@ -237,6 +237,16 @@ fn rr3_ota_limit(args: &mut Vec<String>, params: &Value) -> Rr3OtaRes<()> {
     Ok(())
 }
 
+/// 两模式共用的收尾参数：pub 二选一、槽位、槽设备二选一、回滚上限、confirm 门。
+fn rr3_ota_tail(args: &mut Vec<String>, params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<()> {
+    rr3_ota_pair_chk(args, params, "pub", "pub_dir", trust)?;
+    rr3_ota_push(args, "--slot", rr3_ota_slot(params)?);
+    rr3_ota_pair_chk(args, params, "slot_dev", "dev_dir", trust)?;
+    rr3_ota_limit(args, params)?;
+    args.push("--confirm".to_string());
+    Ok(())
+}
+
 /// 拼装 `rr3-ota-ctl online-upgrade` 参数（显式模式或索引模式，全部来自已校验参数面与信任表）。
 fn rr3_ota_args_with(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
     if index::rr3_ota_idx_mode(params) {
@@ -245,11 +255,7 @@ fn rr3_ota_args_with(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<Strin
     let mut args = vec!["online-upgrade".to_string()];
     args.extend(rr3_ota_pairs(params, &RR3_OTA_REQ, trust)?);
     rr3_ota_down(&mut args, params, trust)?;
-    rr3_ota_pair_chk(&mut args, params, "pub", "pub_dir", trust)?;
-    rr3_ota_push(&mut args, "--slot", rr3_ota_slot(params)?);
-    rr3_ota_pair_chk(&mut args, params, "slot_dev", "dev_dir", trust)?;
-    rr3_ota_limit(&mut args, params)?;
-    args.push("--confirm".to_string());
+    rr3_ota_tail(&mut args, params, trust)?;
     Ok(args)
 }
 
@@ -275,9 +281,10 @@ fn rr3_ota_url_host(url: &str) -> String {
     rr_ipc::url::rr3_url_scheme_host(url).unwrap_or_else(|| "<非法 URL>".to_string())
 }
 
-/// 启动子进程（无 shell；失败映射 Permission）。
-fn rr3_ota_spawn(bin: &str, args: &[String]) -> Rr3OtaRes<Output> {
-    Command::new(bin).args(args).output().map_err(|e| {
+/// 启动子进程（无 shell；工具路径裁决在 [`rr3_ota_bin`]，失败映射 Permission）。
+fn rr3_ota_spawn(args: &[String]) -> Rr3OtaRes<Output> {
+    let bin = rr3_ota_bin()?;
+    Command::new(&bin).args(args).output().map_err(|e| {
         rr3_log(&format!("ctl.ota 执行失败：无法启动 {bin}（{e}）"));
         (
             Rr3StatusCode::Permission,
@@ -311,7 +318,10 @@ fn rr3_ota_reply(out: Output) -> Rr3OtaRes<Value> {
         .find(|s| !s.is_empty())
         .unwrap_or_default();
     let code = rr3_ota_code(&out);
-    rr3_log(&format!("ctl.ota 在线升级被拒（code={code:?}）：{msg}"));
+    rr3_log(&format!(
+        "ctl.ota 在线升级被拒（code={}）：{msg}",
+        code as i32
+    ));
     Err((code, format!("OTA 在线升级被拒：{msg}")))
 }
 
@@ -327,7 +337,7 @@ fn rr3_ota_log_start(params: &Value) {
         params
             .get(k)
             .and_then(Value::as_str)
-            .unwrap_or("?")
+            .unwrap_or("-")
             .to_string()
     };
     rr3_log(&format!(
@@ -344,7 +354,7 @@ pub(super) fn rr3_ctl_ota(_ctx: &Rr3ConnCtx, params: &Value) -> Rr3OtaRes<Value>
     rr3_ota_confirm(params)?;
     let args = rr3_ota_args(params)?;
     rr3_ota_log_start(params);
-    let out = rr3_ota_spawn(&rr3_ota_bin()?, &args)?;
+    let out = rr3_ota_spawn(&args)?;
     rr3_ota_reply(out)
 }
 
