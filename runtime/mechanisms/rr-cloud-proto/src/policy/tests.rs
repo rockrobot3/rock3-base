@@ -112,8 +112,25 @@ fn retry_5xx_same_body() {
     assert_eq!(t.seen[1].0, 2);
     assert_eq!(t.seen[0].1, t.seen[1].1);
     assert_eq!(t.seen[0].2, 900);
+    assert_eq!(t.seen[1].2, 900, "小超时重试不得被下限放大");
     assert_eq!(s.slept.iter().sum::<u32>(), 200, "退避总量守恒（分片睡）");
     assert_eq!(rr3_resp_json(&r).unwrap()["ok"], true);
+}
+
+#[test]
+fn retry_timeout_shrinks_with_floor() {
+    assert_eq!(rr3_retry_timeout_ms(8000, 1), 8000);
+    assert_eq!(rr3_retry_timeout_ms(8000, 2), 4000);
+    assert_eq!(rr3_retry_timeout_ms(8000, 9), 4000);
+    assert_eq!(rr3_retry_timeout_ms(3000, 2), 2000);
+    assert_eq!(rr3_retry_timeout_ms(900, 2), 900);
+    let mut t = MockT::new(vec![ok(503, ""), ok(503, ""), ok(200, "{}")]);
+    let mut s = MockS::new();
+    let c = MockC::new();
+    let p = Rr3CloudPolicy::rr3_policy_new(3, 8000);
+    let _ = rr3_cloud_call(&mut t, &p, "识别接口", b"x", &c, &mut s).unwrap();
+    let got: Vec<u32> = t.seen.iter().map(|x| x.2).collect();
+    assert_eq!(got, vec![8000, 4000, 4000], "重试超时按尝试档递减");
 }
 
 #[test]

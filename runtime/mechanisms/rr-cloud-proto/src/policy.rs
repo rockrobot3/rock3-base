@@ -22,14 +22,15 @@ pub const RR3_CLOUD_BACKOFF_MAX_MS: u32 = 5_000;
 /// 退避分片粒度（毫秒）：长退避窗按片睡，片间查取消，急停不必等满窗。
 pub const RR3_SLEEP_STEP_MS: u32 = 50;
 
-/// 单次尝试超时预算（N-21 双栈同口径）：首调全额，重试减半且不低于契约下限
-/// [`RR3_CONTRACT_RETRY_MIN_MS`]。host/ESP 传输层共用，避免最坏窗分叉。
+/// 单次尝试超时预算（N-21 双栈同口径）：首调全额，重试减半且介于契约下限
+/// [`RR3_CONTRACT_RETRY_MIN_MS`] 与首调全额之间（小超时不得被下限放大）。
 pub fn rr3_retry_timeout_ms(timeout_ms: u64, attempt: u8) -> u64 {
     if attempt <= 1 {
-        timeout_ms
-    } else {
-        (timeout_ms / 2).max(RR3_CONTRACT_RETRY_MIN_MS)
+        return timeout_ms;
     }
+    (timeout_ms / 2)
+        .max(RR3_CONTRACT_RETRY_MIN_MS)
+        .min(timeout_ms)
 }
 
 /// HTTP 失败分类（决定是否可重试与提示口径）。
@@ -334,7 +335,7 @@ fn rr3_attempt(
     let req = Rr3CloudReq {
         interface: interface.to_string(),
         body: body.to_vec(),
-        timeout_ms: policy.timeout_ms,
+        timeout_ms: rr3_retry_timeout_ms(u64::from(policy.timeout_ms), attempt) as u32,
         attempt,
     };
     let resp = transport.rr3_send(&req).map_err(rr3_send_err)?;
