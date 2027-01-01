@@ -103,7 +103,7 @@ impl Rr3Esp32UartServo {
 }
 
 impl Rr3PwmServo for Rr3Esp32UartServo {
-    fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError> {
+    fn set_angle(&mut self, deg: i16) -> Result<(), Rr3HalError> {
         let mut conn = lock(&self.conn);
         let result = conn.rr3_call(
             RR3_SERVO_TOPIC,
@@ -114,7 +114,7 @@ impl Rr3PwmServo for Rr3Esp32UartServo {
         Ok(())
     }
 
-    fn angle(&self) -> Result<u16, Rr3HalError> {
+    fn angle(&self) -> Result<i16, Rr3HalError> {
         let mut conn = lock(&self.conn);
         let result = conn.rr3_call(RR3_SERVO_TOPIC, &json!({ "axis": self.axis }))?;
         let deg = rr3_angle_of(&mut conn, &result)?;
@@ -141,8 +141,8 @@ impl Rr3PwmServo for Rr3Esp32UartServo {
 }
 
 /// 回显一致性：板侧生效角必须与设定角逐度一致（round-trip 判据的协议面）。
-fn rr3_echo_check(conn: &mut Rr3BridgeConn, result: &Value, deg: u16) -> Result<(), Rr3HalError> {
-    if result.get("angle_deg").and_then(Value::as_u64) != Some(deg as u64) {
+fn rr3_echo_check(conn: &mut Rr3BridgeConn, result: &Value, deg: i16) -> Result<(), Rr3HalError> {
+    if result.get("angle_deg").and_then(Value::as_i64) != Some(i64::from(deg)) {
         conn.rr3_bad(format!(
             "舵机回显不一致（设 {deg}，回 {:?}）",
             result.get("angle_deg")
@@ -152,14 +152,14 @@ fn rr3_echo_check(conn: &mut Rr3BridgeConn, result: &Value, deg: u16) -> Result<
     Ok(())
 }
 
-/// 回读角：缺键或越 u16 即经闸门点名回 Busy。
-fn rr3_angle_of(conn: &mut Rr3BridgeConn, result: &Value) -> Result<u16, Rr3HalError> {
+/// 回读角：缺键或越 i16 即经闸门点名回 Busy。
+fn rr3_angle_of(conn: &mut Rr3BridgeConn, result: &Value) -> Result<i16, Rr3HalError> {
     result
         .get("angle_deg")
-        .and_then(Value::as_u64)
-        .and_then(|v| u16::try_from(v).ok())
+        .and_then(Value::as_i64)
+        .and_then(|v| i16::try_from(v).ok())
         .ok_or_else(|| {
-            conn.rr3_bad("舵机回读缺 angle_deg 或越 u16");
+            conn.rr3_bad("舵机回读缺 angle_deg 或越 i16");
             Rr3HalError::Busy
         })
 }

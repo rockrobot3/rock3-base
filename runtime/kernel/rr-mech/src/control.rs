@@ -253,7 +253,8 @@ impl Rr3SaturationDetector {
 /// 即使上游裁决被绕过（裸机控制图直接算出角度），输出也不越行程——安全核
 /// 永远包住控制图（裁定 5）。行程端点颠倒时仍收敛到有效区间（取两者较小值
 /// 为下界），**饱和到最保守端点**，绝不 panic（安全核不得自毁）。
-pub fn rr3_travel_clamp(angle_deg: u16, travel_min: u16, travel_max: u16) -> u16 {
+/// 域泛型：u16 用于 raw/旧面，i16 用于规范逻辑角（tilt 可负），语义同一。
+pub fn rr3_travel_clamp<T: Ord + Copy>(angle_deg: T, travel_min: T, travel_max: T) -> T {
     let (lo, hi) = if travel_min <= travel_max {
         (travel_min, travel_max)
     } else {

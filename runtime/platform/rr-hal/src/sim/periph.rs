@@ -10,12 +10,12 @@ use crate::{Rr3HalError, Rr3SsidText};
 /// 分工口径与音频 sim 同一条：sim 是"设备"不是"策略"——行程越界裁决属模块侧
 /// （angle_limit 来自模块 config），HAL 只如实记录。初始角 90°（中位）。
 pub struct Rr3SimServo {
-    angle: Mutex<u16>,
+    angle: Mutex<i16>,
     stopped: std::sync::atomic::AtomicBool,
 }
 
 impl Rr3SimServo {
-    pub fn rr3_sim_servo_new(initial_deg: u16) -> Self {
+    pub fn rr3_sim_servo_new(initial_deg: i16) -> Self {
         Self {
             angle: Mutex::new(initial_deg),
             stopped: std::sync::atomic::AtomicBool::new(false),
@@ -23,7 +23,7 @@ impl Rr3SimServo {
     }
 
     /// 同步读角（测试与诊断用；trait 的 `angle` 是 async 面）
-    pub fn rr3_sim_servo_angle(&self) -> u16 {
+    pub fn rr3_sim_servo_angle(&self) -> i16 {
         *self.angle.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -34,14 +34,14 @@ impl Rr3SimServo {
 }
 
 impl crate::Rr3PwmServo for Rr3SimServo {
-    fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError> {
+    fn set_angle(&mut self, deg: i16) -> Result<(), Rr3HalError> {
         *self.angle.lock().unwrap_or_else(|p| p.into_inner()) = deg;
         self.stopped
             .store(false, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
-    fn angle(&self) -> Result<u16, Rr3HalError> {
+    fn angle(&self) -> Result<i16, Rr3HalError> {
         Ok(self.rr3_sim_servo_angle())
     }
 
@@ -281,6 +281,7 @@ impl crate::Rr3Link for Rr3SimLink {
         Ok(crate::Rr3BleState::rr3_ble_state_new(
             name.is_some(),
             name.is_some(),
+            false,
             false,
             name,
             crate::Rr3BleBackend::Sim,

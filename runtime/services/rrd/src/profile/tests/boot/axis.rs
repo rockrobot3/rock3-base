@@ -45,6 +45,25 @@ fn axis_state_loads() {
     assert!(boot.axis_notes.is_empty(), "{:?}", boot.axis_notes);
 }
 
+/// U21 规范角投影：档案 raw 行程偏移（pan raw 84..144 / 中位 114，规范角
+/// 60..120 / 中位 90）→ 注入文本一律规范逻辑角（模块侧不再见 raw 坐标）。
+#[test]
+fn axis_state_ui_proj() {
+    let root = Root::new("axis-ui");
+    let p = root.write_profile("full.toml", GOOD);
+    let text = axis_text("act.axis.pwm.pan", true, "yes")
+        .replace("center_deg = 90", "center_deg = 114")
+        .replace("lo_deg = 60", "lo_deg = 84")
+        .replace("hi_deg = 120", "hi_deg = 144");
+    root.write_axis(&p, "pan", &text);
+    let boot = boot_inputs(&p).expect("合法档案装载成功");
+    assert_eq!(
+        boot.axis_state, "calibrated=true,hard_stop=yes,lo=60,hi=120,center=90",
+        "注入面必须是规范逻辑角（raw 仅执行边界换算）"
+    );
+    assert!(boot.axis_notes.is_empty(), "{:?}", boot.axis_notes);
+}
+
 /// 执行轴状态投影·坏件（批N3 件三）：档案形状错 → 注入文本空串 = 不注入
 /// （模块侧折保守缺省，§6 复位语义④），点名清单逐条入账且**不拒 boot**——
 /// 档案装载是降级面，与缺格/缺角色同档。

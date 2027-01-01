@@ -10,9 +10,17 @@ pub trait Rr3GpioOut {
 }
 
 /// PWM 舵机（角度级指令，闭环在 rr3-act 反射环内）
+/// 规范逻辑角用户口径（跨平台统一；各机轴档案经 `ui_at_rlo/ui_at_rhi` 映射到
+/// 该口径，raw 只在执行边界换算）：pan 60..120 中位 90（正前方 ±30°）。
+pub const RR3_AXIS_UI_SPAN_PAN: (i16, i16) = (60, 120);
+/// 规范逻辑角 tilt：-25..+25（负值抬头、0 垂直、正值低头）。
+pub const RR3_AXIS_UI_SPAN_TILT: (i16, i16) = (-25, 25);
+
 pub trait Rr3PwmServo {
-    fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError>;
-    fn angle(&self) -> Result<u16, Rr3HalError>;
+    /// 目标角一律**规范逻辑角**（pan 60..120 中位 90；tilt -25..+25 可负，负抬头/正低头）；
+    /// raw 换算在最终执行边界（板侧 `board::ui_to_raw` 或等价 HAL 边界）完成。
+    fn set_angle(&mut self, deg: i16) -> Result<(), Rr3HalError>;
+    fn angle(&self) -> Result<i16, Rr3HalError>;
     /// 停轴（S40-1）：撤销 PWM 脉冲/请求释放，避免超时后继续保持力矩。
     fn stop(&mut self) -> Result<(), Rr3HalError>;
 }

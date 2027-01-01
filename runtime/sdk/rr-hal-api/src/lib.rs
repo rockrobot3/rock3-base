@@ -35,7 +35,7 @@ mod tests;
 pub use act::{
     rr3_motion_allowed, Rr3ActHardStop, Rr3ActMotion, Rr3Actuator, Rr3DigitalIn, Rr3Display,
     Rr3FaceFrame, Rr3GpioOut, Rr3Position, Rr3PositionSource, Rr3PwmServo, Rr3Sample,
-    Rr3SampleKind, Rr3SampleQuality, Rr3Sensor,
+    Rr3SampleKind, Rr3SampleQuality, Rr3Sensor, RR3_AXIS_UI_SPAN_PAN, RR3_AXIS_UI_SPAN_TILT,
 };
 pub use audio::{Rr3AudioSink, Rr3AudioSource};
 pub use ble_proto::{

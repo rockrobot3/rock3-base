@@ -33,16 +33,17 @@ pub const RR3_SERVO_PULSE_MAX_NS: u32 = 2_500_000;
 pub const RR3_SERVO_ANGLE_MAX_DEG: u16 = 180;
 
 /// 取通道所有权时落定的初始角（与 sim 后端"初始角 90°（中位）"同语义）
-const SERVO_NEUTRAL_DEG: u16 = 90;
+const SERVO_NEUTRAL_DEG: i16 = 90;
 /// export 写入后等 `pwmN` 目录出现的上限（内核 workqueue 异步建目录，板上实测毫秒级）
 const PWM_EXPORT_TIMEOUT: Duration = Duration::from_millis(1000);
 /// 目录出现轮询间隔
 const PWM_EXPORT_POLL: Duration = Duration::from_millis(10);
 
-/// 角度 → 脉宽（ns）：0.5–2.5ms 线性映射 0–180°，整数运算。
-/// 越域回 [`Rr3HalError::InvalidParam`] 点名，不静默 clamp。
-fn servo_duty_ns(deg: u16) -> Result<u32, Rr3HalError> {
-    if deg > RR3_SERVO_ANGLE_MAX_DEG {
+/// 规范逻辑角 → 脉宽（ns）：0.5–2.5ms 线性映射 0–180°，整数运算。
+/// Pi 轴档规范角与物理角恒等（pan 60..120）；负角/越域回
+/// [`Rr3HalError::InvalidParam`] 点名，不静默 clamp。
+fn servo_duty_ns(deg: i16) -> Result<u32, Rr3HalError> {
+    if deg < 0 || deg > RR3_SERVO_ANGLE_MAX_DEG as i16 {
         return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(&format!(
             "SG90 角域 0..={RR3_SERVO_ANGLE_MAX_DEG}，收到 {deg}°——越域显式回错不静默 clamp（行程裁决在执行轴档案 lo/hi）"
         ))));
@@ -259,7 +260,7 @@ impl Drop for Rr3LinuxPwmServo {
 }
 
 impl Rr3PwmServo for Rr3LinuxPwmServo {
-    fn set_angle(&mut self, deg: u16) -> Result<(), Rr3HalError> {
+    fn set_angle(&mut self, deg: i16) -> Result<(), Rr3HalError> {
         let duty = servo_duty_ns(deg)?;
         let mut guard = self.ensured.lock().unwrap_or_else(|p| p.into_inner());
         self.ensure(&mut guard)?;
@@ -268,11 +269,11 @@ impl Rr3PwmServo for Rr3LinuxPwmServo {
         pwm_write(&dir.join("enable"), 1)
     }
 
-    fn angle(&self) -> Result<u16, Rr3HalError> {
+    fn angle(&self) -> Result<i16, Rr3HalError> {
         let mut guard = self.ensured.lock().unwrap_or_else(|p| p.into_inner());
         self.ensure(&mut guard)?;
         let duty = pwm_read_u64(&self.pwm_dir().join("duty_cycle"))?;
-        servo_angle_of_duty(duty)
+        servo_angle_of_duty(duty).map(|d| d as i16)
     }
 
     fn stop(&mut self) -> Result<(), Rr3HalError> {

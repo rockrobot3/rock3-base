@@ -26,10 +26,10 @@ impl Rr3GpioOut for Rr3UnavailableSource {
 }
 
 impl Rr3PwmServo for Rr3UnavailableSource {
-    fn set_angle(&mut self, _deg: u16) -> Result<(), Rr3HalError> {
+    fn set_angle(&mut self, _deg: i16) -> Result<(), Rr3HalError> {
         Err(Rr3HalError::Unsupported("placeholder/pwm"))
     }
-    fn angle(&self) -> Result<u16, Rr3HalError> {
+    fn angle(&self) -> Result<i16, Rr3HalError> {
         Err(Rr3HalError::Unsupported("placeholder/pwm"))
     }
     fn stop(&mut self) -> Result<(), Rr3HalError> {

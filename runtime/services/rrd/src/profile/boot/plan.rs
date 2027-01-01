@@ -166,13 +166,14 @@ fn rr3_axis_pick(
         }
         [one] => {
             let p = &one.profile;
+            let (lo, hi) = p.rr3_act_ui_span();
             format!(
                 "calibrated={},hard_stop={},lo={},hi={},center={}",
                 p.calibrated,
                 p.hard_stop.rr3_hard_stop_name(),
-                p.lo_deg,
-                p.hi_deg,
-                p.center_deg
+                lo,
+                hi,
+                p.rr3_act_ui_center()
             )
         }
         many => {
