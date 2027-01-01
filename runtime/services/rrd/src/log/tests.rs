@@ -312,6 +312,20 @@ fn log_line_write() {
     assert_eq!(c.bytes, "rrd: 一行日志\n".as_bytes());
 }
 
+/// U25.4：致命出口先入环再写 stderr，且与 rr3_log 共用脱敏；环查询可读到该行。
+#[test]
+fn fatal_enters_ring() {
+    let marker = format!("fatal-probe-{}", std::process::id());
+    rr3_log_fatal(&format!("{marker} key=sk-probe-1234567890"));
+    let hit = rr3_log_query(&marker, 1);
+    assert_eq!(hit.len(), 1, "致命行须先入环: {hit:?}");
+    assert!(hit[0].starts_with("rrd: "), "{hit:?}");
+    assert!(
+        !hit[0].contains("sk-probe-1234567890"),
+        "脱敏须生效: {hit:?}"
+    );
+}
+
 /// 回填跨轮转（批740）：当前文件不足 cap 时补读 `.1` 尾部；合并序 = 当前代
 /// 新→旧、再上一代新→旧，push_front 后旧代在前、当前代在后。
 #[test]

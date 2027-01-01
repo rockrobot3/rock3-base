@@ -18,7 +18,7 @@ fn main() -> std::process::ExitCode {
     let cfg = match cli::rr3_cli_parse(&args) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("{e}");
+            rrd::rr3_log_fatal(&e);
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -28,7 +28,7 @@ fn main() -> std::process::ExitCode {
     let (cfg, overlay) = match rr3_abs_config(cfg) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("rrd: {e}");
+            rrd::rr3_log_fatal(&e);
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -58,7 +58,7 @@ fn rr3_topics_read(
         Ok(t) => Some(t),
         Err(errs) => {
             for e in &errs {
-                eprintln!("rrd: 主题装载失败: {e}");
+                rrd::rr3_log_fatal(&format!("主题装载失败: {e}"));
             }
             None
         }
@@ -142,7 +142,7 @@ fn rr3_run(cfg: cli::RrdConfig, topics: Rr3TopicSet) -> std::process::ExitCode {
     match rrd::daemon::rr3_daemon_run(&cfg, topics) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
+            rrd::rr3_log_fatal(&e);
             std::process::ExitCode::FAILURE
         }
     }
@@ -151,6 +151,6 @@ fn rr3_run(cfg: cli::RrdConfig, topics: Rr3TopicSet) -> std::process::ExitCode {
 /// （非 Unix）到此为止：`conn`/`daemon` 两个模块压根没参与编译，如实说不支持。
 #[cfg(not(unix))]
 fn rr3_run(_cfg: cli::RrdConfig, _topics: Rr3TopicSet) -> std::process::ExitCode {
-    eprintln!("{RRD_UNSUPPORTED}");
+    rrd::rr3_log_fatal(RRD_UNSUPPORTED);
     std::process::ExitCode::FAILURE
 }

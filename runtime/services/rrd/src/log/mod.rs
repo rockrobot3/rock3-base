@@ -44,18 +44,34 @@ fn rr3_line_bytes(line: &str) -> Vec<u8> {
 /// `<socket>.log/rrd.log`——stdout/环/文件三面同源，重启回填见 [`rr3_log_backfill`]。
 pub fn rr3_log(msg: &str) {
     let line = format!("rrd: {}", rr_ipc::rr3_redact_secrets(msg));
-    // **落盘先于 stdout**：stdout 是可观察面，文件是崩溃后的取证面——若先打 stdout，
-    // "看到了这行"不等于"这行已在文件里"，关停/崩溃窗口会把已打过的行从取证面丢掉
-    // （2026-11-17 macOS 腿实证：收尸行先到 stdout，紧随的 SIGTERM 让第二世回填缺行）。
-    // 落盘失败只降级自身（`rr3_log_sink_append` 内点名一次），不挡 stdout 与环。
+    // **先入环 → 再落盘 → 最后 stdout**：环是崩溃前的第一现场（进程随时可能
+    // 在写盘/写管道间被杀），先落盘后入环会在窗口内丢掉已打出的行；文件是
+    // 重启取证面，stdout 是观测通道（2026-11-17 macOS 腿实证：收尸行晚于
+    // SIGTERM 就回填缺行）。落盘/观测失败只降级自身，不挡环。
+    {
+        let mut ring = rr3_lock(rr3_log_ring());
+        rr3_ring_push(&mut ring, line.clone(), rr3_log_ring_cap());
+    }
     #[cfg(unix)]
     sink::rr3_log_sink_append(&line);
     // stdout 是观测通道：管道关闭（EPIPE）时 `println!` 会 panic，主线程/收件线程
     // 一 panic 就把整个守护带走——与落盘臂"通道故障降级、不放大成可用性故障"的
     // 纪律相悖。写失败静默降级，环照常。
     let _ = rr3_log_emit(&mut std::io::stdout(), &line);
-    let mut ring = rr3_lock(rr3_log_ring());
-    rr3_ring_push(&mut ring, line, rr3_log_ring_cap());
+}
+
+/// 启动期/收尾期致命原因出口（U25.4）：`先入环 → 再尝试落盘 → 最后 stderr`。
+/// 与 [`rr3_log`] 共用脱敏/环/落盘臂，但通道是 stderr 且不依赖 daemon 已起；
+/// daemon 启动前的 CLI/装配单/主题/装配失败一律走本函数，不能只走裸 `eprintln!`。
+pub fn rr3_log_fatal(msg: &str) {
+    let line = format!("rrd: {}", rr_ipc::rr3_redact_secrets(msg));
+    {
+        let mut ring = rr3_lock(rr3_log_ring());
+        rr3_ring_push(&mut ring, line.clone(), rr3_log_ring_cap());
+    }
+    #[cfg(unix)]
+    sink::rr3_log_sink_append(&line);
+    let _ = rr3_log_emit(&mut std::io::stderr(), &line);
 }
 
 /// 打点限流判据（批679）：连续前 3 次全打，其后每 30 次留一条摘要。
