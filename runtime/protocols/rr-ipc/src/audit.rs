@@ -73,14 +73,14 @@ pub fn rr3_audit_line(
     )
 }
 
-/// 审计档打开（单 fd 形制门）：Linux 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号
-/// 链接 open 即 ELOOP、FIFO 写开无读者即 ENXIO），随后同句柄 `fstat` 判普通
+/// 审计档打开（单 fd 形制门）：Linux/macOS 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// （符号链接 open 即 ELOOP、FIFO 写开无读者即 ENXIO），随后同句柄 `fstat` 判普通
 /// 文件——形制校验与追加共用一个 fd，无「先 symlink_metadata 再按路径 open」的
-/// TOCTOU 窗（条目1115 同族）；非 Linux 仅留同句柄 `fstat` 形制门。
+/// TOCTOU 窗（条目1115 同族）；其余平台仅留同句柄 `fstat` 形制门。
 fn rr3_audit_open(path: &Path) -> Option<std::fs::File> {
     let mut opt = std::fs::OpenOptions::new();
     opt.create(true).append(true);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opt.custom_flags(crate::read::fl::NOFOLLOW | crate::read::fl::NONBLOCK);
@@ -102,7 +102,7 @@ fn rr3_audit_lock(dir: &Path) -> Option<std::fs::File> {
     const LOCK_EX: i32 = 2;
     let mut opt = std::fs::OpenOptions::new();
     opt.create(true).write(true);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opt.custom_flags(crate::read::fl::NOFOLLOW | crate::read::fl::NONBLOCK);
