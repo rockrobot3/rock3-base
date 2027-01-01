@@ -172,6 +172,7 @@ impl Rr3LinuxBle {
         let Some(sess) = guard.take() else {
             return Ok(());
         };
+        sess.rr3_drop_peer();
         let e1 = rr3_unreg_gone(
             Self::rr3_unreg(
                 &sess.conn,

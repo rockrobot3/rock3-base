@@ -74,6 +74,20 @@ impl BleSession {
         c.connected
     }
 
+    pub(super) fn rr3_drop_peer(&self) {
+        let path = {
+            let c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+            c.dev_path.clone().filter(|_| c.connected)
+        };
+        if let Some(path) = path {
+            if let Err(e) = rr3_disconnect(&self.conn, &path) {
+                eprintln!("[ble] 停链前断开中心失败（继续注销 GATT）: {e}");
+                return;
+            }
+            eprintln!("[ble] 停链前已主动断开中心: {path}");
+        }
+    }
+
     fn rr3_conn_edge(&self, c: &mut BleConnCache, now: Instant, peer: Rr3Peer) {
         if c.connected && !peer.connected {
             self.shared.rr3_reset();
