@@ -2,6 +2,7 @@
 //! BLE GATT 配网服务 D-Bus 对象面：服务/特征/LE 广播对象与对象树装配。
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use zbus::blocking::connection;
@@ -137,12 +138,40 @@ impl ReplyChar {
 
     #[zbus(property, name = "Flags")]
     fn flags(&self) -> Vec<String> {
-        rr3_flag("read")
+        vec!["read".to_string(), "notify".to_string()]
+    }
+
+    #[zbus(property, name = "NotifyAcquired")]
+    fn notify_acquired(&self) -> bool {
+        self.shared.reply_notify.load(Ordering::SeqCst)
+    }
+
+    #[zbus(property, name = "Notifying")]
+    fn notifying(&self) -> bool {
+        self.shared.reply_notify.load(Ordering::SeqCst)
     }
 
     fn read_value(&self, _options: HashMap<String, OwnedValue>) -> fdo::Result<Vec<u8>> {
         Ok(self.shared.rr3_reply())
     }
+
+    fn start_notify(&mut self) -> fdo::Result<()> {
+        self.shared.reply_notify.store(true, Ordering::SeqCst);
+        eprintln!("[ble] 应答特征通知已开启（StartNotify）");
+        Ok(())
+    }
+
+    fn stop_notify(&mut self) -> fdo::Result<()> {
+        self.shared.reply_notify.store(false, Ordering::SeqCst);
+        eprintln!("[ble] 应答特征通知已关闭（StopNotify）");
+        Ok(())
+    }
+}
+
+pub(super) fn rr3_reply_emit(conn: &connection::Connection) -> zbus::Result<()> {
+    let iface_ref = conn.object_server().interface::<_, ReplyChar>(REPLY_PATH)?;
+    let iface = iface_ref.get();
+    zbus::block_on(ReplyChar::value_changed(&iface, iface_ref.signal_context()))
 }
 
 struct GattSvc;

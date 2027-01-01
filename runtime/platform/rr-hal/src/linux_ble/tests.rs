@@ -155,6 +155,44 @@ fn bluez_gatt_register_real() {
         .unwrap();
     assert_eq!(back, raw[..rn].to_vec(), "应答特征整帧读返回");
 
+    let started: Result<(), zbus::Error> = reply.call("StartNotify", &());
+    assert!(started.is_ok(), "StartNotify 须通过: {started:?}");
+    let acquired: bool = reply.get_property("NotifyAcquired").unwrap();
+    assert!(acquired, "StartNotify 后 NotifyAcquired=true");
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(dest.as_str())
+        .unwrap()
+        .interface("org.freedesktop.DBus.Properties")
+        .unwrap()
+        .member("PropertiesChanged")
+        .unwrap()
+        .path(REPLY_PATH)
+        .unwrap()
+        .build();
+    let mut signals = zbus::blocking::MessageIterator::for_match_rule(rule, &sys, Some(8)).unwrap();
+    let rn2 = rr3_ble_frame_encode(RR3_BLE_RSP_ACK, 8, &[1, 0, 2, b'o', b'k'], &mut raw).unwrap();
+    ble.rr3_ble_post_reply(&raw[..rn2]).unwrap();
+    let sig = signals.next().expect("应收到 PropertiesChanged").unwrap();
+    let (iface, changed, _): (String, HashMap<String, OwnedValue>, Vec<String>) =
+        sig.body().deserialize().unwrap();
+    assert_eq!(iface, "org.bluez.GattCharacteristic1");
+    assert!(
+        changed.contains_key("Value"),
+        "PropertiesChanged 须含 Value"
+    );
+    let stopped: Result<(), zbus::Error> = reply.call("StopNotify", &());
+    assert!(stopped.is_ok(), "StopNotify 须通过: {stopped:?}");
+    let fresh = Proxy::new(
+        &sys,
+        dest.as_str(),
+        REPLY_PATH,
+        "org.bluez.GattCharacteristic1",
+    )
+    .unwrap();
+    let acquired2: bool = fresh.get_property("NotifyAcquired").unwrap();
+    assert!(!acquired2, "StopNotify 后 NotifyAcquired=false");
+
     ble.rr3_ble_stop().unwrap();
     assert!(!ble.rr3_ble_state().unwrap().active);
 }

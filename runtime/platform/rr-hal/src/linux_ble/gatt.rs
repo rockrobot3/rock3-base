@@ -3,8 +3,10 @@
 //! 请求/应答桥（控制面逻辑在 [`super::ctl::Rr3BleCtl`]）。
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+use zbus::blocking::Connection;
 
 use crate::{Rr3ErrText, Rr3HalError};
 
@@ -67,6 +69,8 @@ pub(super) struct BleShared {
     pub(super) gate: Mutex<PairGate>,
     pub(super) ctl: Mutex<Rr3BleCtl>,
     adv: AtomicBool,
+    pub(super) reply_notify: Arc<AtomicBool>,
+    conn: Mutex<Option<Connection>>,
 }
 
 impl BleShared {
@@ -77,7 +81,13 @@ impl BleShared {
             gate: Mutex::new(PairGate::rr3_new()),
             ctl: Mutex::new(Rr3BleCtl::rr3_new()),
             adv: AtomicBool::new(false),
+            reply_notify: Arc::new(AtomicBool::new(false)),
+            conn: Mutex::new(None),
         }
+    }
+
+    pub(super) fn rr3_conn_set(&self, conn: Connection) {
+        *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = Some(conn);
     }
 
     pub(super) fn rr3_adv_set(&self, on: bool) {
@@ -119,7 +129,16 @@ impl BleShared {
         self.ctl
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .rr3_reply_set(frame)
+            .rr3_reply_set(frame)?;
+        if self.reply_notify.load(Ordering::SeqCst) {
+            let conn = self.conn.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if let Some(conn) = conn {
+                if let Err(e) = super::chars::rr3_reply_emit(&conn) {
+                    eprintln!("[ble] 应答通知发射失败（回复槽仍可读）: {e}");
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn rr3_status(&self) -> Vec<u8> {
