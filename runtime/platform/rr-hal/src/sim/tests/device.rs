@@ -120,3 +120,38 @@ fn sim_up_them_down() {
         "覆写恢复在线后读回新真值"
     );
 }
+
+/// sim AP：能力标注、启停与状态读回；弱凭据拒绝且不改写既有热点状态。
+#[test]
+fn sim_ap_start_state_stop() {
+    use crate::{Rr3ApBackend, Rr3HalError};
+    let l = Rr3SimLink::rr3_sim_link_new(false, "rock-sim", -50);
+    assert_eq!(l.ap_capability(), Rr3ApBackend::Sim);
+    let st = l.ap_state().unwrap();
+    assert!(!st.active && st.ssid.is_none());
+    assert_eq!(st.backend, Rr3ApBackend::Sim);
+
+    l.ap_start("RR3-SIM", "sim-pass-1234").unwrap();
+    let st = l.ap_state().unwrap();
+    assert!(st.active);
+    assert_eq!(
+        st.ssid.map(|s| s.rr3_ssid_text_as_str().to_string()),
+        Some("RR3-SIM".to_string())
+    );
+    assert!(matches!(
+        l.ap_start("RR3-SIM", "short").unwrap_err(),
+        Rr3HalError::InvalidParam(_)
+    ));
+    assert_eq!(
+        l.ap_state()
+            .unwrap()
+            .ssid
+            .map(|s| s.rr3_ssid_text_as_str().to_string()),
+        Some("RR3-SIM".to_string()),
+        "拒绝弱凭据不动既有热点状态"
+    );
+
+    l.ap_stop().unwrap();
+    assert!(!l.ap_state().unwrap().active);
+    l.ap_stop().unwrap();
+}

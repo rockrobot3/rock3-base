@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 链路面与配网凭据存储面选择（NetworkManager / sim / 占位）。
 
+use crate::ap_cred::Rr3ApCredStore;
 use crate::provision_store::Rr3WifiStore;
 use crate::Rr3UnavailableSource;
 
@@ -98,6 +99,30 @@ pub fn rr3_hal_wifi_store(
         ),
         _ => (
             Box::new(crate::provision_store::Rr3WifiStoreUnavailable),
+            RR3_BACKEND_PLACEHOLDER,
+        ),
+    }
+}
+
+/// 按环境选配网热点凭据存储面：linux 落受控文件（0600，每机独立 SSID
+/// `RR3-<短序列号>` 与随机口令），sim 返回确定性凭据，其余占位显式
+/// Unsupported。构造不触设备，首次调用才读写文件。
+pub fn rr3_hal_ap_cred() -> (Box<dyn Rr3ApCredStore>, &'static str) {
+    match rr3_backend_pick("配网热点凭据", rr3_backend_resolve()) {
+        RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
+            #[cfg(target_os = "linux")]
+            return (
+                Box::new(crate::ap_cred::Rr3FileApCred::rr3_new(
+                    crate::ap_cred::RR3_AP_CRED_FILE_DEFAULT,
+                )),
+                RR3_BACKEND_LINUX,
+            );
+            #[cfg(not(target_os = "linux"))]
+            unreachable!("上面 guard 已保证只在本分支编译")
+        }
+        RR3_BACKEND_SIM => (Box::new(crate::ap_cred::Rr3SimApCred), RR3_BACKEND_SIM),
+        _ => (
+            Box::new(crate::ap_cred::Rr3ApCredUnavailable),
             RR3_BACKEND_PLACEHOLDER,
         ),
     }

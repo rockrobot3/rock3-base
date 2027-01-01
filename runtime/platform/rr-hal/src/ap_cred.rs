@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 配网热点凭据存储（U5/U14）：每机独立 SSID（`RR3-<短序列号>`）与随机
+//! WPA2 口令，落受控文件（0600），口令不写日志。sim 档返回确定性凭据；
+//! placeholder 显式 Unsupported，不静默降级。
+
+use crate::provision_store::rr3_ap_cred_check;
+use crate::{Rr3ErrText, Rr3HalError, Rr3SsidText};
+
+/// 配网热点凭据（SSID 定长值 + 口令仅经 HAL/凭据文件流转，不进日志）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rr3ApCred {
+    pub ssid: Rr3SsidText,
+    pub pass: String,
+}
+
+/// 配网热点凭据存储面：取当前凭据，首次不存在时生成并落盘。
+pub trait Rr3ApCredStore: Send + Sync {
+    fn rr3_ap_cred(&self) -> Result<Rr3ApCred, Rr3HalError>;
+}
+
+/// Linux 受控文件缺省路径（与面板令牌同目录；文件权限 0600）。
+#[cfg(target_os = "linux")]
+pub const RR3_AP_CRED_FILE_DEFAULT: &str = "/etc/rockrobot3/ap-cred";
+
+/// Linux 凭据文件后端：首次取凭据时按设备短序列号生成 SSID 与随机口令，
+/// 之后同文件稳定读回；文件存在但形制非法即回错，不静默重生成。
+#[cfg(target_os = "linux")]
+pub struct Rr3FileApCred {
+    path: std::path::PathBuf,
+    short_sn: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+impl Rr3FileApCred {
+    pub fn rr3_new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            short_sn: None,
+        }
+    }
+
+    #[cfg(test)]
+    fn rr3_new_with_sn(path: impl Into<std::path::PathBuf>, sn: &str) -> Self {
+        Self {
+            path: path.into(),
+            short_sn: Some(sn.to_string()),
+        }
+    }
+
+    fn rr3_ssid(&self) -> Result<String, Rr3HalError> {
+        let tail = match &self.short_sn {
+            Some(sn) => rr3_sn_tail(sn),
+            None => rr3_device_sn_tail(),
+        };
+        let Some(tail) = tail else {
+            return Err(rr3_ap_err("设备短序列号不可读（无法生成每机热点 SSID）"));
+        };
+        Ok(format!("RR3-{tail}"))
+    }
+
+    fn rr3_create(&self) -> Result<Rr3ApCred, Rr3HalError> {
+        let ssid = self.rr3_ssid()?;
+        let pass = rr3_random_pass()?;
+        rr3_ap_cred_check(&ssid, &pass)?;
+        let text = format!("ssid={ssid}\npass={pass}\n");
+        match rr3_write_new(&self.path, &text) {
+            Ok(()) => Ok(Rr3ApCred {
+                ssid: Rr3SsidText::rr3_ssid_text_new(&ssid),
+                pass,
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                self.rr3_read()?.map_or_else(
+                    || Err(rr3_ap_err("配网热点凭据落盘后不可读")),
+                    |t| rr3_parse_cred(&t),
+                )
+            }
+            Err(e) => Err(rr3_ap_err(&format!("写入配网热点凭据失败: {e}"))),
+        }
+    }
+
+    fn rr3_read(&self) -> Result<Option<String>, Rr3HalError> {
+        match std::fs::read_to_string(&self.path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(rr3_ap_err(&format!("读取配网热点凭据失败: {e}"))),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Rr3ApCredStore for Rr3FileApCred {
+    fn rr3_ap_cred(&self) -> Result<Rr3ApCred, Rr3HalError> {
+        match self.rr3_read()? {
+            Some(text) => rr3_parse_cred(&text),
+            None => self.rr3_create(),
+        }
+    }
+}
+
+/// 错误文案构造（避免把文件路径/口令带进错误面）。
+fn rr3_ap_err(why: &str) -> Rr3HalError {
+    Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why))
+}
+
+#[cfg(target_os = "linux")]
+fn rr3_parse_cred(text: &str) -> Result<Rr3ApCred, Rr3HalError> {
+    let mut ssid: Option<&str> = None;
+    let mut pass: Option<&str> = None;
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("ssid=") {
+            if ssid.replace(v).is_some() {
+                return Err(rr3_ap_err("配网热点凭据文件重复 ssid"));
+            }
+        } else if let Some(v) = line.strip_prefix("pass=") {
+            if pass.replace(v).is_some() {
+                return Err(rr3_ap_err("配网热点凭据文件重复 pass"));
+            }
+        } else if !line.trim().is_empty() {
+            return Err(rr3_ap_err("配网热点凭据文件格式非法"));
+        }
+    }
+    let (Some(ssid), Some(pass)) = (ssid, pass) else {
+        return Err(rr3_ap_err("配网热点凭据文件缺字段"));
+    };
+    rr3_ap_cred_check(ssid, pass)?;
+    Ok(Rr3ApCred {
+        ssid: Rr3SsidText::rr3_ssid_text_new(ssid),
+        pass: pass.to_string(),
+    })
+}
+
+/// 首次生成落盘：父目录按需创建，文件独占新建且权限 0600；写失败清理残件。
+#[cfg(target_os = "linux")]
+fn rr3_write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.flush()) {
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// 设备短序列号尾 4 位：优先设备树 serial-number，回落 `/etc/machine-id`。
+#[cfg(target_os = "linux")]
+fn rr3_device_sn_tail() -> Option<String> {
+    ["/proc/device-tree/serial-number", "/etc/machine-id"]
+        .iter()
+        .find_map(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|raw| rr3_sn_tail(&raw))
+        })
+}
+
+fn rr3_sn_tail(raw: &str) -> Option<String> {
+    let norm: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let n = norm.len();
+    (n > 0).then(|| norm[n.saturating_sub(4)..].to_string())
+}
+
+/// 16 位随机口令（去掉易混字符，符号集不含 '-'，满足 WPA2/argv 形制门）。
+#[cfg(target_os = "linux")]
+fn rr3_random_pass() -> Result<String, Rr3HalError> {
+    use std::io::Read;
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    let mut buf = [0u8; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut buf))
+        .map_err(|e| rr3_ap_err(&format!("随机源不可用（/dev/urandom）: {e}")))?;
+    Ok(buf
+        .iter()
+        .map(|b| ALPHABET[usize::from(*b) % ALPHABET.len()] as char)
+        .collect())
+}
+
+/// sim 凭据档：确定性凭据，供 sim/e2e 复现（非真实生产口令）。
+pub struct Rr3SimApCred;
+
+impl Rr3ApCredStore for Rr3SimApCred {
+    fn rr3_ap_cred(&self) -> Result<Rr3ApCred, Rr3HalError> {
+        Ok(Rr3ApCred {
+            ssid: Rr3SsidText::rr3_ssid_text_new("RR3-SIM"),
+            pass: "sim-ap-pass-1234".to_string(),
+        })
+    }
+}
+
+/// 占位凭据档：能力缺失显式 Unsupported。
+pub struct Rr3ApCredUnavailable;
+
+impl Rr3ApCredStore for Rr3ApCredUnavailable {
+    fn rr3_ap_cred(&self) -> Result<Rr3ApCred, Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ap-cred"))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn rr3_tmp(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("rr3-ap-cred-{}-{nanos}-{tag}", std::process::id()))
+    }
+
+    #[test]
+    fn file_cred_create_then_stable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = rr3_tmp("stable");
+        let path = dir.join("ap-cred");
+        let store = Rr3FileApCred::rr3_new_with_sn(&path, "abcd1234");
+        let c1 = store.rr3_ap_cred().unwrap();
+        assert_eq!(c1.ssid.rr3_ssid_text_as_str(), "RR3-1234");
+        assert!((8..=63).contains(&c1.pass.chars().count()));
+        assert!(!c1.pass.starts_with('-'));
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "凭据文件必须 0600");
+        let c2 = store.rr3_ap_cred().unwrap();
+        assert_eq!(c1, c2, "第二次读回同一凭据");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_cred_bad_content_kept() {
+        let dir = rr3_tmp("bad");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ap-cred");
+        let store = Rr3FileApCred::rr3_new_with_sn(&path, "abcd1234");
+        std::fs::write(&path, "ssid=RR3-1234\npass=short\n").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(store.rr3_ap_cred().is_err(), "非法凭据文件必须显式回错");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "不静默重生成覆盖");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sim_cred_valid() {
+        let c = Rr3SimApCred.rr3_ap_cred().unwrap();
+        assert_eq!(c.ssid.rr3_ssid_text_as_str(), "RR3-SIM");
+        assert!(rr3_ap_cred_check(c.ssid.rr3_ssid_text_as_str(), &c.pass).is_ok());
+        assert!(Rr3ApCredUnavailable.rr3_ap_cred().is_err());
+    }
+}

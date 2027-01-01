@@ -22,7 +22,7 @@ mod sink;
 mod tests;
 
 pub use acts::{rr3_hal_display, rr3_hal_gpio_out, rr3_hal_servo};
-pub use link::{rr3_hal_link, rr3_hal_wifi_store};
+pub use link::{rr3_hal_ap_cred, rr3_hal_link, rr3_hal_wifi_store};
 pub use parse::{
     rr3_gpio_line_key, rr3_i2c_addr_parse, rr3_pwm_index_parse, rr3_sim_batt_parse,
     rr3_sim_chg_parse, rr3_sim_doa_parse, rr3_sim_rssi_parse, rr3_sim_up_parse,
