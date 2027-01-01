@@ -34,6 +34,17 @@ fn rr3_ble_err(why: &str) -> Rr3HalError {
     Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why))
 }
 
+/// 注销时 BlueZ 已释放对象（DoesNotExist）按幂等成功处理并留痕，避免中心
+/// 连接触发广播释放后的正常停链被误判成致命失败；其余错误原样上抛。
+fn rr3_unreg_gone(e: Option<String>, what: &str) -> Option<String> {
+    let why = e?;
+    if why.contains("DoesNotExist") {
+        eprintln!("[ble] {what} 已不在册（BlueZ 已释放），按注销完成处理");
+        return None;
+    }
+    Some(why)
+}
+
 pub(super) fn rr3_adv_register(conn: &Connection, adapter: &str) -> zbus::Result<()> {
     let adv = ObjectPath::try_from(ADV_PATH)?;
     let advm = Proxy::new(
@@ -161,22 +172,32 @@ impl Rr3LinuxBle {
         let Some(sess) = guard.take() else {
             return Ok(());
         };
-        let e1 = Self::rr3_unreg(
-            &sess.conn,
-            &self.adapter,
-            "org.bluez.LEAdvertisingManager1",
-            "UnregisterAdvertisement",
-            ADV_PATH,
+        let e1 = rr3_unreg_gone(
+            Self::rr3_unreg(
+                &sess.conn,
+                &self.adapter,
+                "org.bluez.LEAdvertisingManager1",
+                "UnregisterAdvertisement",
+                ADV_PATH,
+            ),
+            "LE 广播对象",
         );
-        let e2 = Self::rr3_unreg(
-            &sess.conn,
-            &self.adapter,
-            "org.bluez.GattManager1",
-            "UnregisterApplication",
-            APP_PATH,
+        let e2 = rr3_unreg_gone(
+            Self::rr3_unreg(
+                &sess.conn,
+                &self.adapter,
+                "org.bluez.GattManager1",
+                "UnregisterApplication",
+                APP_PATH,
+            ),
+            "GATT 应用",
         );
-        if let Some(e) = e1.or(e2) {
-            return Err(rr3_ble_err(&format!("注销 BLE GATT 失败: {e}")));
+        let errs: Vec<String> = [e1, e2].into_iter().flatten().collect();
+        if !errs.is_empty() {
+            return Err(rr3_ble_err(&format!(
+                "注销 BLE GATT 失败: {}",
+                errs.join("; ")
+            )));
         }
         Ok(())
     }

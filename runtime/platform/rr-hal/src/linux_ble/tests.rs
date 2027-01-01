@@ -11,6 +11,17 @@ use rr_hal_api::{
 };
 
 #[test]
+fn unreg_ignores_released_objects() {
+    assert!(rr3_unreg_gone(None, "x").is_none());
+    assert!(
+        rr3_unreg_gone(Some("org.bluez.Error.DoesNotExist: unknown".into()), "x").is_none(),
+        "BlueZ 已释放须按注销完成"
+    );
+    let e = rr3_unreg_gone(Some("org.freedesktop.DBus.Error.Failed".into()), "x");
+    assert_eq!(e.as_deref(), Some("org.freedesktop.DBus.Error.Failed"));
+}
+
+#[test]
 fn peer_drop_policy() {
     let t0 = Instant::now();
     let before = t0 + RR3_BLE_PAIR_TIMEOUT - Duration::from_millis(1);
