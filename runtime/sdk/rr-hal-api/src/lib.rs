@@ -38,7 +38,8 @@ pub use audio::{Rr3AudioSink, Rr3AudioSource};
 pub use cfg::{Rr3AudioCfg, RR3_AUDIO_CFG_16K_MONO16};
 pub use err::{Rr3ErrText, Rr3HalError};
 pub use link::{
-    Rr3ApBackend, Rr3ApState, Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp, Rr3WifiScan,
+    Rr3ApBackend, Rr3ApState, Rr3BleBackend, Rr3BleState, Rr3Link, Rr3LinkState, Rr3SsidText,
+    Rr3WifiAp, Rr3WifiScan, RR3_BLE_PAIR_UUID, RR3_BLE_STATUS_UUID, RR3_BLE_SVC_UUID,
     RR3_WIFI_SCAN_MAX,
 };
 pub use power::{

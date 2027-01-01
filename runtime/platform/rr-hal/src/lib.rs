@@ -19,9 +19,10 @@
 
 pub use rr_hal_api::{
     rr3_rail_tier_fold, Rr3ApBackend, Rr3ApState, Rr3AudioCfg, Rr3AudioSink, Rr3AudioSource,
-    Rr3BatteryState, Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3GpioOut, Rr3HalError, Rr3Link,
-    Rr3LinkState, Rr3Power, Rr3PwmServo, Rr3Rail, Rr3RailState, Rr3RailTier, Rr3SsidText,
-    Rr3UnavailableSource, Rr3WifiAp, Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16, RR3_WIFI_SCAN_MAX,
+    Rr3BatteryState, Rr3BleBackend, Rr3BleState, Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3GpioOut,
+    Rr3HalError, Rr3Link, Rr3LinkState, Rr3Power, Rr3PwmServo, Rr3Rail, Rr3RailState, Rr3RailTier,
+    Rr3SsidText, Rr3UnavailableSource, Rr3WifiAp, Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16,
+    RR3_BLE_PAIR_UUID, RR3_BLE_STATUS_UUID, RR3_BLE_SVC_UUID, RR3_WIFI_SCAN_MAX,
 };
 
 /// 音频采样配置的共同下界（各后端共用判据）：16bit、采样率与声道数非零。
@@ -31,6 +32,7 @@ pub(crate) fn rr3_cfg_bad(cfg: Rr3AudioCfg) -> bool {
 
 pub mod ap_cred;
 pub mod backend;
+pub mod ble_cred;
 /// 物理绑定描述符（ADR-0018 裁定 4、批D④）：引脚/总线/设备的唯一数据事实源，
 /// 描述符为底、env 应急覆盖、代码缺省 fail-closed。
 pub mod descriptor;
@@ -52,6 +54,8 @@ pub mod linux;
 /// Command 零新依赖），同为单重平台门，不挂 alsa feature。
 #[cfg(target_os = "linux")]
 pub mod linux_ap;
+#[cfg(target_os = "linux")]
+pub mod linux_ble;
 /// linux spidev MAX7219 点阵显示后端（真件档，链④）：libc 仅做 ioctl 声明壳，
 /// 同为单重平台门，不挂 alsa feature。
 #[cfg(target_os = "linux")]

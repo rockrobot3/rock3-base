@@ -2,6 +2,7 @@
 //! 链路面与配网凭据存储面选择（NetworkManager / sim / 占位）。
 
 use crate::ap_cred::Rr3ApCredStore;
+use crate::ble_cred::Rr3BleCredStore;
 use crate::provision_store::Rr3WifiStore;
 use crate::Rr3UnavailableSource;
 
@@ -123,6 +124,29 @@ pub fn rr3_hal_ap_cred() -> (Box<dyn Rr3ApCredStore>, &'static str) {
         RR3_BACKEND_SIM => (Box::new(crate::ap_cred::Rr3SimApCred), RR3_BACKEND_SIM),
         _ => (
             Box::new(crate::ap_cred::Rr3ApCredUnavailable),
+            RR3_BACKEND_PLACEHOLDER,
+        ),
+    }
+}
+
+/// 按环境选 BLE 配网凭据存储面：linux 落受控文件（0600，每机广播名 +
+/// 6 位随机配对码），sim 返回确定性凭据，其余占位显式 Unsupported。
+pub fn rr3_hal_ble_cred() -> (Box<dyn Rr3BleCredStore>, &'static str) {
+    match rr3_backend_pick("BLE 配网凭据", rr3_backend_resolve()) {
+        RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
+            #[cfg(target_os = "linux")]
+            return (
+                Box::new(crate::ble_cred::Rr3FileBlePin::rr3_new(
+                    crate::ble_cred::RR3_BLE_PIN_FILE,
+                )),
+                RR3_BACKEND_LINUX,
+            );
+            #[cfg(not(target_os = "linux"))]
+            unreachable!("上面 guard 已保证只在本分支编译")
+        }
+        RR3_BACKEND_SIM => (Box::new(crate::ble_cred::Rr3SimBleCred), RR3_BACKEND_SIM),
+        _ => (
+            Box::new(crate::ble_cred::Rr3BleCredUnavailable),
             RR3_BACKEND_PLACEHOLDER,
         ),
     }

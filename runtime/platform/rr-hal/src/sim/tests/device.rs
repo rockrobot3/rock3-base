@@ -155,3 +155,24 @@ fn sim_ap_start_state_stop() {
     assert!(!l.ap_state().unwrap().active);
     l.ap_stop().unwrap();
 }
+
+/// sim BLE：能力标注、启停与状态读回；非法广播名/配对码拒绝。
+#[test]
+fn sim_ble_start_state_stop() {
+    use crate::Rr3BleBackend;
+    let l = Rr3SimLink::rr3_sim_link_new(false, "rock-sim", -50);
+    assert_eq!(l.bt_capability(), Rr3BleBackend::Sim);
+    assert!(!l.ble_state().unwrap().active);
+    assert!(l.ble_start("-bad", "123456").is_err());
+    assert!(l.ble_start("RR3-SIM", "12345").is_err());
+    l.ble_start("RR3-SIM", "123456").unwrap();
+    let st = l.ble_state().unwrap();
+    assert!(st.active && st.advertising && !st.paired);
+    assert_eq!(
+        st.name.map(|s| s.rr3_ssid_text_as_str().to_string()),
+        Some("RR3-SIM".to_string())
+    );
+    l.ble_stop().unwrap();
+    assert!(!l.ble_state().unwrap().active);
+    l.ble_stop().unwrap();
+}

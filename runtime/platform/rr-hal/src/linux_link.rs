@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Linux（NetworkManager）链路读数后端。编译门单重：`target_os = "linux"`。
 //!
-//! 承载选 **nmcli 子进程轮询**而非 D-Bus 直连：配网/对拍命令已在 nmcli 上，`Command`
-//! 零新依赖（D-Bus 要 zbus 大库且 async 耦合）。HAL 每次 `state()` 现读现报，不持 fd。
+//! 链路读写选 **nmcli 子进程轮询**（配网/对拍命令已在 nmcli 上，保持零额外链路
+//! D-Bus 面）；BLE GATT 外设另走 `linux_ble.rs` 的 BlueZ system D-Bus（zbus 阻塞
+//! 面，仅 Linux 目标依赖）。HAL 每次 `state()` 现读现报，不持 fd。
 //!
 //! 一轮两次调用（terse `-t`）：① `dev show <if>` 取 STATE=100 即 up、CONNECTION、TYPE；
 //! ② up 且 wifi 时 `dev wifi list --rescan no` 取 `*` 行，SIGNAL 按 q/2−100 近似折算；
@@ -19,8 +20,8 @@ use std::time::Duration;
 
 use crate::nmcli_support::{rr3_nm_field, rr3_nm_run, rr3_nm_unescape};
 use crate::{
-    Rr3ApBackend, Rr3ApState, Rr3HalError, Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp,
-    Rr3WifiScan, RR3_WIFI_SCAN_MAX,
+    Rr3ApBackend, Rr3ApState, Rr3BleBackend, Rr3BleState, Rr3HalError, Rr3Link, Rr3LinkState,
+    Rr3SsidText, Rr3WifiAp, Rr3WifiScan, RR3_WIFI_SCAN_MAX,
 };
 
 /// GENERAL.STATE 值 → 在链：取首个空格前的数字段 == 100（NM terse 形如
@@ -132,6 +133,7 @@ pub struct Rr3LinuxNmLink {
     nmcli: PathBuf,
     nmcli_timeout: Duration,
     ap: crate::linux_ap::Rr3LinuxAp,
+    ble: crate::linux_ble::Rr3LinuxBle,
 }
 
 impl Rr3LinuxNmLink {
@@ -156,6 +158,7 @@ impl Rr3LinuxNmLink {
             nmcli,
             nmcli_timeout,
             ap,
+            ble: crate::linux_ble::Rr3LinuxBle::rr3_default(),
         }
     }
 
@@ -227,6 +230,22 @@ impl Rr3Link for Rr3LinuxNmLink {
 
     fn ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
         self.ap.rr3_ap_state()
+    }
+
+    fn bt_capability(&self) -> Rr3BleBackend {
+        self.ble.rr3_bt_capability()
+    }
+
+    fn ble_start(&self, name: &str, pin: &str) -> Result<(), Rr3HalError> {
+        self.ble.rr3_ble_start(name, pin)
+    }
+
+    fn ble_stop(&self) -> Result<(), Rr3HalError> {
+        self.ble.rr3_ble_stop()
+    }
+
+    fn ble_state(&self) -> Result<Rr3BleState, Rr3HalError> {
+        self.ble.rr3_ble_state()
     }
 }
 

@@ -160,6 +160,59 @@ impl Rr3ApState {
     }
 }
 
+/// BLE GATT 配网服务 UUID（RockRobot3 自定义 128-bit 命名空间，U12 契约）。
+pub const RR3_BLE_SVC_UUID: &str = "52524b33-0001-4b33-8000-000000000001";
+/// 配对码特征：write-only，严格 6 位 ASCII 数字，一次性，错 3 次锁死。
+pub const RR3_BLE_PAIR_UUID: &str = "52524b33-0002-4b33-8000-000000000002";
+/// 配网状态特征：read，单字节 ASCII：`0`=待配对、`1`=已配对、`2`=已锁定。
+pub const RR3_BLE_STATUS_UUID: &str = "52524b33-0003-4b33-8000-000000000003";
+
+/// BLE 外设真后端能力（U5/U14）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3BleBackend {
+    Unsupported,
+    BlueZ,
+    Sim,
+}
+
+impl Rr3BleBackend {
+    pub const fn rr3_ble_backend_name(self) -> &'static str {
+        match self {
+            Self::Unsupported => "unsupported",
+            Self::BlueZ => "bluez-gatt",
+            Self::Sim => "sim",
+        }
+    }
+}
+
+/// BLE 配网外设状态快照（广播在播 + 会话配对态；不推演上游链路）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rr3BleState {
+    pub active: bool,
+    pub advertising: bool,
+    pub paired: bool,
+    pub name: Option<Rr3SsidText>,
+    pub backend: Rr3BleBackend,
+}
+
+impl Rr3BleState {
+    pub const fn rr3_ble_state_new(
+        active: bool,
+        advertising: bool,
+        paired: bool,
+        name: Option<Rr3SsidText>,
+        backend: Rr3BleBackend,
+    ) -> Self {
+        Self {
+            active,
+            advertising,
+            paired,
+            name,
+            backend,
+        }
+    }
+}
+
 /// 网络链路读数与无网热点能力面
 pub trait Rr3Link {
     fn state(&self) -> Result<Rr3LinkState, Rr3HalError>;
@@ -186,5 +239,26 @@ pub trait Rr3Link {
     /// 读取热点当前状态（未支持/未启动都如实回，不编造 SSID）。
     fn ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
         Err(Rr3HalError::Unsupported("wifi-ap"))
+    }
+
+    /// 当前可用的 BLE 外设真后端能力查询（首次调用才探测系统总线/适配器）。
+    fn bt_capability(&self) -> Rr3BleBackend {
+        Rr3BleBackend::Unsupported
+    }
+
+    /// 拉起 BLE GATT 配网服务并广播（`name` 为广播名，`pin` 为 6 位配对码；
+    /// 形制非法/后端不可用/注册失败显式回错，不声称已广播）。
+    fn ble_start(&self, _name: &str, _pin: &str) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ble-gatt"))
+    }
+
+    /// 关闭 BLE 广播并注销 GATT 应用（未启动即幂等成功）。
+    fn ble_stop(&self) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ble-gatt"))
+    }
+
+    /// 读取 BLE 配网服务状态（未支持/未启动如实回，不编造配对态）。
+    fn ble_state(&self) -> Result<Rr3BleState, Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ble-gatt"))
     }
 }

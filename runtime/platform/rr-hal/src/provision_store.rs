@@ -22,6 +22,9 @@ use crate::{Rr3ErrText, Rr3HalError, Rr3SsidText};
 #[cfg(target_os = "linux")]
 pub use crate::ap_cred::Rr3FileApCred;
 pub use crate::ap_cred::{Rr3ApCred, Rr3ApCredStore, Rr3ApCredUnavailable, Rr3SimApCred};
+#[cfg(target_os = "linux")]
+pub use crate::ble_cred::Rr3FileBlePin;
+pub use crate::ble_cred::{Rr3BleCred, Rr3BleCredStore, Rr3BleCredUnavailable, Rr3SimBleCred};
 
 /// 配网连接的固定 profile 名（本后端的在册锚，见模块 doc）
 pub const RR3_NM_PROVISION_CON: &str = "rr3-provision";

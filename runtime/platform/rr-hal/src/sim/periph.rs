@@ -181,6 +181,7 @@ pub struct Rr3SimLink {
     ssid: Mutex<Option<Rr3SsidText>>,
     rssi_dbm: std::sync::atomic::AtomicI8,
     ap_ssid: Mutex<Option<Rr3SsidText>>,
+    ble_name: Mutex<Option<Rr3SsidText>>,
 }
 
 impl Rr3SimLink {
@@ -190,6 +191,7 @@ impl Rr3SimLink {
             ssid: Mutex::new(Some(Rr3SsidText::rr3_ssid_text_new(ssid))),
             rssi_dbm: std::sync::atomic::AtomicI8::new(rssi_dbm),
             ap_ssid: Mutex::new(None),
+            ble_name: Mutex::new(None),
         }
     }
 
@@ -254,6 +256,34 @@ impl crate::Rr3Link for Rr3SimLink {
             ap_ssid.is_some(),
             ap_ssid,
             crate::Rr3ApBackend::Sim,
+        ))
+    }
+
+    fn bt_capability(&self) -> crate::Rr3BleBackend {
+        crate::Rr3BleBackend::Sim
+    }
+
+    fn ble_start(&self, name: &str, pin: &str) -> Result<(), Rr3HalError> {
+        crate::ble_cred::rr3_ble_name_check(name)?;
+        crate::ble_cred::rr3_ble_pin_check(pin)?;
+        *self.ble_name.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(Rr3SsidText::rr3_ssid_text_new(name));
+        Ok(())
+    }
+
+    fn ble_stop(&self) -> Result<(), Rr3HalError> {
+        *self.ble_name.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        Ok(())
+    }
+
+    fn ble_state(&self) -> Result<crate::Rr3BleState, Rr3HalError> {
+        let name = *self.ble_name.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(crate::Rr3BleState::rr3_ble_state_new(
+            name.is_some(),
+            name.is_some(),
+            false,
+            name,
+            crate::Rr3BleBackend::Sim,
         ))
     }
 }

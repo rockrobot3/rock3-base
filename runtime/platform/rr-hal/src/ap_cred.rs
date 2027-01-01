@@ -48,15 +48,10 @@ impl Rr3FileApCred {
     }
 
     fn rr3_ssid(&self) -> Result<String, Rr3HalError> {
-        let tail = self
-            .short_sn
-            .as_deref()
-            .map(rr3_sn_tail)
-            .unwrap_or_else(rr3_device_sn_tail);
-        let Some(tail) = tail else {
-            return Err(rr3_ap_err("设备短序列号不可读（无法生成每机热点 SSID）"));
-        };
-        Ok(format!("RR3-{tail}"))
+        match &self.short_sn {
+            Some(sn) => rr3_name_of(sn),
+            None => rr3_device_name(),
+        }
     }
 
     fn rr3_create(&self) -> Result<Rr3ApCred, Rr3HalError> {
@@ -108,7 +103,7 @@ impl Rr3ApCredStore for Rr3FileApCred {
 }
 
 /// 错误文案构造（避免把文件路径/口令带进错误面）。
-fn rr3_ap_err(why: &str) -> Rr3HalError {
+pub(crate) fn rr3_ap_err(why: &str) -> Rr3HalError {
     Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why))
 }
 
@@ -171,7 +166,7 @@ fn rr3_cred_finish(ssid: &str, pass: &str) -> Result<Rr3ApCred, Rr3HalError> {
 
 /// 首次生成落盘：父目录按需创建，文件独占新建且权限 0600；写失败清理残件。
 #[cfg(target_os = "linux")]
-fn rr3_write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn rr3_write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     if let Some(parent) = path.parent() {
@@ -189,13 +184,16 @@ fn rr3_write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 设备短序列号尾 4 位：优先设备树 serial-number，回落 `/etc/machine-id`。
+/// 受控凭据文件读取上界（字节；正常 AP 凭据 <100B）。
 #[cfg(target_os = "linux")]
-const RR3_AP_READ_MAX: u64 = 512;
+pub(crate) const RR3_AP_READ_MAX: u64 = 512;
 
 /// 带帽文本读取（⑨-aa 生产面禁裸整读）：不存在回 `None`，超帽/非 UTF-8 显式回错。
 #[cfg(target_os = "linux")]
-fn rr3_read_text(path: &std::path::Path, max: u64) -> Result<Option<String>, Rr3HalError> {
+pub(crate) fn rr3_read_text(
+    path: &std::path::Path,
+    max: u64,
+) -> Result<Option<String>, Rr3HalError> {
     use std::io::Read;
     let f = match std::fs::File::open(path) {
         Ok(f) => f,
@@ -214,6 +212,7 @@ fn rr3_read_text(path: &std::path::Path, max: u64) -> Result<Option<String>, Rr3
         .map_err(|e| rr3_ap_err(&format!("配网热点凭据文件非 UTF-8: {e}")))
 }
 
+/// 设备短序列号尾 4 位：优先设备树 serial-number，回落 `/etc/machine-id`。
 #[cfg(target_os = "linux")]
 fn rr3_device_sn_tail() -> Option<String> {
     ["/proc/device-tree/serial-number", "/etc/machine-id"]
@@ -234,6 +233,21 @@ fn rr3_sn_tail(raw: &str) -> Option<String> {
         .collect();
     let n = norm.len();
     (n > 0).then(|| norm[n.saturating_sub(4)..].to_string())
+}
+
+pub(crate) fn rr3_name_of(sn: &str) -> Result<String, Rr3HalError> {
+    let Some(tail) = rr3_sn_tail(sn) else {
+        return Err(rr3_ap_err("设备短序列号不可读（无法生成每机热点名）"));
+    };
+    Ok(format!("RR3-{tail}"))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn rr3_device_name() -> Result<String, Rr3HalError> {
+    let Some(tail) = rr3_device_sn_tail() else {
+        return Err(rr3_ap_err("设备短序列号不可读（无法生成每机热点名）"));
+    };
+    rr3_name_of(&tail)
 }
 
 /// 16 位随机口令（去掉易混字符，符号集不含 '-'，满足 WPA2/argv 形制门）。
