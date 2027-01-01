@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! BLE GATT 配网服务 D-Bus 对象面：GattService/Characteristic 与 LE 广播对象，
-//! 由 BlueZ 经 system bus 反射调用；配对门一次性、错三次锁定。
+//! BLE 配对门与共享会话态：配对码一次性/错三次锁定、广告释放记账、控制面
+//! 请求/应答桥（控制面逻辑在 [`super::ctl::Rr3BleCtl`]）。
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
+use std::time::Instant;
 
-use zbus::blocking::connection;
-use zbus::zvariant::{ObjectPath, OwnedValue};
-use zbus::{fdo, interface};
+use crate::{Rr3ErrText, Rr3HalError};
 
-use rr_hal_api::{RR3_BLE_PAIR_UUID, RR3_BLE_STATUS_UUID, RR3_BLE_SVC_UUID};
-
-use super::{ADV_PATH, APP_PATH, PAIR_PATH, STATUS_PATH, SVC_PATH};
+use super::ctl::Rr3BleCtl;
 
 const PAIR_MAX_FAILS: u8 = 3;
 
@@ -69,6 +65,7 @@ pub(super) struct BleShared {
     pub(super) name: String,
     expected: String,
     pub(super) gate: Mutex<PairGate>,
+    pub(super) ctl: Mutex<Rr3BleCtl>,
     adv: AtomicBool,
 }
 
@@ -78,6 +75,7 @@ impl BleShared {
             name: name.to_string(),
             expected: pin.to_string(),
             gate: Mutex::new(PairGate::rr3_new()),
+            ctl: Mutex::new(Rr3BleCtl::rr3_new()),
             adv: AtomicBool::new(false),
         }
     }
@@ -90,14 +88,48 @@ impl BleShared {
         self.adv.load(Ordering::SeqCst)
     }
 
-    fn rr3_status(&self) -> Vec<u8> {
+    pub(super) fn rr3_ctrl(&self, raw: &[u8]) -> Result<(), Rr3HalError> {
+        let paired = self.gate.lock().unwrap_or_else(|p| p.into_inner()).paired;
+        if !paired {
+            return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
+                "BLE 未配对或已锁定",
+            )));
+        }
+        self.ctl
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rr3_chunk(raw, Instant::now())
+    }
+
+    pub(super) fn rr3_req(&self, out: &mut [u8]) -> Result<Option<usize>, Rr3HalError> {
+        self.ctl
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rr3_req(out)
+    }
+
+    pub(super) fn rr3_reply(&self) -> Vec<u8> {
+        self.ctl
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rr3_reply()
+    }
+
+    pub(super) fn rr3_reply_set(&self, frame: &[u8]) -> Result<(), Rr3HalError> {
+        self.ctl
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rr3_reply_set(frame)
+    }
+
+    pub(super) fn rr3_status(&self) -> Vec<u8> {
         self.gate
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .rr3_status()
     }
 
-    fn rr3_pair(&self, raw: &[u8]) -> Result<(), &'static str> {
+    pub(super) fn rr3_pair(&self, raw: &[u8]) -> Result<(), &'static str> {
         let got = std::str::from_utf8(raw).map_err(|_| "BLE 配对码非 UTF-8")?;
         crate::ble_cred::rr3_ble_pin_check(got).map_err(|_| "BLE 配对码形制非法")?;
         let mut g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
@@ -114,156 +146,6 @@ impl BleShared {
             Err("BLE 配对码拒绝")
         }
     }
-}
-
-#[derive(Clone)]
-struct PairChar {
-    shared: Arc<BleShared>,
-}
-
-#[interface(name = "org.bluez.GattCharacteristic1")]
-impl PairChar {
-    #[zbus(property, name = "UUID")]
-    fn uuid(&self) -> String {
-        RR3_BLE_PAIR_UUID.to_string()
-    }
-
-    #[zbus(property, name = "Service")]
-    fn service(&self) -> ObjectPath<'static> {
-        ObjectPath::from_static_str_unchecked(SVC_PATH)
-    }
-
-    #[zbus(property, name = "Value")]
-    fn value(&self) -> Vec<u8> {
-        Vec::new()
-    }
-
-    #[zbus(property, name = "Flags")]
-    fn flags(&self) -> Vec<String> {
-        vec!["write".to_string()]
-    }
-
-    fn write_value(
-        &self,
-        value: Vec<u8>,
-        _options: HashMap<String, OwnedValue>,
-    ) -> fdo::Result<()> {
-        self.shared
-            .rr3_pair(&value)
-            .map_err(|m| fdo::Error::Failed(m.to_string()))
-    }
-}
-
-#[derive(Clone)]
-struct StatusChar {
-    shared: Arc<BleShared>,
-}
-
-#[interface(name = "org.bluez.GattCharacteristic1")]
-impl StatusChar {
-    #[zbus(property, name = "UUID")]
-    fn uuid(&self) -> String {
-        RR3_BLE_STATUS_UUID.to_string()
-    }
-
-    #[zbus(property, name = "Service")]
-    fn service(&self) -> ObjectPath<'static> {
-        ObjectPath::from_static_str_unchecked(SVC_PATH)
-    }
-
-    #[zbus(property, name = "Value")]
-    fn value(&self) -> Vec<u8> {
-        self.shared.rr3_status()
-    }
-
-    #[zbus(property, name = "Flags")]
-    fn flags(&self) -> Vec<String> {
-        vec!["read".to_string()]
-    }
-
-    fn read_value(&self, _options: HashMap<String, OwnedValue>) -> fdo::Result<Vec<u8>> {
-        Ok(self.shared.rr3_status())
-    }
-}
-
-struct GattSvc;
-
-#[interface(name = "org.bluez.GattService1")]
-impl GattSvc {
-    #[zbus(property, name = "UUID")]
-    fn uuid(&self) -> String {
-        RR3_BLE_SVC_UUID.to_string()
-    }
-
-    #[zbus(property, name = "Primary")]
-    fn primary(&self) -> bool {
-        true
-    }
-
-    #[zbus(property, name = "Characteristics")]
-    fn characteristics(&self) -> Vec<ObjectPath<'static>> {
-        vec![
-            ObjectPath::from_static_str_unchecked(PAIR_PATH),
-            ObjectPath::from_static_str_unchecked(STATUS_PATH),
-        ]
-    }
-}
-
-struct BleAdv {
-    name: String,
-    shared: Arc<BleShared>,
-}
-
-#[interface(name = "org.bluez.LEAdvertisement1")]
-impl BleAdv {
-    #[zbus(property, name = "Type")]
-    fn adv_type(&self) -> String {
-        "peripheral".to_string()
-    }
-
-    #[zbus(property, name = "LocalName")]
-    fn local_name(&self) -> String {
-        self.name.clone()
-    }
-
-    #[zbus(property, name = "ServiceUUIDs")]
-    fn service_uuids(&self) -> Vec<String> {
-        vec![RR3_BLE_SVC_UUID.to_string()]
-    }
-
-    fn release(&self) {
-        self.shared.rr3_adv_set(false);
-        eprintln!("[ble] BlueZ 已释放 LE 广播（advertising=false）");
-    }
-}
-
-pub(super) fn rr3_build(
-    shared: Arc<BleShared>,
-    name: &str,
-) -> zbus::Result<zbus::blocking::Connection> {
-    connection::Builder::system()?
-        .serve_at(APP_PATH, zbus::fdo::ObjectManager)?
-        .serve_at(SVC_PATH, GattSvc)?
-        .serve_at(
-            PAIR_PATH,
-            PairChar {
-                shared: shared.clone(),
-            },
-        )?
-        .serve_at(
-            STATUS_PATH,
-            StatusChar {
-                shared: shared.clone(),
-            },
-        )?
-        .serve_at(
-            ADV_PATH,
-            BleAdv {
-                name: name.to_string(),
-                shared: shared.clone(),
-            },
-        )?
-        .build()
 }
 
 #[cfg(test)]

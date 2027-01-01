@@ -261,4 +261,14 @@ pub trait Rr3Link {
     fn ble_state(&self) -> Result<Rr3BleState, Rr3HalError> {
         Err(Rr3HalError::Unsupported("ble-gatt"))
     }
+
+    /// 取出一条已通过分片重组与 CRC 校验的 BLE 控制请求整帧；无请求回 `None`。
+    fn ble_poll_req(&self, _out: &mut [u8]) -> Result<Option<usize>, Rr3HalError> {
+        Ok(None)
+    }
+
+    /// 写入 BLE 应答整帧（校验帧形制后保存，供回复特征读回）。
+    fn ble_post_reply(&self, _frame: &[u8]) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("ble-gatt"))
+    }
 }

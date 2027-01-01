@@ -19,6 +19,7 @@
 
 mod act;
 mod audio;
+mod ble_proto;
 mod cfg;
 mod err;
 mod link;
@@ -35,6 +36,15 @@ pub use act::{
     Rr3SampleKind, Rr3SampleQuality, Rr3Sensor,
 };
 pub use audio::{Rr3AudioSink, Rr3AudioSource};
+pub use ble_proto::{
+    rr3_ble_ack_encode, rr3_ble_chunk_parse, rr3_ble_conn_encode, rr3_ble_conn_parse,
+    rr3_ble_crc16, rr3_ble_frame_encode, rr3_ble_frame_parse, rr3_ble_scan_encode, Rr3BleChunk,
+    Rr3BleFrame, RR3_BLE_CHUNK_FIRST, RR3_BLE_CHUNK_HDR, RR3_BLE_CHUNK_LAST, RR3_BLE_CODE_ARG,
+    RR3_BLE_CODE_BACKEND, RR3_BLE_CODE_OK, RR3_BLE_CTRL_UUID, RR3_BLE_FRAME_HDR, RR3_BLE_FRAME_MAX,
+    RR3_BLE_PASS_MAX, RR3_BLE_PROTO_VER, RR3_BLE_REPLY_UUID, RR3_BLE_REQ_CONNECT,
+    RR3_BLE_REQ_FORGET, RR3_BLE_REQ_SCAN, RR3_BLE_RSP_ACK, RR3_BLE_RSP_ERR, RR3_BLE_RSP_SCAN,
+    RR3_BLE_RSSI_NONE, RR3_BLE_SCAN_MAX, RR3_BLE_SSID_MAX, RR3_BLE_TEXT_MAX,
+};
 pub use cfg::{Rr3AudioCfg, RR3_AUDIO_CFG_16K_MONO16};
 pub use err::{Rr3ErrText, Rr3HalError};
 pub use link::{

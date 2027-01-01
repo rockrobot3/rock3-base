@@ -247,6 +247,14 @@ impl Rr3Link for Rr3LinuxNmLink {
     fn ble_state(&self) -> Result<Rr3BleState, Rr3HalError> {
         self.ble.rr3_ble_state()
     }
+
+    fn ble_poll_req(&self, out: &mut [u8]) -> Result<Option<usize>, Rr3HalError> {
+        self.ble.rr3_ble_poll_req(out)
+    }
+
+    fn ble_post_reply(&self, frame: &[u8]) -> Result<(), Rr3HalError> {
+        self.ble.rr3_ble_post_reply(frame)
+    }
 }
 
 impl Rr3LinuxNmLink {

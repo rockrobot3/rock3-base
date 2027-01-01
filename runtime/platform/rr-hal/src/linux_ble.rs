@@ -11,8 +11,11 @@ use zbus::zvariant::{ObjectPath, OwnedValue};
 
 use crate::{Rr3BleBackend, Rr3BleState, Rr3ErrText, Rr3HalError, Rr3LinkState, Rr3SsidText};
 
+mod chars;
+mod ctl;
 mod gatt;
-use gatt::{rr3_build, BleShared};
+use chars::rr3_build;
+use gatt::BleShared;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +23,8 @@ pub(super) const APP_PATH: &str = "/org/rockrobot3/ble/app";
 pub(super) const SVC_PATH: &str = "/org/rockrobot3/ble/app/service0";
 pub(super) const PAIR_PATH: &str = "/org/rockrobot3/ble/app/service0/pair";
 pub(super) const STATUS_PATH: &str = "/org/rockrobot3/ble/app/service0/status";
+pub(super) const CTRL_PATH: &str = "/org/rockrobot3/ble/app/service0/ctrl";
+pub(super) const REPLY_PATH: &str = "/org/rockrobot3/ble/app/service0/reply";
 pub(super) const ADV_PATH: &str = "/org/rockrobot3/ble/adv0";
 pub(super) const ADAPTER_DEFAULT: &str = "/org/bluez/hci0";
 
@@ -199,6 +204,22 @@ impl Rr3LinuxBle {
             Rr3BleBackend::BlueZ,
         ))
     }
+
+    pub fn rr3_ble_poll_req(&self, out: &mut [u8]) -> Result<Option<usize>, Rr3HalError> {
+        let guard = self.sess.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(sess) = guard.as_ref() else {
+            return Ok(None);
+        };
+        sess.shared.rr3_req(out)
+    }
+
+    pub fn rr3_ble_post_reply(&self, frame: &[u8]) -> Result<(), Rr3HalError> {
+        let guard = self.sess.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(sess) = guard.as_ref() else {
+            return Err(rr3_ble_err("BLE 会话未启动（应答无归属）"));
+        };
+        sess.shared.rr3_reply_set(frame)
+    }
 }
 
 impl crate::Rr3Link for Rr3LinuxBle {
@@ -224,5 +245,13 @@ impl crate::Rr3Link for Rr3LinuxBle {
 
     fn ble_state(&self) -> Result<Rr3BleState, Rr3HalError> {
         self.rr3_ble_state()
+    }
+
+    fn ble_poll_req(&self, out: &mut [u8]) -> Result<Option<usize>, Rr3HalError> {
+        self.rr3_ble_poll_req(out)
+    }
+
+    fn ble_post_reply(&self, frame: &[u8]) -> Result<(), Rr3HalError> {
+        self.rr3_ble_post_reply(frame)
     }
 }

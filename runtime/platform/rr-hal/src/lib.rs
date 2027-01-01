@@ -18,11 +18,18 @@
 #![allow(clippy::result_large_err)]
 
 pub use rr_hal_api::{
+    rr3_ble_ack_encode, rr3_ble_chunk_parse, rr3_ble_conn_encode, rr3_ble_conn_parse,
+    rr3_ble_crc16, rr3_ble_frame_encode, rr3_ble_frame_parse, rr3_ble_scan_encode,
     rr3_rail_tier_fold, Rr3ApBackend, Rr3ApState, Rr3AudioCfg, Rr3AudioSink, Rr3AudioSource,
-    Rr3BatteryState, Rr3BleBackend, Rr3BleState, Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3GpioOut,
-    Rr3HalError, Rr3Link, Rr3LinkState, Rr3Power, Rr3PwmServo, Rr3Rail, Rr3RailState, Rr3RailTier,
-    Rr3SsidText, Rr3UnavailableSource, Rr3WifiAp, Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16,
-    RR3_BLE_PAIR_UUID, RR3_BLE_STATUS_UUID, RR3_BLE_SVC_UUID, RR3_WIFI_SCAN_MAX,
+    Rr3BatteryState, Rr3BleBackend, Rr3BleChunk, Rr3BleFrame, Rr3BleState, Rr3Display, Rr3ErrText,
+    Rr3FaceFrame, Rr3GpioOut, Rr3HalError, Rr3Link, Rr3LinkState, Rr3Power, Rr3PwmServo, Rr3Rail,
+    Rr3RailState, Rr3RailTier, Rr3SsidText, Rr3UnavailableSource, Rr3WifiAp, Rr3WifiScan,
+    RR3_AUDIO_CFG_16K_MONO16, RR3_BLE_CHUNK_FIRST, RR3_BLE_CHUNK_HDR, RR3_BLE_CHUNK_LAST,
+    RR3_BLE_CODE_ARG, RR3_BLE_CODE_BACKEND, RR3_BLE_CODE_OK, RR3_BLE_CTRL_UUID, RR3_BLE_FRAME_HDR,
+    RR3_BLE_FRAME_MAX, RR3_BLE_PAIR_UUID, RR3_BLE_PASS_MAX, RR3_BLE_PROTO_VER, RR3_BLE_REPLY_UUID,
+    RR3_BLE_REQ_CONNECT, RR3_BLE_REQ_FORGET, RR3_BLE_REQ_SCAN, RR3_BLE_RSP_ACK, RR3_BLE_RSP_ERR,
+    RR3_BLE_RSP_SCAN, RR3_BLE_RSSI_NONE, RR3_BLE_SCAN_MAX, RR3_BLE_SSID_MAX, RR3_BLE_STATUS_UUID,
+    RR3_BLE_SVC_UUID, RR3_BLE_TEXT_MAX, RR3_WIFI_SCAN_MAX,
 };
 
 /// 音频采样配置的共同下界（各后端共用判据）：16bit、采样率与声道数非零。

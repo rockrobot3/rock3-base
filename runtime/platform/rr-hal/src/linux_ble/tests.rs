@@ -2,6 +2,20 @@
 //! linux_ble 单测与真板 BlueZ D-Bus 集成用例（忽略测试需 Pi4 系统总线）。
 
 use super::*;
+use rr_hal_api::{
+    rr3_ble_frame_encode, RR3_BLE_CHUNK_FIRST, RR3_BLE_CHUNK_LAST, RR3_BLE_PROTO_VER,
+    RR3_BLE_REQ_SCAN, RR3_BLE_RSP_ACK,
+};
+
+fn one_chunk(seq: u16, data: &[u8]) -> Vec<u8> {
+    let mut c = vec![0u8; 8];
+    c[0] = RR3_BLE_PROTO_VER;
+    c[1] = RR3_BLE_CHUNK_FIRST | RR3_BLE_CHUNK_LAST;
+    c[2..4].copy_from_slice(&seq.to_be_bytes());
+    c[4..6].copy_from_slice(&(data.len() as u16).to_be_bytes());
+    c.extend_from_slice(data);
+    c
+}
 
 #[test]
 fn adv_flag_tracks_bluez_release() {
@@ -11,6 +25,23 @@ fn adv_flag_tracks_bluez_release() {
     assert!(shared.rr3_adv());
     shared.rr3_adv_set(false);
     assert!(!shared.rr3_adv());
+}
+
+#[test]
+fn ctrl_requires_pair_and_roundtrips() {
+    let shared = BleShared::rr3_new("RR3-TEST", "123456");
+    let mut raw = [0u8; 128];
+    let n = rr3_ble_frame_encode(RR3_BLE_REQ_SCAN, 7, &[], &mut raw).unwrap();
+    let chunk = one_chunk(7, &raw[..n]);
+    assert!(shared.rr3_ctrl(&chunk).is_err(), "未配对控制写必须拒绝");
+    shared.rr3_pair(b"123456").unwrap();
+    shared.rr3_ctrl(&chunk).unwrap();
+    let mut out = [0u8; 128];
+    let got = shared.rr3_req(&mut out).unwrap().unwrap();
+    assert_eq!(&out[..got], &raw[..n]);
+    let rn = rr3_ble_frame_encode(RR3_BLE_RSP_ACK, 7, &[1, 0, 2, b'o', b'k'], &mut raw).unwrap();
+    shared.rr3_reply_set(&raw[..rn]).unwrap();
+    assert_eq!(shared.rr3_reply(), raw[..rn].to_vec());
 }
 
 #[test]
@@ -89,6 +120,40 @@ fn bluez_gatt_register_real() {
         .unwrap();
     assert_eq!(val, b"1".to_vec(), "配对成功后状态特征读回 1");
     assert!(ble.rr3_ble_state().unwrap().paired);
+
+    let mut raw = [0u8; 128];
+    let n = rr3_ble_frame_encode(RR3_BLE_REQ_SCAN, 7, &[], &mut raw).unwrap();
+    let ctrl = Proxy::new(
+        &sys,
+        dest.as_str(),
+        CTRL_PATH,
+        "org.bluez.GattCharacteristic1",
+    )
+    .unwrap();
+    let wrote: Result<(), zbus::Error> = ctrl.call(
+        "WriteValue",
+        &(
+            one_chunk(7, &raw[..n]),
+            HashMap::<String, OwnedValue>::new(),
+        ),
+    );
+    assert!(wrote.is_ok(), "控制分片写入须通过: {wrote:?}");
+    let mut req = [0u8; 128];
+    let got = ble.rr3_ble_poll_req(&mut req).unwrap().unwrap();
+    assert_eq!(&req[..got], &raw[..n], "请求整帧往返一致");
+    let rn = rr3_ble_frame_encode(RR3_BLE_RSP_ACK, 7, &[1, 0, 2, b'o', b'k'], &mut raw).unwrap();
+    ble.rr3_ble_post_reply(&raw[..rn]).unwrap();
+    let reply = Proxy::new(
+        &sys,
+        dest.as_str(),
+        REPLY_PATH,
+        "org.bluez.GattCharacteristic1",
+    )
+    .unwrap();
+    let back: Vec<u8> = reply
+        .call("ReadValue", &(HashMap::<String, OwnedValue>::new(),))
+        .unwrap();
+    assert_eq!(back, raw[..rn].to_vec(), "应答特征整帧读返回");
 
     ble.rr3_ble_stop().unwrap();
     assert!(!ble.rr3_ble_state().unwrap().active);
