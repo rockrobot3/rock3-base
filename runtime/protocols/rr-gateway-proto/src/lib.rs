@@ -36,7 +36,7 @@ pub use frame::{
     RR3_GW_MAGIC, RR3_GW_MAX_PAYLOAD, RR3_GW_VERSION,
 };
 pub use ws::{
-    rr3_b64, rr3_sha1, rr3_ws_accept, rr3_ws_ext_n, rr3_ws_frame_dec, rr3_ws_frame_put, rr3_ws_h2,
+    rr3_b64, rr3_ws_accept, rr3_ws_ext_n, rr3_ws_frame_dec, rr3_ws_frame_put, rr3_ws_h2,
     rr3_ws_len, rr3_ws_ok, rr3_ws_req, rr3_ws_unmask, Rr3Sha1, Rr3WsErr, Rr3WsFrame, Rr3WsH2,
     RR3_WS_ACCEPT_LEN, RR3_WS_MAX_PAYLOAD,
 };

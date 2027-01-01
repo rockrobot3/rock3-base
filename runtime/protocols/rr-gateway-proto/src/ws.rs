@@ -16,7 +16,7 @@ pub use frame::{
     Rr3WsFrame, Rr3WsH2, RR3_WS_MAX_PAYLOAD,
 };
 pub use http::{rr3_ws_accept, rr3_ws_ok, rr3_ws_req};
-pub use sha1::{rr3_sha1, Rr3Sha1};
+pub use sha1::Rr3Sha1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rr3WsErr {

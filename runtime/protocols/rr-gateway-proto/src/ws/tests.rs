@@ -3,6 +3,12 @@
 
 use super::*;
 
+fn rr3_sha1(data: &[u8]) -> [u8; 20] {
+    let mut h = Rr3Sha1::rr3_new();
+    h.rr3_push(data);
+    h.rr3_final()
+}
+
 #[test]
 fn sha1_b64_vectors() {
     assert_eq!(
