@@ -128,8 +128,8 @@ fn mini_enabled(
                 "[enabled_slots] 引用表外格位 {s}"
             );
             assert!(
-                !s.starts_with("net.") && !s.starts_with("cognition.") && s != "audio.playback",
-                "classic safe 不启用 {s}（桥即链路、认知在 host、无云播报——N-33）"
+                !s.starts_with("net.") && !s.starts_with("cognition."),
+                "classic safe 不启用 {s}（桥即链路、认知在 host；音频面已放行）"
             );
         }
     }
@@ -143,7 +143,7 @@ fn mini_enabled(
     }
 }
 
-/// [slots].present：恰为四格、升序（确定性）、全部在册非 base。
+/// [slots].present：恰为五格、升序（确定性）、全部在册非 base。
 fn mini_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) -> Vec<String> {
     let present = present_of(v);
     assert_eq!(
@@ -151,10 +151,11 @@ fn mini_present(v: &toml::Value, table: &rr_registry::Rr3SlotTable) -> Vec<Strin
         vec![
             "act.servo".to_string(),
             "audio.capture".to_string(),
+            "audio.playback".to_string(),
             "audio.vad".to_string(),
             "ui.face".to_string(),
         ],
-        "classic safe 在位声明漂移（恰四格、升序）"
+        "classic safe 在位声明漂移（恰五格、升序）"
     );
     for s in &present {
         assert!(
@@ -230,7 +231,7 @@ fn esp32_mini_shape() {
     // 双轴收敛：pan/tilt 两枚 act.axis.pwm + 板载 OLED ui.face.i2c（N-33）。
     assert_profile_pins_schema3(&v, &root, &["act.axis.pwm", "act.axis.pwm", "ui.face.i2c"]);
 
-    // [bindings] 恰好四格——classic safe 的"裁剪"是显式集合，多绑少绑都算漂移
+    // [bindings] 恰好五格——classic safe 的"裁剪"是显式集合，多绑少绑都算漂移
     let bindings = v
         .get("bindings")
         .and_then(toml::Value::as_table)
@@ -243,10 +244,11 @@ fn esp32_mini_shape() {
         std::collections::BTreeMap::from([
             ("act.servo", "firmware"),
             ("audio.capture", "firmware"),
+            ("audio.playback", "firmware"),
             ("audio.vad", "firmware"),
             ("ui.face", "firmware"),
         ]),
-        "classic safe 四格由固件内承载（R5-a）"
+        "classic safe 五格由固件内承载（R5-a + 播放面）"
     );
     mini_enabled(&v, &table, &manifests, &bound);
     let present = mini_present(&v, &table);
