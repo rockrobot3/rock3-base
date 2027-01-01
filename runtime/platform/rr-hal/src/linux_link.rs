@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use crate::nmcli_support::{rr3_nm_field, rr3_nm_run, rr3_nm_unescape};
 use crate::{
-    Rr3HalError, Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp, Rr3WifiScan, RR3_WIFI_SCAN_MAX,
+    Rr3ApBackend, Rr3ApState, Rr3HalError, Rr3Link, Rr3LinkState, Rr3SsidText, Rr3WifiAp,
+    Rr3WifiScan, RR3_WIFI_SCAN_MAX,
 };
 
 /// GENERAL.STATE 值 → 在链：取首个空格前的数字段 == 100（NM terse 形如
@@ -130,6 +131,7 @@ pub struct Rr3LinuxNmLink {
     ifname: String,
     nmcli: PathBuf,
     nmcli_timeout: Duration,
+    ap: crate::linux_ap::Rr3LinuxAp,
 }
 
 impl Rr3LinuxNmLink {
@@ -142,10 +144,18 @@ impl Rr3LinuxNmLink {
         nmcli: impl Into<PathBuf>,
         nmcli_timeout: Duration,
     ) -> Self {
-        Self {
-            ifname: ifname.into(),
-            nmcli: nmcli.into(),
+        let ifname = ifname.into();
+        let nmcli = nmcli.into();
+        let ap = crate::linux_ap::Rr3LinuxAp::rr3_linux_ap_new(
+            ifname.clone(),
+            nmcli.clone(),
             nmcli_timeout,
+        );
+        Self {
+            ifname,
+            nmcli,
+            nmcli_timeout,
+            ap,
         }
     }
 
@@ -201,6 +211,22 @@ impl Rr3Link for Rr3LinuxNmLink {
         base.extend(["--rescan", "no"]);
         let out = self.nm(&yes).or_else(|_| self.nm(&base))?;
         Ok(rr3_nm_scan_parse(&out))
+    }
+
+    fn ap_capability(&self) -> Rr3ApBackend {
+        self.ap.rr3_ap_capability()
+    }
+
+    fn ap_start(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
+        self.ap.rr3_ap_start(ssid, pass)
+    }
+
+    fn ap_stop(&self) -> Result<(), Rr3HalError> {
+        self.ap.rr3_ap_stop()
+    }
+
+    fn ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
+        self.ap.rr3_ap_state()
     }
 }
 

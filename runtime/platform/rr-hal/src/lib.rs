@@ -18,10 +18,10 @@
 #![allow(clippy::result_large_err)]
 
 pub use rr_hal_api::{
-    rr3_rail_tier_fold, Rr3AudioCfg, Rr3AudioSink, Rr3AudioSource, Rr3BatteryState, Rr3Display,
-    Rr3ErrText, Rr3FaceFrame, Rr3GpioOut, Rr3HalError, Rr3Link, Rr3LinkState, Rr3Power,
-    Rr3PwmServo, Rr3Rail, Rr3RailState, Rr3RailTier, Rr3SsidText, Rr3UnavailableSource, Rr3WifiAp,
-    Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16, RR3_WIFI_SCAN_MAX,
+    rr3_rail_tier_fold, Rr3ApBackend, Rr3ApState, Rr3AudioCfg, Rr3AudioSink, Rr3AudioSource,
+    Rr3BatteryState, Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3GpioOut, Rr3HalError, Rr3Link,
+    Rr3LinkState, Rr3Power, Rr3PwmServo, Rr3Rail, Rr3RailState, Rr3RailTier, Rr3SsidText,
+    Rr3UnavailableSource, Rr3WifiAp, Rr3WifiScan, RR3_AUDIO_CFG_16K_MONO16, RR3_WIFI_SCAN_MAX,
 };
 
 /// 音频采样配置的共同下界（各后端共用判据）：16bit、采样率与声道数非零。
@@ -47,6 +47,10 @@ pub mod esp32_uart;
 pub mod esp32audio;
 #[cfg(all(target_os = "linux", feature = "alsa"))]
 pub mod linux;
+/// linux NetworkManager 链路读数后端（R18，判据 13）：nmcli 子进程承载（std
+/// Command 零新依赖），同为单重平台门，不挂 alsa feature。
+#[cfg(target_os = "linux")]
+pub mod linux_ap;
 /// linux spidev MAX7219 点阵显示后端（真件档，链④）：libc 仅做 ioctl 声明壳，
 /// 同为单重平台门，不挂 alsa feature。
 #[cfg(target_os = "linux")]
@@ -55,8 +59,6 @@ pub mod linux_display;
 /// （musl 静态零额外 C 依赖），同为单重平台门，不挂 alsa feature。
 #[cfg(target_os = "linux")]
 pub mod linux_gpio;
-/// linux NetworkManager 链路读数后端（R18，判据 13）：nmcli 子进程承载（std
-/// Command 零新依赖），同为单重平台门，不挂 alsa feature。
 #[cfg(target_os = "linux")]
 pub mod linux_link;
 /// linux I2C SSD1306 OLED 显示后端（W5-3，Pi 显示面换装）：128x64 单色屏，

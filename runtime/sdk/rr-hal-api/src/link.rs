@@ -118,11 +118,73 @@ pub struct Rr3LinkState {
     pub rssi_dbm: Option<i8>,
 }
 
-/// 网络链路读数
+/// 无网配网热点后端能力（全形态 AP 主通道，ADR §0.22.3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3ApBackend {
+    Unsupported,
+    NetworkManager,
+    HostapdDnsmasq,
+    Sim,
+}
+
+impl Rr3ApBackend {
+    pub const fn rr3_ap_backend_name(self) -> &'static str {
+        match self {
+            Self::Unsupported => "unsupported",
+            Self::NetworkManager => "nm-hotspot",
+            Self::HostapdDnsmasq => "hostapd+dnsmasq",
+            Self::Sim => "sim",
+        }
+    }
+}
+
+/// 配网热点状态快照（`active` 只表本机热点已拉起，不推演上游链路）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rr3ApState {
+    pub active: bool,
+    pub ssid: Option<Rr3SsidText>,
+    pub backend: Rr3ApBackend,
+}
+
+impl Rr3ApState {
+    pub const fn rr3_ap_state_new(
+        active: bool,
+        ssid: Option<Rr3SsidText>,
+        backend: Rr3ApBackend,
+    ) -> Self {
+        Self {
+            active,
+            ssid,
+            backend,
+        }
+    }
+}
+
+/// 网络链路读数与无网热点能力面
 pub trait Rr3Link {
     fn state(&self) -> Result<Rr3LinkState, Rr3HalError>;
 
     /// 扫描可见 AP（固定容量摘要）。后端不支持时显式回错，不返回空表冒充
     /// "周围没有网"。
     fn scan(&self) -> Result<Rr3WifiScan, Rr3HalError>;
+
+    /// 当前可用的热点后端能力查询（构造不触设备的约定下，首次调用才探测）。
+    fn ap_capability(&self) -> Rr3ApBackend {
+        Rr3ApBackend::Unsupported
+    }
+
+    /// 拉起配网热点；凭据形制由后端校验，失败显式回错且不声称已启动。
+    fn ap_start(&self, _ssid: &str, _pass: &str) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("wifi-ap"))
+    }
+
+    /// 关闭配网热点（未启动即幂等成功；删除连接配置由运维面另做）。
+    fn ap_stop(&self) -> Result<(), Rr3HalError> {
+        Err(Rr3HalError::Unsupported("wifi-ap"))
+    }
+
+    /// 读取热点当前状态（未支持/未启动都如实回，不编造 SSID）。
+    fn ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
+        Err(Rr3HalError::Unsupported("wifi-ap"))
+    }
 }

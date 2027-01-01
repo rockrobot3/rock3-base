@@ -27,7 +27,7 @@ pub const RR3_NM_PROVISION_CON: &str = "rr3-provision";
 /// 其余规则取 802.11/WPA2-PSK 物理上限（SSID ≤32 字节、口令 ≤63 字符，或
 /// 恰 64 位十六进制原始 PSK）与控制字符拒（argv 里 NUL 会截断）。密码强度
 /// （≥8）归模块侧 legacy 语义，本层不重复策略。
-fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
+pub(crate) fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
     let shape: [(bool, &str); 4] = [
         (ssid.is_empty(), "SSID 为空（配网凭据拒存）"),
         (
@@ -53,6 +53,18 @@ fn rr3_wifi_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
         };
         return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
             &why,
+        )));
+    }
+    Ok(())
+}
+
+/// 配网热点凭据形制：≈ WPA2-PSK 下限 8 字符（避免开放/弱口令热点）。
+/// 复用凭据检查的 802.11 上限与 argv 注入门，供 Linux NM 与 sim 后端共用。
+pub(crate) fn rr3_ap_cred_check(ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
+    rr3_wifi_cred_check(ssid, pass)?;
+    if pass.chars().count() < 8 {
+        return Err(Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(
+            "配网热点口令至少 8 位（WPA2-PSK 上限与字符约束同配网凭据）",
         )));
     }
     Ok(())

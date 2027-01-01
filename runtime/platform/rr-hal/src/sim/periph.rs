@@ -180,6 +180,7 @@ pub struct Rr3SimLink {
     up: std::sync::atomic::AtomicBool,
     ssid: Mutex<Option<Rr3SsidText>>,
     rssi_dbm: std::sync::atomic::AtomicI8,
+    ap_ssid: Mutex<Option<Rr3SsidText>>,
 }
 
 impl Rr3SimLink {
@@ -188,6 +189,7 @@ impl Rr3SimLink {
             up: std::sync::atomic::AtomicBool::new(up),
             ssid: Mutex::new(Some(Rr3SsidText::rr3_ssid_text_new(ssid))),
             rssi_dbm: std::sync::atomic::AtomicI8::new(rssi_dbm),
+            ap_ssid: Mutex::new(None),
         }
     }
 
@@ -228,6 +230,31 @@ impl crate::Rr3Link for Rr3SimLink {
             });
         }
         Ok(scan)
+    }
+
+    fn ap_capability(&self) -> crate::Rr3ApBackend {
+        crate::Rr3ApBackend::Sim
+    }
+
+    fn ap_start(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
+        crate::provision_store::rr3_ap_cred_check(ssid, pass)?;
+        *self.ap_ssid.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(Rr3SsidText::rr3_ssid_text_new(ssid));
+        Ok(())
+    }
+
+    fn ap_stop(&self) -> Result<(), Rr3HalError> {
+        *self.ap_ssid.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        Ok(())
+    }
+
+    fn ap_state(&self) -> Result<crate::Rr3ApState, Rr3HalError> {
+        let ap_ssid = *self.ap_ssid.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(crate::Rr3ApState::rr3_ap_state_new(
+            ap_ssid.is_some(),
+            ap_ssid,
+            crate::Rr3ApBackend::Sim,
+        ))
     }
 }
 
