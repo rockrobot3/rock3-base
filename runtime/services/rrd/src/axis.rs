@@ -7,7 +7,7 @@
 //!
 //! 读面走 `crate::read` 的带帽入口（批816）：档案体量不得决定装载内存峰值。
 //!
-//! 键真值源 = [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 十四键词表（键名/值类型/读者三态
+//! 键真值源 = [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 十五键词表（键名/值类型/读者三态
 //! 一张表）：白名单、缺键点名、序列化键序都从本表走，不存在第二份键名。加键 = 词表
 //! append + 装载侧同批，走契约级评审。
 //! 载体语义：host 档写入复用 [`crate::counters::rr3_atomic_store`]（tmp → fsync →
@@ -39,7 +39,7 @@ mod parse;
 
 pub use parse::rr3_act_prof_parse;
 
-/// 序列化：键序 = 十四键词表序（与 [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 同序发射，测试
+/// 序列化：键序 = 十五键词表序（与 [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 同序发射，测试
 /// 钉死）。平表、无注释——档案是机器读写的数据（面板 / 标定写入面），词表
 /// 注释归 rr-hal-api，这里不复制第二份。
 pub fn rr3_act_prof_toml(file: &Rr3AxisFile) -> String {
@@ -50,7 +50,8 @@ pub fn rr3_act_prof_toml(file: &Rr3AxisFile) -> String {
         format!("center_deg = {}", p.center_deg),
         format!("lo_deg = {}", p.lo_deg),
         format!("hi_deg = {}", p.hi_deg),
-        format!("dir_sign = {}", p.dir_sign),
+        format!("ui_at_rlo = {}", p.ui_at_rlo),
+        format!("ui_at_rhi = {}", p.ui_at_rhi),
         format!("slew_deg_s = {}", p.slew_deg_s),
         format!("settle_ms = {}", p.settle_ms),
         format!("hold = \"{}\"", p.hold.rr3_act_hold_name()),

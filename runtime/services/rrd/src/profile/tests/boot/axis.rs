@@ -3,7 +3,7 @@
 
 use super::super::*;
 
-/// 轴档案文本帮手（十四键，值面参照件二 §4.4 示例档）：pin/calibrated/hard_stop
+/// 轴档案文本帮手（十五键，值面参照件二 §4.4 示例档）：pin/calibrated/hard_stop
 /// 三键参数化——pin 走 GOOD 的 pin_id 语法（外键对账 F-4），状态两键即执行轴
 /// 投影的输入面。
 fn axis_text(pin: &str, calibrated: bool, hard_stop: &str) -> String {
@@ -13,7 +13,7 @@ fn axis_text(pin: &str, calibrated: bool, hard_stop: &str) -> String {
 /// 行程可变的投影输入面（件五双轴用例：pan/tilt 各给一行程，注入文本可辨源）。
 fn axis_text_range(pin: &str, calibrated: bool, hard_stop: &str, lo: u16, hi: u16) -> String {
     format!(
-        "schema = 1\npin = \"{pin}\"\ncenter_deg = 90\nlo_deg = {lo}\nhi_deg = {hi}\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"{hard_stop}\"\ncalibrated = {calibrated}\nsource = \"manual\"\n"
+        "schema = 1\npin = \"{pin}\"\ncenter_deg = 90\nlo_deg = {lo}\nhi_deg = {hi}\nui_at_rlo = {lo}\nui_at_rhi = {hi}\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"{hard_stop}\"\ncalibrated = {calibrated}\nsource = \"manual\"\n"
     )
 }
 

@@ -33,7 +33,7 @@ fn parse_trip_order() {
     assert_eq!(f.pin, "act.axis.pwm.pan");
     let p = &f.profile;
     assert_eq!((p.center_deg, p.lo_deg, p.hi_deg), (90, 60, 120));
-    assert_eq!(p.dir_sign, 1);
+    assert_eq!((p.ui_at_rlo, p.ui_at_rhi), (60, 120));
     assert_eq!(p.slew_deg_s, 100);
     assert_eq!(p.settle_ms, 200);
     assert_eq!(p.hold, Rr3ActHold::Release);
@@ -50,7 +50,7 @@ fn parse_trip_order() {
         .map(|k| k.trim())
         .collect();
     let vocab: Vec<&str> = RR3_ACT_PROFILE_FIELDS.iter().map(|f| f.key).collect();
-    assert_eq!(keys, vocab, "发射键序必须与十四键词表同序");
+    assert_eq!(keys, vocab, "发射键序必须与十五键词表同序");
     let f2 = rr3_act_prof_parse(&text, "axis.toml", &sample_pin_ids()).expect("回读应全绿");
     assert_eq!(f2, f, "round-trip 逐键一致");
 }
@@ -137,17 +137,19 @@ fn window_self_red() {
     assert!(errs[0].contains("行程窗口自洽破"), "{errs:?}");
 }
 
-/// dir_sign = 0 是物理矛盾（单独点名）；dir_sign = 2 越域（±1 之外）
+/// 规范角两端相等是退化映射（单独点名）；ui_at_rlo 越 i16 域点名
 #[test]
-fn dir_zero_out_red() {
-    let text = sample_text().replace("dir_sign = 1", "dir_sign = 0");
+fn ui_map_out_red() {
+    let text = sample_text().replace("ui_at_rhi = 120", "ui_at_rhi = 60");
     let errs =
-        rr3_act_prof_parse(&text, "axis.toml", &sample_pin_ids()).expect_err("dir_sign = 0 应红");
-    assert!(errs[0].contains("dir_sign = 0"), "{errs:?}");
-    let text = sample_text().replace("dir_sign = 1", "dir_sign = 2");
-    let errs =
-        rr3_act_prof_parse(&text, "axis.toml", &sample_pin_ids()).expect_err("dir_sign = 2 应红");
-    assert!(errs[0].contains("越域"), "{errs:?}");
+        rr3_act_prof_parse(&text, "axis.toml", &sample_pin_ids()).expect_err("退化规范角应红");
+    assert!(errs[0].contains("退化规范角映射"), "{errs:?}");
+    let text = sample_text().replace("ui_at_rlo = 60", "ui_at_rlo = 40000");
+    let errs = rr3_act_prof_parse(&text, "axis.toml", &sample_pin_ids()).expect_err("越域应红");
+    assert!(
+        errs[0].contains("ui_at_rlo") && errs[0].contains("越域"),
+        "{errs:?}"
+    );
 }
 
 /// 词键词表外即红（hold 词形真值在 rr-hal-api，装载侧不认第二份）

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 执行件档案契约：十四键词表、档案值面、轴 env 映射与载体窄缝。
+//! 执行件档案契约：十五键词表、档案值面、轴 env 映射与载体窄缝。
 
 use crate::act::Rr3ActHardStop;
 use crate::err::Rr3HalError;
@@ -30,7 +30,7 @@ pub enum Rr3ActFieldReader {
 pub struct Rr3ActProfileField {
     pub key: &'static str,
     /// 值类型（int = 整数域，取值域是键自己的事实、由装载侧键级判据管——行程键
-    /// 非负、`dir_sign` ∈ {±1}、ms 键上限 u32；text = 在册枚举词；bool = 显式布尔）
+    /// 非负、规范角端点进 i16、ms 键上限 u32；text = 在册枚举词；bool = 显式布尔）
     pub kind: Rr3ActFieldKind,
     pub reader: Rr3ActFieldReader,
 }
@@ -43,7 +43,7 @@ pub enum Rr3ActFieldKind {
     Bool,
 }
 
-/// 档案十四键（§4.4 示例档逐键对齐；加键 = 本表 append + 装载侧同批，契约级评审）
+/// 档案十五键（§4.4 示例档逐键对齐；加键 = 本表 append + 装载侧同批，契约级评审）
 pub const RR3_ACT_PROFILE_FIELDS: &[Rr3ActProfileField] = &[
     Rr3ActProfileField {
         key: "schema",
@@ -71,7 +71,12 @@ pub const RR3_ACT_PROFILE_FIELDS: &[Rr3ActProfileField] = &[
         reader: Rr3ActFieldReader::Adjudicate,
     },
     Rr3ActProfileField {
-        key: "dir_sign",
+        key: "ui_at_rlo",
+        kind: Rr3ActFieldKind::Int,
+        reader: Rr3ActFieldReader::Act,
+    },
+    Rr3ActProfileField {
+        key: "ui_at_rhi",
         kind: Rr3ActFieldKind::Int,
         reader: Rr3ActFieldReader::Act,
     },
@@ -188,7 +193,7 @@ pub const RR3_PERIPH_AXIS_ENV: &str = "RR3_HAL_PERIPH_AXIS";
 /// 与本值同域——pin 真值在装配单 [[pin]]，此处只是映射缺省，不是词表）。
 pub const RR3_PERIPH_AXIS_DEFAULT: &str = "pan";
 
-/// 执行件档案值面（批N3，全案 §4.4 十四键的**值投影**）。装载域两键不进本面：
+/// 执行件档案值面（批N3，全案 §4.4 十五键的**值投影**）。装载域两键不进本面：
 /// `schema` 是版本对账数（装载侧只认 1，升版走契约级评审）、`pin` 是外键
 /// （F-4，由装载产物 `Rr3AxisFile` 持有）——十二键值域逐键注记给到。
 /// no_std 值类型：无 String / 无 Vec，与契约面 F1 同线。
@@ -200,8 +205,10 @@ pub struct Rr3ActProfile {
     pub lo_deg: u16,
     /// 行程上限（度）——同上
     pub hi_deg: u16,
-    /// 方向符号（±1；0 = 物理矛盾，装载红）
-    pub dir_sign: i8,
+    /// 物理 raw 下限对应的规范逻辑角（度；pan 60、tilt -25）
+    pub ui_at_rlo: i16,
+    /// 物理 raw 上限对应的规范逻辑角（度；pan 120、tilt +25）
+    pub ui_at_rhi: i16,
     /// 速度上限（度/秒，>0）
     pub slew_deg_s: u16,
     /// 到位稳定窗口 ms（当前仅回显——F-25 如实标注，串行读者进场同批改标）
@@ -220,6 +227,62 @@ pub struct Rr3ActProfile {
     pub calibrated: bool,
     /// 标定来源（[`Rr3ActSource`]，当前仅回显——追溯面）
     pub source: Rr3ActSource,
+}
+
+/// 规范角映射（单源：档案 `ui_at_rlo`/`ui_at_rhi` 给出 raw 两端对应的规范逻辑角，
+/// 线性映射并在中点按四舍五入取整；全链统一此映射，禁止第二份手写换算）。
+impl Rr3ActProfile {
+    /// 规范逻辑角行程 `[lo, hi]`（两端较小/较大者；方向由端点顺序表达）。
+    pub fn rr3_act_ui_span(&self) -> (i16, i16) {
+        let (a, b) = (self.ui_at_rlo, self.ui_at_rhi);
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+
+    /// 物理 raw 角 → 规范逻辑角（端点外按同一线性映射外推，不钳位）。
+    pub fn rr3_act_ui_of_raw(&self, raw: u16) -> i16 {
+        let den = i64::from(self.hi_deg) - i64::from(self.lo_deg);
+        if den == 0 {
+            return self.ui_at_rlo;
+        }
+        let num = (i64::from(raw) - i64::from(self.lo_deg))
+            * (i64::from(self.ui_at_rhi) - i64::from(self.ui_at_rlo));
+        let q = if num >= 0 {
+            (num + den / 2) / den
+        } else {
+            -((-num + den / 2) / den)
+        };
+        (i64::from(self.ui_at_rlo) + q) as i16
+    }
+
+    /// 中位锚的规范逻辑角（物理 `center_deg` 经同一映射）。
+    pub fn rr3_act_ui_center(&self) -> i16 {
+        self.rr3_act_ui_of_raw(self.center_deg)
+    }
+
+    /// 规范逻辑角 → 物理 raw 角：越规范行程回 `None`（越界 fail-closed 不钳位）。
+    pub fn rr3_act_raw_of_ui(&self, ui: i16) -> Option<u16> {
+        let (lo, hi) = self.rr3_act_ui_span();
+        if !(lo..=hi).contains(&ui) {
+            return None;
+        }
+        let den = i64::from(self.ui_at_rhi) - i64::from(self.ui_at_rlo);
+        if den == 0 {
+            return None;
+        }
+        let num = (i64::from(ui) - i64::from(self.ui_at_rlo))
+            * (i64::from(self.hi_deg) - i64::from(self.lo_deg));
+        let q = if num >= 0 {
+            (num + den / 2) / den
+        } else {
+            -((-num + den / 2) / den)
+        };
+        let raw = i64::from(self.lo_deg) + q;
+        u16::try_from(raw).ok()
+    }
 }
 
 /// 载体窄缝（批N3，全案 §4.4 Y-2/Y-7 + 工单 sense S-14）：执行件档案的掉电载体

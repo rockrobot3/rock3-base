@@ -327,7 +327,7 @@ fn axis_write_writer() {
     // 轴档夹具（十四键，pin 对账装配单 [[pin]]）
     std::fs::write(
                 fx.dir.join("rock3-hardware/machines/axis/test-pan.toml"),
-                "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
+                "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\nui_at_rlo = 60\nui_at_rhi = 120\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
             )
             .unwrap();
     let mut p = rr3_write_parse(&json!({
@@ -366,7 +366,7 @@ fn axis_stage_private() {
     let axis_path = fx.dir.join("rock3-hardware/machines/axis/test-pan.toml");
     std::fs::write(
         &axis_path,
-        "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\ndir_sign = 1\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
+        "schema = 1\npin = \"act.axis.pwm.pan\"\ncenter_deg = 90\nlo_deg = 60\nhi_deg = 120\nui_at_rlo = 60\nui_at_rhi = 120\nslew_deg_s = 100\nsettle_ms = 200\nhold = \"release\"\ncurrent_ceil_ma = 750\nwarmup_ms = 0\nhard_stop = \"yes\"\ncalibrated = true\nsource = \"manual\"\n",
     )
     .unwrap();
     let tmp = rr3_axis_stage(&fx.paths.profile, &axis_path, 700).expect("候选档应可落");

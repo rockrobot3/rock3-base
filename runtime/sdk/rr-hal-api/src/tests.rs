@@ -188,11 +188,11 @@ fn act_refuses_hardstop() {
     assert!(rr3_motion_allowed(Hs::No, true, Mo::CalibOpenLoop).is_ok());
 }
 
-/// 档案字段词表形状 pin（批N3，§4.4 档案十四键）：键名唯一、两处"只回显"
+/// 档案字段词表形状 pin（批N3，§4.4 档案十五键）：键名唯一、只回显项
 /// 如实标注（F-25 读者三态——settle_ms/warmup_ms 是 §4.4 点名的已知候选）。
 #[test]
 fn act_annotations() {
-    assert_eq!(RR3_ACT_PROFILE_FIELDS.len(), 14);
+    assert_eq!(RR3_ACT_PROFILE_FIELDS.len(), 15);
     for (i, a) in RR3_ACT_PROFILE_FIELDS.iter().enumerate() {
         for b in RR3_ACT_PROFILE_FIELDS.iter().skip(i + 1) {
             assert_ne!(a.key, b.key, "档案键名重复：{}", a.key);
@@ -216,6 +216,45 @@ fn act_annotations() {
         let f = RR3_ACT_PROFILE_FIELDS.iter().find(|f| f.key == k).unwrap();
         assert_eq!(f.reader, Rr3ActFieldReader::Adjudicate, "{k}");
     }
+    // 挡块事实档名与档案取值串同源
+    assert_eq!(Rr3ActHardStop::Unknown.rr3_hard_stop_name(), "unknown");
+    // 规范角映射单源：pan 偏置 24、tilt 零点在中位 raw，越界 fail-closed
+    let pan = Rr3ActProfile {
+        center_deg: 114,
+        lo_deg: 84,
+        hi_deg: 144,
+        ui_at_rlo: 60,
+        ui_at_rhi: 120,
+        slew_deg_s: 100,
+        settle_ms: 200,
+        hold: Rr3ActHold::Release,
+        current_ceil_ma: 750,
+        warmup_ms: 0,
+        hard_stop: Rr3ActHardStop::Yes,
+        calibrated: true,
+        source: Rr3ActSource::Manual,
+    };
+    assert_eq!(pan.rr3_act_ui_span(), (60, 120));
+    assert_eq!(pan.rr3_act_ui_center(), 90);
+    assert_eq!(pan.rr3_act_ui_of_raw(84), 60);
+    assert_eq!(pan.rr3_act_ui_of_raw(144), 120);
+    assert_eq!(pan.rr3_act_raw_of_ui(90), Some(114));
+    assert_eq!(pan.rr3_act_raw_of_ui(59), None);
+    let tilt = Rr3ActProfile {
+        center_deg: 115,
+        lo_deg: 90,
+        hi_deg: 140,
+        ui_at_rlo: -25,
+        ui_at_rhi: 25,
+        ..pan
+    };
+    assert_eq!(tilt.rr3_act_ui_span(), (-25, 25));
+    assert_eq!(tilt.rr3_act_ui_center(), 0);
+    assert_eq!(tilt.rr3_act_ui_of_raw(115), 0);
+    assert_eq!(tilt.rr3_act_ui_of_raw(90), -25);
+    assert_eq!(tilt.rr3_act_raw_of_ui(-8), Some(107));
+    assert_eq!(tilt.rr3_act_ui_of_raw(107), -8);
+    assert_eq!(tilt.rr3_act_raw_of_ui(26), None);
     // 挡块事实档名与档案取值串同源
     assert_eq!(Rr3ActHardStop::Unknown.rr3_hard_stop_name(), "unknown");
     assert_eq!(Rr3ActHardStop::Yes.rr3_hard_stop_name(), "yes");

@@ -91,7 +91,7 @@ fn rr3_wire_rows(w: &Rr3Wiring) -> Vec<Value> {
         .collect()
 }
 
-/// axis 行（轴档案十四键）：`schema` 装载面只认 1（对账后不留存），快照里必为 1。
+/// axis 行（轴档案十五键）：`schema` 装载面只认 1（对账后不留存），快照里必为 1。
 fn rr3_axis_rows(axis: &[Rr3AxisFile]) -> Vec<Value> {
     axis.iter()
         .map(|f| {
@@ -102,7 +102,8 @@ fn rr3_axis_rows(axis: &[Rr3AxisFile]) -> Vec<Value> {
                 "center_deg": a.center_deg,
                 "lo_deg": a.lo_deg,
                 "hi_deg": a.hi_deg,
-                "dir_sign": a.dir_sign,
+                "ui_at_rlo": a.ui_at_rlo,
+                "ui_at_rhi": a.ui_at_rhi,
                 "slew_deg_s": a.slew_deg_s,
                 "settle_ms": a.settle_ms,
                 "hold": a.hold.rr3_act_hold_name(),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 执行轴档案的装载解析（自 `axis.rs` 抽出，判据不变）：白名单、全键必填、类型
 //! 派发、外键对账、错误全收集；键级域界与自洽判据逐键写在 [`super::rr3_act_prof_parse`]
-//! 一处。键真值源 = [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 十四键词表。
+//! 一处。键真值源 = [`rr_hal_api::RR3_ACT_PROFILE_FIELDS`] 十五键词表。
 
 use std::collections::BTreeSet;
 
@@ -85,7 +85,7 @@ pub fn rr3_act_prof_parse(
     };
     let Some(table) = v.as_table() else {
         return Err(vec![format!(
-            "{path}: 应为键值平表（十四键平铺，无嵌套小节）"
+            "{path}: 应为键值平表（十五键平铺，无嵌套小节）"
         )]);
     };
     rr3_axis_keys(path, table, &mut errs);
@@ -124,14 +124,15 @@ fn rr3_axis_finish(
 /// 十二键构造（B10 自 act_prof_parse 抽出）：只做 Option 拼接，判据已在
 /// 调用方逐键点名；返回 None 即判据面与构造面不一致（调用方折 Err 点名）。
 fn rr3_axis_build(nums: &Rr3AxisNums, words: &Rr3AxisWords) -> Option<Rr3ActProfile> {
-    let (center_deg, lo_deg, hi_deg, dir_sign) = rr3_axis_motion(nums)?;
+    let (center_deg, lo_deg, hi_deg, ui_at_rlo, ui_at_rhi) = rr3_axis_motion(nums)?;
     let (slew_deg_s, settle_ms, current_ceil_ma, warmup_ms) = rr3_axis_drive(nums)?;
     let (hold, hard_stop, calibrated, source) = rr3_axis_vocab(words)?;
     Some(Rr3ActProfile {
         center_deg,
         lo_deg,
         hi_deg,
-        dir_sign,
+        ui_at_rlo,
+        ui_at_rhi,
         slew_deg_s,
         settle_ms,
         hold,
@@ -143,13 +144,14 @@ fn rr3_axis_build(nums: &Rr3AxisNums, words: &Rr3AxisWords) -> Option<Rr3ActProf
     })
 }
 
-/// 行程四键（center/lo/hi/dir）：只做 Option 拼接，域判据在调用方。
-fn rr3_axis_motion(nums: &Rr3AxisNums) -> Option<(u16, u16, u16, i8)> {
+/// 行程五键（center/lo/hi/ui_at_rlo/ui_at_rhi）：只做 Option 拼接，域判据在调用方。
+fn rr3_axis_motion(nums: &Rr3AxisNums) -> Option<(u16, u16, u16, i16, i16)> {
     Some((
         nums.center? as u16,
         nums.lo? as u16,
         nums.hi? as u16,
-        nums.dir? as i8,
+        nums.ui_rlo? as i16,
+        nums.ui_rhi? as i16,
     ))
 }
 
@@ -183,7 +185,7 @@ fn rr3_axis_keys(path: &str, table: &toml::value::Table, errs: &mut Vec<String>)
             seen.insert(k.as_str());
         } else {
             errs.push(format!(
-                "{path}: 未知键 {k}（十四键词表见 rr-hal-api RR3_ACT_PROFILE_FIELDS，加键走契约级评审）"
+                "{path}: 未知键 {k}（十五键词表见 rr-hal-api RR3_ACT_PROFILE_FIELDS，加键走契约级评审）"
             ));
         }
     }
@@ -206,29 +208,38 @@ struct Rr3AxisNums {
     center: Option<i64>,
     lo: Option<i64>,
     hi: Option<i64>,
-    dir: Option<i64>,
+    ui_rlo: Option<i64>,
+    ui_rhi: Option<i64>,
     slew: Option<i64>,
     settle: Option<i64>,
     warmup: Option<i64>,
     ceil_ma: Option<i64>,
 }
 
-/// 键级域判据（策略逐键显式）：schema 只认 1；行程键进 u16；dir_sign ∈ ±1
-/// （0 = 物理矛盾单独点名）；slew/电流上限须正；ms 键进 u32。域界红不进产物。
+/// 键级域判据（策略逐键显式）：schema 只认 1；行程键进 u16；规范角端点进 i16
+/// 且两端不得相等（退化映射单独点名）；slew/电流上限须正；ms 键进 u32。
 fn rr3_axis_nums(v: &toml::Value, path: &str, errs: &mut Vec<String>) -> Rr3AxisNums {
     let _ = rr3_int_field(v, errs, path, "schema", 1, 1);
     let center = rr3_int_field(v, errs, path, "center_deg", 0, i64::from(u16::MAX));
     let lo = rr3_int_field(v, errs, path, "lo_deg", 0, i64::from(u16::MAX));
     let hi = rr3_int_field(v, errs, path, "hi_deg", 0, i64::from(u16::MAX));
-    let dir = match rr3_int_field(v, errs, path, "dir_sign", -1, 1) {
-        Some(0) => {
-            errs.push(format!(
-                "{path}: dir_sign = 0（方向符号只有 ±1，0 是物理矛盾）"
-            ));
-            None
-        }
-        other => other,
-    };
+    let ui_rlo = rr3_int_field(
+        v,
+        errs,
+        path,
+        "ui_at_rlo",
+        i64::from(i16::MIN),
+        i64::from(i16::MAX),
+    );
+    let ui_rhi = rr3_int_field(
+        v,
+        errs,
+        path,
+        "ui_at_rhi",
+        i64::from(i16::MIN),
+        i64::from(i16::MAX),
+    );
+    rr3_axis_ui_check(path, ui_rlo, ui_rhi, errs);
     let slew = rr3_int_field(v, errs, path, "slew_deg_s", 1, i64::from(u16::MAX));
     let settle = rr3_int_field(v, errs, path, "settle_ms", 0, i64::from(u32::MAX));
     let warmup = rr3_int_field(v, errs, path, "warmup_ms", 0, i64::from(u32::MAX));
@@ -237,11 +248,23 @@ fn rr3_axis_nums(v: &toml::Value, path: &str, errs: &mut Vec<String>) -> Rr3Axis
         center,
         lo,
         hi,
-        dir,
+        ui_rlo,
+        ui_rhi,
         slew,
         settle,
         warmup,
         ceil_ma,
+    }
+}
+
+/// 规范角映射自洽：raw 两端对应的逻辑角不得相等（退化映射 = 物理矛盾）。
+fn rr3_axis_ui_check(path: &str, ui_rlo: Option<i64>, ui_rhi: Option<i64>, errs: &mut Vec<String>) {
+    if let (Some(a), Some(b)) = (ui_rlo, ui_rhi) {
+        if a == b {
+            errs.push(format!(
+                "{path}: ui_at_rlo = ui_at_rhi = {a}（退化规范角映射，物理矛盾）"
+            ));
+        }
     }
 }
 
