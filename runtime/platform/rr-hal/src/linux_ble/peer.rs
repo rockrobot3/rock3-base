@@ -96,14 +96,18 @@ impl BleSession {
             c.drop_retry = None;
             c.drop_err = false;
             c.adv_retry = None;
-            eprintln!("[ble] 中心断开：配对门/控制队列/通知旗标已复位");
+            eprintln!(
+                "[ble] 中心断开: path={} 配对门/控制队列/通知旗标已复位",
+                c.dev_path.as_deref().unwrap_or("?")
+            );
         }
         if !c.connected && peer.connected {
             c.conn_at = Some(now);
             c.drop_retry = None;
             c.drop_err = false;
             eprintln!(
-                "[ble] 中心已连接（{}s 内须完成配对）",
+                "[ble] 中心已连接: path={}（{}s 内须完成配对）",
+                peer.path.as_deref().unwrap_or("?"),
                 RR3_BLE_PAIR_TIMEOUT.as_secs()
             );
         }

@@ -155,6 +155,12 @@ impl Rr3LinuxBle {
         let shared = Arc::new(BleShared::rr3_new(name, pin));
         let conn = rr3_build(shared.clone(), name)
             .map_err(|e| rr3_ble_err(&format!("BLE GATT 服务连接失败: {e}")))?;
+        if let Some(uniq) = conn.unique_name() {
+            eprintln!(
+                "BLE GATT 对象已接线: bus={uniq} adapter={} app={APP_PATH}",
+                self.adapter
+            );
+        }
         shared.rr3_conn_set(conn.clone());
         Self::rr3_register(&conn, &self.adapter)
             .map_err(|e| rr3_ble_err(&format!("BLE GATT 注册失败: {e}")))?;
