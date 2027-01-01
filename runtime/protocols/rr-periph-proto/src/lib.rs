@@ -17,6 +17,7 @@ pub mod boot_fail;
 pub mod cmd;
 pub mod consts;
 pub mod host_call;
+pub mod log_fmt;
 pub mod ota;
 pub mod ota_gate;
 pub mod ports;
@@ -30,6 +31,7 @@ pub use consts::{
     RR3_MAGIC_FIRST, RR3_PERIPH_TASK, RR3_SERVO_TOPIC, RR3_TASK_HOST, RR3_TRACE_DIRECT,
 };
 pub use host_call::{rr3_bridge_call, rr3_bridge_req_body, rr3_bridge_req_frame};
+pub use log_fmt::{rr3_iso, rr3_level_min, rr3_level_ok, rr3_log_line, rr3_log_tags};
 pub use ota::{
     rr3_hex_decode, rr3_hex_encode, rr3_ota_crc, rr3_ota_line_begin, rr3_ota_line_data,
     rr3_ota_parse, Rr3OtaReq, Rr3OtaRx, RR3_OTA_CHUNK, RR3_OTA_CMD_ABORT, RR3_OTA_CMD_END,

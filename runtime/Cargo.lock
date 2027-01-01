@@ -865,6 +865,7 @@ dependencies = [
  "rr-hal-api",
  "rr-ipc",
  "rr-ota",
+ "rr-periph-proto",
  "rr-registry",
  "rrd-testkit",
  "serde_json",

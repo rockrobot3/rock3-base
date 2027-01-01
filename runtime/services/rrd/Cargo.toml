@@ -30,6 +30,7 @@ path = "src/bin/axis_write.rs"
 
 [dependencies]
 rr-ipc = { path = "../../protocols/rr-ipc" }
+rr-periph-proto = { path = "../../protocols/rr-periph-proto" }
 rr-registry = { path = "../rr-registry" }
 # OTA 状态读面（R4-b ota_status）：bootconf/env 解析真值单点在 rr-ota，不另写一套
 rr-ota = { path = "../../protocols/rr-ota" }
