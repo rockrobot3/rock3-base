@@ -95,9 +95,23 @@ exit 0
   echo "bad terse args: $3" >&2
   exit 9
 fi
+if [ "$1" = "-s" ]; then
+  if [ -f "$F" ]; then
+    printf '802-11-wireless.ssid:%s\n' "$(cut -d'|' -f1 "$F")"
+    printf '802-11-wireless-security.psk:%s\n' "$(cut -d'|' -f2 "$F")"
+  fi
+  exit 0
+fi
 if [ "$1" = "con" ]; then
+  if [ "$2" = "up" ]; then
+    [ -f "$F" ] || { echo "unknown connection" >&2; exit 4; }
+    ssid=$(cut -d'|' -f1 "$F")
+    if [ "$ssid" = "bad" ]; then echo "activation failed: secrets rejected" >&2; exit 4; fi
+    printf '%s\n' "$ssid" > "$NMCONF_HOME/active"
+    exit 0
+  fi
   if [ "$2" = "delete" ]; then
-rm -f "$F"
+rm -f "$F" "$NMCONF_HOME/active"
 exit 0
   fi
   ssid=""; psk=""; prev=""
@@ -133,7 +147,7 @@ exit 9
 #[test]
 fn nm_store_reconstruct() {
     let (script, conf_file) = rr3_test_nm_script("persist", "");
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
 
     rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("home", "password8")).unwrap();
     let on_disk = std::fs::read_to_string(&conf_file).unwrap();
@@ -144,7 +158,7 @@ fn nm_store_reconstruct() {
     );
 
     // "重启"：丢弃旧句柄，凭同一夹具重新构造后端——凭据仍在册
-    let store2 = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store2 = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     let ssid = rr3_test_txtbsy_retry(|| store2.rr3_wifi_ssid()).unwrap();
     assert_eq!(
         ssid.as_ref().map(|s| s.rr3_ssid_text_as_str()),
@@ -155,7 +169,7 @@ fn nm_store_reconstruct() {
     // forget 真删：配置文件消失，新构造的"重启"视角查不在册
     rr3_test_txtbsy_retry(|| store2.rr3_wifi_forget()).unwrap();
     assert!(!conf_file.exists(), "forget 后连接配置真消失");
-    let store3 = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store3 = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     let ssid = rr3_test_txtbsy_retry(|| store3.rr3_wifi_ssid()).unwrap();
     assert!(ssid.is_none(), "forget 后重启查不在册");
 
@@ -167,7 +181,7 @@ fn nm_store_reconstruct() {
 #[test]
 fn nm_same_profile() {
     let (script, conf_file) = rr3_test_nm_script("update", "");
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("first", "password1")).unwrap();
     rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("second", "password2")).unwrap();
     let on_disk = std::fs::read_to_string(&conf_file).unwrap();
@@ -185,7 +199,7 @@ fn nm_same_profile() {
 #[test]
 fn nm_store_absent() {
     let (script, conf_file) = rr3_test_nm_script("forget-empty", "");
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     rr3_test_txtbsy_retry(|| store.rr3_wifi_forget()).unwrap();
     assert!(!conf_file.exists());
     let _ = std::fs::remove_dir_all(conf_file.parent().unwrap().parent().unwrap());
@@ -198,7 +212,7 @@ fn nm_rej_nm_marker() {
     let (script, conf_file) = rr3_test_nm_script("empty-ssid", "");
     // 手工把 profile 写成空 SSID（模拟 open 网络 profile 无 ssid 域值）
     std::fs::write(&conf_file, "|x\n").unwrap();
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     let ssid = rr3_test_txtbsy_retry(|| store.rr3_wifi_ssid()).unwrap();
     assert!(ssid.is_none(), "空 SSID 域如实 None: {ssid:?}");
     let _ = std::fs::remove_dir_all(conf_file.parent().unwrap().parent().unwrap());
@@ -209,7 +223,7 @@ fn nm_rej_nm_marker() {
 #[test]
 fn nm_kills_slow_child() {
     let (script, conf_file) = rr3_test_nm_script("tmo", "sleep 3\n");
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, Duration::from_millis(100));
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, Duration::from_millis(100), "wlan0");
     let started = std::time::Instant::now();
     let err = rr3_test_txtbsy_retry(|| store.rr3_wifi_ssid()).unwrap_err();
     assert!(
@@ -231,13 +245,52 @@ fn nm_exit_fail_loudly() {
         "fail",
         "if [ \"$2\" = \"delete\" ]; then echo nm no such profile >&2; exit 4; fi\n",
     );
-    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT);
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
     rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("home", "password8")).unwrap();
     let err = rr3_test_txtbsy_retry(|| store.rr3_wifi_forget()).unwrap_err();
     assert!(
         err.to_string().contains("退出非零") && err.to_string().contains("no such profile"),
         "错误要点名退出非零与 stderr: {err}"
     );
+    let _ = std::fs::remove_dir_all(conf_file.parent().unwrap().parent().unwrap());
+}
+
+/// 换网关联失败：旧凭据回滚并重新激活旧网络，返回错误点名回滚结果。
+#[cfg(unix)]
+#[test]
+fn nm_connect_fail_rolls_back_old() {
+    let (script, conf_file) = rr3_test_nm_script("rollback", "");
+    let active = conf_file.parent().unwrap().join("active");
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
+    rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("home", "password8")).unwrap();
+    assert_eq!(std::fs::read_to_string(&active).unwrap().trim(), "home");
+    let err = rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("bad", "password1")).unwrap_err();
+    assert!(err.to_string().contains("回滚旧凭据"), "回滚须点名: {err}");
+    assert_eq!(
+        std::fs::read_to_string(&conf_file).unwrap().trim(),
+        "home|password8",
+        "旧凭据须恢复"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&active).unwrap().trim(),
+        "home",
+        "旧网络须重新激活"
+    );
+    let _ = std::fs::remove_dir_all(conf_file.parent().unwrap().parent().unwrap());
+}
+
+/// 首配关联失败：清理新增 profile，不留下不可用的凭据。
+#[cfg(unix)]
+#[test]
+fn nm_connect_fail_cleans_new() {
+    let (script, conf_file) = rr3_test_nm_script("clean-new", "");
+    let store = Rr3NmWifiStore::rr3_nm_wifi_new(&script, RR3_TEST_NM_TIMEOUT, "wlan0");
+    let err = rr3_test_txtbsy_retry(|| store.rr3_wifi_connect("bad", "password1")).unwrap_err();
+    assert!(
+        err.to_string().contains("已清理新凭据"),
+        "清理须点名: {err}"
+    );
+    assert!(!conf_file.exists(), "失败的新档不得残留");
     let _ = std::fs::remove_dir_all(conf_file.parent().unwrap().parent().unwrap());
 }
 

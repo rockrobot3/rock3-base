@@ -74,7 +74,8 @@ pub fn rr3_hal_link(
 /// `Unsupported` 回错，fail-closed 不静默换）。
 ///
 /// 构造不触设备（选择函数口径）；凭据落盘策略归 NM 本身，件内不自写文件
-/// ——`Rr3Provision` 只管态不管存（工单 MC-6 红线）。
+/// ——`Rr3Provision` 只管态不管存（工单 MC-6 红线）。关联激活需生效绑定
+/// `link_ifname` 指定接口，绑定缺失与链路读数同口径落占位（fail-closed）。
 pub fn rr3_hal_wifi_store(
     // 非 linux 平台 linux 分支被剔除、sim/placeholder 分支不消费超时——参数在
     // 那些平台编译面上未使用是结构性的，不是疏漏（linux 上它进子进程守护）
@@ -84,13 +85,22 @@ pub fn rr3_hal_wifi_store(
     match rr3_backend_pick("配网存储", rr3_backend_resolve()) {
         RR3_BACKEND_LINUX if cfg!(target_os = "linux") => {
             #[cfg(target_os = "linux")]
-            return (
-                Box::new(crate::provision_store::Rr3NmWifiStore::rr3_nm_wifi_new(
-                    "nmcli",
-                    store_timeout,
-                )),
-                RR3_BACKEND_LINUX,
-            );
+            return rr3_bindings_eff_log("配网存储")
+                .and_then(|b| b.link_ifname)
+                .map(|ifname| {
+                    (
+                        Box::new(crate::provision_store::Rr3NmWifiStore::rr3_nm_wifi_new(
+                            "nmcli",
+                            store_timeout,
+                            ifname,
+                        )) as Box<dyn Rr3WifiStore>,
+                        RR3_BACKEND_LINUX,
+                    )
+                })
+                .unwrap_or((
+                    Box::new(crate::provision_store::Rr3WifiStoreUnavailable),
+                    RR3_BACKEND_PLACEHOLDER,
+                ));
             #[cfg(not(target_os = "linux"))]
             unreachable!("上面 guard 已保证只在本分支编译")
         }

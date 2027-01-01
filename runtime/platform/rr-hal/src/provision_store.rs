@@ -5,8 +5,9 @@
 //! nmcli 子进程下单。连接名锚 [`RR3_NM_PROVISION_CON`] 是稳定主键（换网 = 同名
 //! profile 改 ssid/psk，不为每个 SSID 建连接）。
 //!
-//! nmcli 序列：在册查询 → connect（在册 `con modify`，不在册 `con add`，key-mgmt
-//! 显式 wpa-psk；密码长度策略归模块侧）→ forget（不在册即 Ok，未连先忘幂等）→
+//! nmcli 序列：在册查询 → connect（快照旧凭据 → 在册 `con modify`/不在册
+//! `con add`，key-mgmt 显式 wpa-psk → `con up` 激活关联，失败回滚旧凭据或
+//! 清理新档；密码长度策略归模块侧）→ forget（不在册即 Ok，未连先忘幂等）→
 //! SSID 读回。psk 经 argv 传递，与 `nmcli dev wifi connect … password` 同口径
 //! （同机 ps 可见是 nmcli 全家共有暴露面）。
 //!
@@ -87,8 +88,9 @@ fn rr3_psk_len_ok(pass: &str) -> bool {
 /// 全部由后端承载（linux = NM 连接配置）；实现方构造不触设备（选择函数
 /// 口径），首次调用才起子进程。
 pub trait Rr3WifiStore: Send + Sync {
-    /// 存凭据进持久化承载（在册则更新，不在册则新建；调用方在成功后自行
-    /// 转移配网态——失败时状态机不动，fail-closed）
+    /// 应用凭据并激活关联（持久化承载：在册更新、不在册新建；激活失败须回滚
+    /// 旧凭据或清理新档后回错。调用方在成功后自行转移配网态——失败时状态机
+    /// 不动，fail-closed）
     fn rr3_wifi_connect(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError>;
     /// 删除在册凭据（不在册 = 幂等 Ok；删除失败显式回错——"forget 后配置
     /// 真消失"要求失败不得静默装成功）
@@ -103,16 +105,22 @@ pub trait Rr3WifiStore: Send + Sync {
 pub struct Rr3NmWifiStore {
     nmcli: PathBuf,
     nmcli_timeout: Duration,
+    ifname: String,
 }
 
 impl Rr3NmWifiStore {
-    /// 指定 nmcli 程序路径与子进程超时构造（选择函数从模块 config 的
-    /// `timeout_ms` 传入超时——与链路读数后端同一档，没有代码缺省；测试传
-    /// 假脚本绝对路径注入编排，零全局环境污染）
-    pub fn rr3_nm_wifi_new(nmcli: impl Into<PathBuf>, nmcli_timeout: Duration) -> Self {
+    /// 指定 nmcli 程序路径、子进程超时与关联接口构造（选择函数从模块 config
+    /// 的 `timeout_ms` 与生效绑定 `link_ifname` 传入——与链路读数后端同一档，
+    /// 没有代码缺省；测试传假脚本绝对路径注入编排，零全局环境污染）
+    pub fn rr3_nm_wifi_new(
+        nmcli: impl Into<PathBuf>,
+        nmcli_timeout: Duration,
+        ifname: impl Into<String>,
+    ) -> Self {
         Self {
             nmcli: nmcli.into(),
             nmcli_timeout,
+            ifname: ifname.into(),
         }
     }
 
@@ -152,20 +160,52 @@ impl Rr3NmWifiStore {
         );
         args
     }
-}
 
-impl Rr3WifiStore for Rr3NmWifiStore {
-    fn rr3_wifi_connect(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
-        rr3_wifi_cred_check(ssid, pass)?;
+    fn upsert(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
         let verb = if self.in_register()? { "modify" } else { "add" };
         let args = self.upsert_args(verb, ssid, pass);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         rr3_nm_run(&self.nmcli, &refs, self.nmcli_timeout).map(|_| ())
     }
 
-    fn rr3_wifi_forget(&self) -> Result<(), Rr3HalError> {
+    fn show_secrets(&self) -> Result<String, Rr3HalError> {
+        rr3_nm_run(
+            &self.nmcli,
+            &[
+                "-s",
+                "-t",
+                "-f",
+                "802-11-wireless.ssid,802-11-wireless-security.psk",
+                "con",
+                "show",
+                RR3_NM_PROVISION_CON,
+            ],
+            self.nmcli_timeout,
+        )
+    }
+
+    fn snapshot(&self) -> Result<Option<(String, String)>, Rr3HalError> {
         if !self.in_register()? {
-            return Ok(()); // 未连先忘幂等：不在册时连 delete 都不用发
+            return Ok(None);
+        }
+        let out = self.show_secrets()?;
+        rr3_nm_snapshot_of(&out)
+            .map(Some)
+            .ok_or_else(|| rr3_store_err("旧凭据快照失败（在册配置缺 SSID/PSK，拒覆盖）"))
+    }
+
+    fn activate(&self) -> Result<(), Rr3HalError> {
+        rr3_nm_run(
+            &self.nmcli,
+            &["con", "up", RR3_NM_PROVISION_CON, "ifname", &self.ifname],
+            self.nmcli_timeout,
+        )
+        .map(|_| ())
+    }
+
+    fn drop_profile(&self) -> Result<(), Rr3HalError> {
+        if !self.in_register()? {
+            return Ok(());
         }
         rr3_nm_run(
             &self.nmcli,
@@ -173,6 +213,53 @@ impl Rr3WifiStore for Rr3NmWifiStore {
             self.nmcli_timeout,
         )
         .map(|_| ())
+    }
+
+    fn rollback(&self, prev: Option<(String, String)>, why: Rr3HalError) -> Rr3HalError {
+        let res = if let Some((ssid, pass)) = prev {
+            self.upsert(&ssid, &pass)
+                .and_then(|()| self.activate())
+                .map(|()| "已回滚旧凭据")
+        } else {
+            self.drop_profile().map(|()| "已清理新凭据")
+        };
+        let msg = res.map_or_else(
+            |r| format!("回滚旧凭据/清理新档失败（{r}）；WiFi 关联失败: {why}"),
+            |note| format!("{note}（WiFi 关联失败: {why}）"),
+        );
+        rr3_store_err(&msg)
+    }
+}
+
+/// 存储侧错误包装：统一 InvalidParam 文案承载，调用方按前缀归类。
+fn rr3_store_err(why: &str) -> Rr3HalError {
+    Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why))
+}
+
+fn rr3_nm_snapshot_of(out: &str) -> Option<(String, String)> {
+    let pair = rr3_nm_field(out, "802-11-wireless.ssid")
+        .zip(rr3_nm_field(out, "802-11-wireless-security.psk"))
+        .map(|(s, p)| (rr3_nm_unescape(s), rr3_nm_unescape(p)));
+    let (ssid, psk) = pair?;
+    let ok = [ssid.is_empty(), psk.is_empty(), psk == "--"]
+        .iter()
+        .all(|bad| !*bad);
+    ok.then_some((ssid, psk))
+}
+
+impl Rr3WifiStore for Rr3NmWifiStore {
+    fn rr3_wifi_connect(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
+        rr3_wifi_cred_check(ssid, pass)?;
+        let prev = self.snapshot()?;
+        self.upsert(ssid, pass)?;
+        if let Err(e) = self.activate() {
+            return Err(self.rollback(prev, e));
+        }
+        Ok(())
+    }
+
+    fn rr3_wifi_forget(&self) -> Result<(), Rr3HalError> {
+        self.drop_profile()
     }
 
     fn rr3_wifi_ssid(&self) -> Result<Option<Rr3SsidText>, Rr3HalError> {
