@@ -249,15 +249,15 @@ rr3_sv_st_persist_fb() {
 # （固定名 latest，旧份 prev 被替换 = 保留最近一份判据）；快照位与日志目录由
 # S99rrd 注入，本例自注入短路径演练同一机制。
 rr3_sv_st_snapshot() {
-	mkdir -p "$dir/svsrc"
-	printf 'crash-marker\n' >"$dir/svsrc/rrd.log"
+	mkdir -p "$dir/svsrc" && printf 'crash-marker\n' >"$dir/svsrc/rrd.log" && printf 'console-crash\n' >"$dir/console9"
 	mkdir -p "$dir/crash/latest"
 	printf 'old\n' >"$dir/crash/latest/prev"
 	RR3_SUPERVISE_LOG="$dir/log9" RR3_SUPERVISE_CHILD_PID="$dir/pid9" \
 		RR3_SUPERVISE_SNAPSHOT_SRC="$dir/svsrc" RR3_SUPERVISE_SNAPSHOT_DIR="$dir/crash" \
-		RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/snap" >/dev/null 2>&1 || fail=1
+		RR3_SUPERVISE_CONSOLE="$dir/console9" RR3_SUPERVISE_POLL=0.2 RR3_SUPERVISE_RESTART_SECS=0 sh "$0" "$dir/snap" >/dev/null 2>&1 || fail=1
 	if [ "$(cat "$dir/crash/latest/rrd.log" 2>/dev/null)" = "crash-marker" ] \
 		&& [ ! -e "$dir/crash/latest/prev" ] \
+		&& [ "$(cat "$dir/crash/latest/console9.1" 2>/dev/null)" = "console-crash" ] \
 		&& grep -q '崩溃快照已钉' "$dir/log9" 2>/dev/null; then
 		echo "PASS  self-test/崩溃快照（保留最近一份，旧份被替换）"
 	else

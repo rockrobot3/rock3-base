@@ -176,6 +176,13 @@ rr3_sv_snapshot() {
 	fi
 	rm -rf "${snap_dir:?}/latest" 2>/dev/null || true
 	if cp -r "$snap_src" "$snap_dir/latest" 2>/dev/null; then
+		cname=${console##*/}
+		for cf in "$console" "${console}.1"; do
+			[ -f "$cf" ] && [ ! -L "$cf" ] || continue
+			suffix=
+			[ "$cf" = "${console}.1" ] && suffix=.1
+			cp "$cf" "$snap_dir/latest/${cname}${suffix}" 2>/dev/null || true
+		done
 		rr3_sv_log "崩溃快照已钉（rc=${rc}，${snap_dir}/latest，保留最近一份）"
 	else
 		rr3_sv_log "崩溃快照复制失败（${snap_src} → ${snap_dir}/latest）——本轮现场不落闪存"
