@@ -50,7 +50,7 @@ fn duty_maps_linearly() {
 
 #[test]
 fn duty_rej_out_angle() {
-    for bad in [181u16, 200, 360, u16::MAX] {
+    for bad in [181i16, 200, 360, i16::MAX] {
         let e = servo_duty_ns(bad).unwrap_err();
         assert!(
             matches!(e, Rr3HalError::InvalidParam(ref s)
@@ -63,9 +63,9 @@ fn duty_rej_out_angle() {
 /// 反演对映射全域往返恒等（整数式精确，无累积误差）
 #[test]
 fn angle_duty_domain() {
-    for deg in 0..=RR3_SERVO_ANGLE_MAX_DEG {
+    for deg in 0..=RR3_SERVO_ANGLE_MAX_DEG as i16 {
         let duty = servo_duty_ns(deg).unwrap() as u64;
-        assert_eq!(servo_angle_of_duty(duty).unwrap(), deg, "deg={deg}");
+        assert_eq!(servo_angle_of_duty(duty).unwrap(), deg as u16, "deg={deg}");
     }
 }
 
