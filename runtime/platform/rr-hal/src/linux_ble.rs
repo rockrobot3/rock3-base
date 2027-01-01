@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedValue};
@@ -15,8 +14,10 @@ use crate::{Rr3BleBackend, Rr3BleState, Rr3ErrText, Rr3HalError, Rr3LinkState, R
 mod chars;
 mod ctl;
 mod gatt;
+mod peer;
 use chars::rr3_build;
 use gatt::BleShared;
+use peer::{BleConnCache, BleSession};
 #[cfg(test)]
 mod tests;
 
@@ -33,99 +34,7 @@ fn rr3_ble_err(why: &str) -> Rr3HalError {
     Rr3HalError::InvalidParam(Rr3ErrText::rr3_err_text_new(why))
 }
 
-struct BleConnCache {
-    at: Option<Instant>,
-    connected: bool,
-    adv_retry: Option<Instant>,
-    adv_err: bool,
-}
-
-struct BleSession {
-    conn: Connection,
-    shared: Arc<BleShared>,
-    cache: Mutex<BleConnCache>,
-}
-
-impl BleSession {
-    fn rr3_conn_refresh(&self, adapter: &str) -> bool {
-        let now = Instant::now();
-        let mut c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-        let due =
-            c.at.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500));
-        if due {
-            c.at = Some(now);
-            if let Some(conn) = rr3_conn_query(&self.conn, adapter) {
-                self.rr3_conn_edge(&mut c, conn);
-            }
-        }
-        if !c.connected && !self.shared.rr3_adv() {
-            let retry = c.adv_retry.is_none_or(|t| now >= t);
-            if retry {
-                self.rr3_adv_once(adapter, &mut c, now);
-            }
-        }
-        c.connected
-    }
-
-    fn rr3_conn_edge(&self, c: &mut BleConnCache, conn: bool) {
-        if c.connected && !conn {
-            self.shared.rr3_reset();
-            c.adv_retry = None;
-            eprintln!("[ble] 中心断开：配对门/控制队列/通知旗标已复位");
-        }
-        if !c.connected && conn {
-            eprintln!("[ble] 中心已连接");
-        }
-        c.connected = conn;
-    }
-
-    fn rr3_adv_once(&self, adapter: &str, c: &mut BleConnCache, now: Instant) {
-        let res = rr3_adv_register(&self.conn, adapter);
-        if let Err(e) = res {
-            let s = e.to_string();
-            if !s.contains("AlreadyExists") {
-                if !c.adv_err {
-                    eprintln!("[ble] LE 广播恢复失败（2s 后重试）: {s}");
-                    c.adv_err = true;
-                }
-                c.adv_retry = Some(now + Duration::from_secs(2));
-                return;
-            }
-            eprintln!("[ble] LE 广播仍由 BlueZ 在册，已同步标志");
-        } else {
-            eprintln!("[ble] LE 广播已恢复");
-        }
-        self.shared.rr3_adv_set(true);
-        c.adv_err = false;
-        c.adv_retry = Some(now + Duration::from_secs(2));
-    }
-}
-
-fn rr3_conn_query(conn: &Connection, adapter: &str) -> Option<bool> {
-    let om = Proxy::new(conn, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager").ok()?;
-    let objs: HashMap<
-        zbus::zvariant::OwnedObjectPath,
-        HashMap<String, HashMap<String, OwnedValue>>,
-    > = om.call("GetManagedObjects", &()).ok()?;
-    let prefix = format!("{adapter}/dev_");
-    for (p, mut ifaces) in objs {
-        if !p.as_str().starts_with(&prefix) {
-            continue;
-        }
-        let Some(mut pr) = ifaces.remove("org.bluez.Device1") else {
-            continue;
-        };
-        if pr
-            .remove("Connected")
-            .is_some_and(|v| bool::try_from(v).unwrap_or(false))
-        {
-            return Some(true);
-        }
-    }
-    Some(false)
-}
-
-fn rr3_adv_register(conn: &Connection, adapter: &str) -> zbus::Result<()> {
+pub(super) fn rr3_adv_register(conn: &Connection, adapter: &str) -> zbus::Result<()> {
     let adv = ObjectPath::try_from(ADV_PATH)?;
     let advm = Proxy::new(
         conn,
@@ -242,12 +151,7 @@ impl Rr3LinuxBle {
         *guard = Some(BleSession {
             conn,
             shared,
-            cache: Mutex::new(BleConnCache {
-                at: None,
-                connected: false,
-                adv_retry: None,
-                adv_err: false,
-            }),
+            cache: Mutex::new(BleConnCache::rr3_new()),
         });
         Ok(())
     }

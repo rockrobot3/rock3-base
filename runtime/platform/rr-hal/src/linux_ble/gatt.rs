@@ -169,6 +169,11 @@ impl BleShared {
         Ok(())
     }
 
+    pub(super) fn rr3_gate_flags(&self) -> (bool, bool) {
+        let g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
+        (g.paired, g.locked)
+    }
+
     pub(super) fn rr3_status(&self) -> Vec<u8> {
         self.gate
             .lock()

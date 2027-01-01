@@ -1,11 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //! linux_ble 单测与真板 BlueZ D-Bus 集成用例（忽略测试需 Pi4 系统总线）。
 
+use std::time::{Duration, Instant};
+
+use super::peer::{rr3_peer_drop, RR3_BLE_PAIR_TIMEOUT};
 use super::*;
 use rr_hal_api::{
     rr3_ble_frame_encode, RR3_BLE_CHUNK_FIRST, RR3_BLE_CHUNK_LAST, RR3_BLE_PROTO_VER,
     RR3_BLE_REQ_SCAN, RR3_BLE_RSP_ACK,
 };
+
+#[test]
+fn peer_drop_policy() {
+    let t0 = Instant::now();
+    let before = t0 + RR3_BLE_PAIR_TIMEOUT - Duration::from_millis(1);
+    assert!(rr3_peer_drop(true, false, t0, t0 + Duration::from_secs(3600)).is_none());
+    assert!(rr3_peer_drop(false, false, t0, before).is_none());
+    assert_eq!(
+        rr3_peer_drop(false, false, t0, t0 + RR3_BLE_PAIR_TIMEOUT),
+        Some("配对超时")
+    );
+    assert_eq!(rr3_peer_drop(false, true, t0, t0), Some("配对失败锁定"));
+}
 
 fn one_chunk(seq: u16, data: &[u8]) -> Vec<u8> {
     let mut c = vec![0u8; 8];
