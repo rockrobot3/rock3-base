@@ -195,11 +195,23 @@ pub(crate) fn rr3_read_text(
     max: u64,
 ) -> Result<Option<String>, Rr3HalError> {
     use std::io::Read;
-    let f = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(rr3_ap_err(&format!("读取配网热点凭据失败: {e}"))),
+    use std::os::unix::fs::PermissionsExt;
+    let opened = rr_ipc::read::rr3_open_regular(path);
+    if let Err(e) = &opened {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return Ok(None);
+        }
+    }
+    let f = opened.map_err(|e| rr3_ap_err(&format!("读取配网热点凭据失败: {e}")))?;
+    let Ok(meta) = f.metadata() else {
+        return Err(rr3_ap_err("读取配网热点凭据失败（元数据不可读）"));
     };
+    if meta.permissions().mode() & 0o077 != 0 {
+        return Err(rr3_ap_err(&format!(
+            "凭据文件权限过宽（{:o}，须 0600），拒读",
+            meta.permissions().mode() & 0o777
+        )));
+    }
     let mut bytes = Vec::new();
     f.take(max + 1)
         .read_to_end(&mut bytes)
@@ -317,14 +329,31 @@ mod tests {
 
     #[test]
     fn file_cred_bad_content_kept() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = rr3_tmp("bad");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ap-cred");
         let store = Rr3FileApCred::rr3_new_with_sn(&path, "abcd1234");
         std::fs::write(&path, "ssid=RR3-1234\npass=short\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let before = std::fs::read(&path).unwrap();
         assert!(store.rr3_ap_cred().is_err(), "非法凭据文件必须显式回错");
         assert_eq!(std::fs::read(&path).unwrap(), before, "不静默重生成覆盖");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_cred_loose_perm_rejected() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = rr3_tmp("perm");
+        let path = dir.join("ap-cred");
+        let store = Rr3FileApCred::rr3_new_with_sn(&path, "abcd1234");
+        let c1 = store.rr3_ap_cred().unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let e = store.rr3_ap_cred().unwrap_err().to_string();
+        assert!(e.contains("权限过宽"), "宽松权限须拒读: {e}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(store.rr3_ap_cred().unwrap(), c1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
