@@ -230,9 +230,10 @@ fn rr3_device_sn_tail() -> Option<String> {
     ["/proc/device-tree/serial-number", "/etc/machine-id"]
         .iter()
         .find_map(|p| {
-            rr3_read_text(std::path::Path::new(p), 64)
+            std::fs::read(p)
                 .ok()
-                .flatten()
+                .and_then(|b| String::from_utf8(b).ok())
+                .filter(|s| s.len() <= 64)
                 .and_then(|raw| rr3_sn_tail(&raw))
         })
 }
