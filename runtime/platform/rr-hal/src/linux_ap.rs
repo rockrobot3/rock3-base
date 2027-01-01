@@ -59,7 +59,7 @@ impl Rr3LinuxAp {
         Ok(names.lines().any(|l| l.trim() == RR3_NM_AP_CON))
     }
 
-    fn rr3_ap_require_backend(&self) -> Result<Rr3ApBackend, Rr3HalError> {
+    fn rr3_ap_need_backend(&self) -> Result<Rr3ApBackend, Rr3HalError> {
         match self.rr3_ap_capability() {
             Rr3ApBackend::Unsupported => Err(Rr3HalError::Unsupported("wifi-ap")),
             b => Ok(b),
@@ -69,7 +69,7 @@ impl Rr3LinuxAp {
     /// 拉起配网热点：在册则 modify 更新 SSID/口令，不在册则 add 新建；随后
     /// `con up` 激活。任何一步失败都显式回错，不声称已启动。
     pub(crate) fn rr3_ap_start(&self, ssid: &str, pass: &str) -> Result<(), Rr3HalError> {
-        self.rr3_ap_require_backend()?;
+        self.rr3_ap_need_backend()?;
         rr3_ap_cred_check(ssid, pass)?;
         let exists = self.rr3_ap_in_register()?;
         let verb = if exists { "modify" } else { "add" };
@@ -81,7 +81,7 @@ impl Rr3LinuxAp {
 
     /// 关闭配网热点：不在册/未激活均幂等成功；真正 down 失败显式回错。
     pub(crate) fn rr3_ap_stop(&self) -> Result<(), Rr3HalError> {
-        self.rr3_ap_require_backend()?;
+        self.rr3_ap_need_backend()?;
         if !self.rr3_ap_in_register()? {
             return Ok(());
         }
@@ -131,7 +131,7 @@ impl Rr3LinuxAp {
     }
 
     pub(crate) fn rr3_ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
-        let backend = self.rr3_ap_require_backend()?;
+        let backend = self.rr3_ap_need_backend()?;
         if backend != Rr3ApBackend::NetworkManager {
             return Err(Rr3HalError::Unsupported("wifi-ap"));
         }
