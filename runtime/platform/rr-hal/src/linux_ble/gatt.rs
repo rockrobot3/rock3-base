@@ -3,6 +3,7 @@
 //! 由 BlueZ 经 system bus 反射调用；配对门一次性、错三次锁定。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use zbus::blocking::connection;
@@ -34,7 +35,7 @@ impl PairGate {
         if self.paired || self.locked {
             return false;
         }
-        if got == expected {
+        if rr3_pin_eq(expected, got) {
             self.paired = true;
             return true;
         }
@@ -55,10 +56,20 @@ impl PairGate {
     }
 }
 
+/// 定长配对码比较（无短路，避免按匹配前缀泄漏时序）。
+fn rr3_pin_eq(a: &str, b: &str) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= usize::from(x ^ y);
+    }
+    diff == 0
+}
+
 pub(super) struct BleShared {
     pub(super) name: String,
     expected: String,
     pub(super) gate: Mutex<PairGate>,
+    adv: AtomicBool,
 }
 
 impl BleShared {
@@ -67,7 +78,16 @@ impl BleShared {
             name: name.to_string(),
             expected: pin.to_string(),
             gate: Mutex::new(PairGate::rr3_new()),
+            adv: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn rr3_adv_set(&self, on: bool) {
+        self.adv.store(on, Ordering::SeqCst);
+    }
+
+    pub(super) fn rr3_adv(&self) -> bool {
+        self.adv.load(Ordering::SeqCst)
     }
 
     fn rr3_status(&self) -> Vec<u8> {
@@ -81,9 +101,16 @@ impl BleShared {
         let got = std::str::from_utf8(raw).map_err(|_| "BLE 配对码非 UTF-8")?;
         crate::ble_cred::rr3_ble_pin_check(got).map_err(|_| "BLE 配对码形制非法")?;
         let mut g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
-        if g.rr3_try(&self.expected, got) {
+        let ok = g.rr3_try(&self.expected, got);
+        let locked = g.locked;
+        drop(g);
+        if ok {
+            eprintln!("[ble] 配对成功：一次性配对码已作废");
             Ok(())
         } else {
+            if locked {
+                eprintln!("[ble] 配对失败达 {PAIR_MAX_FAILS} 次，已锁定（需重启/重新广播）");
+            }
             Err("BLE 配对码拒绝")
         }
     }
@@ -184,6 +211,7 @@ impl GattSvc {
 
 struct BleAdv {
     name: String,
+    shared: Arc<BleShared>,
 }
 
 #[interface(name = "org.bluez.LEAdvertisement1")]
@@ -203,7 +231,10 @@ impl BleAdv {
         vec![RR3_BLE_SVC_UUID.to_string()]
     }
 
-    fn release(&self) {}
+    fn release(&self) {
+        self.shared.rr3_adv_set(false);
+        eprintln!("[ble] BlueZ 已释放 LE 广播（advertising=false）");
+    }
 }
 
 pub(super) fn rr3_build(
@@ -219,11 +250,17 @@ pub(super) fn rr3_build(
                 shared: shared.clone(),
             },
         )?
-        .serve_at(STATUS_PATH, StatusChar { shared })?
+        .serve_at(
+            STATUS_PATH,
+            StatusChar {
+                shared: shared.clone(),
+            },
+        )?
         .serve_at(
             ADV_PATH,
             BleAdv {
                 name: name.to_string(),
+                shared: shared.clone(),
             },
         )?
         .build()

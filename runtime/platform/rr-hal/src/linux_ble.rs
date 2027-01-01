@@ -140,6 +140,7 @@ impl Rr3LinuxBle {
             .map_err(|e| rr3_ble_err(&format!("BLE GATT 服务连接失败: {e}")))?;
         Self::rr3_register(&conn, &self.adapter)
             .map_err(|e| rr3_ble_err(&format!("BLE GATT 注册失败: {e}")))?;
+        shared.rr3_adv_set(true);
         *guard = Some(BleSession { conn, shared });
         Ok(())
     }
@@ -181,7 +182,7 @@ impl Rr3LinuxBle {
                 .paired;
             return Ok(Rr3BleState::rr3_ble_state_new(
                 true,
-                true,
+                s.shared.rr3_adv(),
                 paired,
                 Some(name),
                 Rr3BleBackend::BlueZ,

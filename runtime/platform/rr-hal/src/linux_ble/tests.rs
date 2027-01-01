@@ -4,6 +4,16 @@
 use super::*;
 
 #[test]
+fn adv_flag_tracks_bluez_release() {
+    let shared = Arc::new(BleShared::rr3_new("RR3-TEST", "123456"));
+    assert!(!shared.rr3_adv());
+    shared.rr3_adv_set(true);
+    assert!(shared.rr3_adv());
+    shared.rr3_adv_set(false);
+    assert!(!shared.rr3_adv());
+}
+
+#[test]
 fn shape_rejects_before_bus() {
     let ble = Rr3LinuxBle::rr3_default();
     assert!(ble.rr3_ble_start("-bad", "123456").is_err());
