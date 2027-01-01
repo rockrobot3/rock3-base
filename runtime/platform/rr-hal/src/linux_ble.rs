@@ -63,6 +63,7 @@ pub(super) fn rr3_adv_register(conn: &Connection, adapter: &str) -> zbus::Result
 pub struct Rr3LinuxBle {
     adapter: String,
     sess: Mutex<Option<BleSession>>,
+    cap: Mutex<Option<Rr3BleBackend>>,
 }
 
 impl Rr3LinuxBle {
@@ -70,6 +71,7 @@ impl Rr3LinuxBle {
         Self {
             adapter: adapter.into(),
             sess: Mutex::new(None),
+            cap: Mutex::new(None),
         }
     }
 
@@ -78,12 +80,17 @@ impl Rr3LinuxBle {
     }
 
     /// 适配器在位 + 具备 GattManager1/LEAdvertisingManager1 才判 BlueZ 能力。
+    /// 探测结果进程内缓存：无会话时 `ble_state` 每拍调用，重复 D-Bus 连接 +
+    /// Introspect 会制造持续总线/CPU 开销；能力由 boot 首次探测落定。
     pub(crate) fn rr3_bt_capability(&self) -> Rr3BleBackend {
-        if self.rr3_bluez_probe().is_ok() {
-            Rr3BleBackend::BlueZ
-        } else {
-            Rr3BleBackend::Unsupported
-        }
+        let mut cap = self.cap.lock().unwrap_or_else(|p| p.into_inner());
+        *cap.get_or_insert_with(|| {
+            if self.rr3_bluez_probe().is_ok() {
+                Rr3BleBackend::BlueZ
+            } else {
+                Rr3BleBackend::Unsupported
+            }
+        })
     }
 
     fn rr3_bluez_probe(&self) -> zbus::Result<()> {
