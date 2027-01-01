@@ -156,6 +156,8 @@ pub(super) fn rr3_ctl_auth_check(
     Ok(())
 }
 
+pub(crate) use self::ota::rr3_ota_watch_start;
+
 /// 写操作方法集（ota/ota.factory/module.restart/reboot/domain.set）：只放行写授权身份。
 fn rr3_ctl_is_write(method: &Rr3RpcMethod) -> bool {
     matches!(
@@ -228,6 +230,7 @@ fn rr3_ctl_status(ctx: &Rr3ConnCtx) -> Result<Value, (Rr3StatusCode, String)> {
         "ctr_store": crate::counters::rr3_ctr_store_state(),
         "ctr_store_fails": ctr_fails,
         "ctr_store_err": ctr_err,
+        "ota_watch": ota::rr3_ota_watch_json(),
         "boot": crate::rr3_boot_summary_get(),
     }))
 }

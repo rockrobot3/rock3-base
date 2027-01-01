@@ -178,5 +178,6 @@ pub fn rr3_daemon_run(cfg: &RrdConfig, topics: Rr3TopicSet) -> Result<(), String
     ));
     let ctx = rr3_accept_ready(cfg, &boot, topics, t0)?;
     rr3_notify_ready();
+    crate::conn::rr3_ota_watch_start();
     rr3_daemon_accept(listener, ctx)
 }

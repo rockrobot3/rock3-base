@@ -21,6 +21,9 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+
+#[cfg(unix)]
+pub(crate) use ctl::rr3_ota_watch_start;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 

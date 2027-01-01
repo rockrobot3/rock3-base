@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 周期检查调度纯函数单测：退避封顶/抖动范围/零抖动定格。
+
+use super::*;
+
+fn cfg(period_s: u64, jitter_s: u64) -> Rr3WatchCfg {
+    Rr3WatchCfg {
+        index_url: "https://example.test/rr3-index-stable.txt".into(),
+        channel: "stable".into(),
+        period_s,
+        jitter_s,
+    }
+}
+
+#[test]
+fn sleep_backoff_and_jitter_bounds() {
+    let c = cfg(RR3_WATCH_PERIOD_S, RR3_WATCH_JITTER_S);
+    let ok = rr3_watch_sleep(&c, 0);
+    assert!(
+        (RR3_WATCH_PERIOD_S - RR3_WATCH_JITTER_S..=RR3_WATCH_PERIOD_S + RR3_WATCH_JITTER_S)
+            .contains(&ok),
+        "成功拍应在周期 ±抖动内: {ok}"
+    );
+    let fail1 = rr3_watch_sleep(&c, 1);
+    assert!((225..=375).contains(&fail1), "首败退避 300s ±25%: {fail1}");
+    let deep = rr3_watch_sleep(&c, 30);
+    assert!(
+        (RR3_WATCH_PERIOD_S - RR3_WATCH_JITTER_S..=RR3_WATCH_PERIOD_S + RR3_WATCH_JITTER_S)
+            .contains(&deep),
+        "深败封顶在周期±抖动: {deep}"
+    );
+    let flat = cfg(600, 0);
+    assert_eq!(rr3_watch_sleep(&flat, 0), 600, "零抖动应精确基准");
+    assert_eq!(rr3_watch_sleep(&flat, 5), 600, "封顶=周期");
+}
+
+#[test]
+fn note_counts_and_json() {
+    let (c1, e1) = {
+        let mut s = crate::rr3_lock(&WATCH);
+        s.checks = 0;
+        s.errors = 0;
+        s.last_action.clear();
+        s.last_error.clear();
+        (s.checks, s.errors)
+    };
+    assert_eq!((c1, e1), (0, 0));
+    rr3_watch_note("up-to-date", "ok", false);
+    let v = rr3_watch_json();
+    assert_eq!(v["checks"], 1);
+    assert_eq!(v["errors"], 0);
+    assert_eq!(v["last_action"], "up-to-date");
+    assert_eq!(v["last_error"], "");
+    rr3_watch_note("error", "DNS 失败", true);
+    let v = rr3_watch_json();
+    assert_eq!(v["checks"], 2);
+    assert_eq!(v["errors"], 1);
+    assert_eq!(v["last_error"], "DNS 失败");
+}

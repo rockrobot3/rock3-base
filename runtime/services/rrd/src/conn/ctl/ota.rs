@@ -18,6 +18,7 @@ mod factory;
 mod index;
 mod status;
 mod trust;
+mod watch;
 use trust::Rr3OtaTrust;
 
 /// `ctl.ota.status` 入口（R4-b ota_status）：读面接线，判据与取数在 status 子模块。
@@ -33,6 +34,16 @@ pub(super) fn rr3_ctl_ota_factory(params: &Value) -> Rr3OtaRes<Value> {
 /// `ctl.ota_check` 入口（U2 ota_check）：更新检查读面，判据在 check 子模块。
 pub(super) fn rr3_ctl_ota_check(params: &Value) -> Rr3OtaRes<Value> {
     check::rr3_ctl_ota_check(params)
+}
+
+/// 周期检查线程启动（U3 检查段，daemon 就绪后调用；未配置索引源不建线程）。
+pub(crate) fn rr3_ota_watch_start() {
+    watch::rr3_watch_spawn();
+}
+
+/// 周期检查状态快照（ctl.status.ota_watch 读面）。
+pub(crate) fn rr3_ota_watch_json() -> Value {
+    watch::rr3_watch_json()
 }
 
 /// 参数键白名单（未知键即拒，避免拼写错误被静默忽略）。
