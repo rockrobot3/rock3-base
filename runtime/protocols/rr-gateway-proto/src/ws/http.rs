@@ -22,16 +22,24 @@ pub fn rr3_ws_req(
     out: &mut [u8],
 ) -> Result<usize, Rr3WsErr> {
     let mut w = Rr3Wr { out, n: 0 };
+    rr3_req_line(&mut w, host, port, path)?;
+    rr3_req_key(&mut w, key)?;
+    Ok(w.n)
+}
+
+fn rr3_req_line(w: &mut Rr3Wr<'_>, host: &str, port: u16, path: &str) -> Result<(), Rr3WsErr> {
     w.rr3_put(b"GET ")?;
     w.rr3_put(path.as_bytes())?;
     w.rr3_put(b" HTTP/1.1\r\nHost: ")?;
     w.rr3_put(host.as_bytes())?;
     w.rr3_byte(b':')?;
-    w.rr3_port(port)?;
+    w.rr3_port(port)
+}
+
+fn rr3_req_key(w: &mut Rr3Wr<'_>, key: &str) -> Result<(), Rr3WsErr> {
     w.rr3_put(b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ")?;
     w.rr3_put(key.as_bytes())?;
-    w.rr3_put(b"\r\nSec-WebSocket-Version: 13\r\n\r\n")?;
-    Ok(w.n)
+    w.rr3_put(b"\r\nSec-WebSocket-Version: 13\r\n\r\n")
 }
 
 struct Rr3Wr<'a> {

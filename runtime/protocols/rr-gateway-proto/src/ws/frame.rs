@@ -83,7 +83,34 @@ pub fn rr3_ws_unmask(data: &mut [u8], mask: [u8; 4]) {
     }
 }
 
+struct Rr3WsHead {
+    h: Rr3WsH2,
+    head_n: usize,
+    len: usize,
+    mask: Option<[u8; 4]>,
+}
+
 pub fn rr3_ws_frame_dec(raw: &mut [u8], from_cli: bool) -> Result<Rr3WsFrame<'_>, Rr3WsErr> {
+    let Rr3WsHead {
+        h,
+        head_n,
+        len,
+        mask,
+    } = rr3_ws_frame_head(raw, from_cli)?;
+    if raw.len() != head_n + len {
+        return Err(Rr3WsErr::BadFrame);
+    }
+    if !h.fin || h.op == 0 {
+        return Err(Rr3WsErr::Fragmented);
+    }
+    let payload = &mut raw[head_n..];
+    if let Some(m) = mask {
+        rr3_ws_unmask(payload, m);
+    }
+    Ok(Rr3WsFrame { op: h.op, payload })
+}
+
+fn rr3_ws_frame_head(raw: &[u8], from_cli: bool) -> Result<Rr3WsHead, Rr3WsErr> {
     if raw.len() < 2 {
         return Err(Rr3WsErr::BadFrame);
     }
@@ -91,43 +118,29 @@ pub fn rr3_ws_frame_dec(raw: &mut [u8], from_cli: bool) -> Result<Rr3WsFrame<'_>
     if h.masked != from_cli {
         return Err(Rr3WsErr::BadMask);
     }
-    let ext_n = rr3_ws_ext_n(h.len7);
-    let mpos = 2 + ext_n;
-    let head_n = mpos + if h.masked { 4 } else { 0 };
+    let mpos = 2 + rr3_ws_ext_n(h.len7);
+    let head_n = mpos + usize::from(h.masked) * 4;
     if raw.len() < head_n {
         return Err(Rr3WsErr::BadFrame);
     }
     let len = rr3_ws_len(h.len7, &raw[2..mpos])?;
-    if raw.len() != head_n + len {
-        return Err(Rr3WsErr::BadFrame);
-    }
-    let mask = rr3_take_mask(raw, h.masked, mpos, head_n)?;
-    let payload = &mut raw[head_n..];
-    if let Some(m) = mask {
-        rr3_ws_unmask(payload, m);
-    }
-    if !h.fin || h.op == 0 {
-        return Err(Rr3WsErr::Fragmented);
-    }
-    Ok(Rr3WsFrame {
-        op: h.op,
-        payload,
+    let mask = if h.masked {
+        let mut m = [0u8; 4];
+        m.copy_from_slice(&raw[mpos..head_n]);
+        Some(m)
+    } else {
+        None
+    };
+    Ok(Rr3WsHead {
+        h,
+        head_n,
+        len,
+        mask,
     })
 }
 
-fn rr3_take_mask(
-    raw: &[u8],
-    masked: bool,
-    mpos: usize,
-    head_n: usize,
-) -> Result<Option<[u8; 4]>, Rr3WsErr> {
-    if !masked {
-        return Ok(None);
-    }
-    let s = raw.get(mpos..head_n).ok_or(Rr3WsErr::BadFrame)?;
-    let mut m = [0u8; 4];
-    m.copy_from_slice(s);
-    Ok(Some(m))
+fn rr3_put_ok(op: u8, len: usize) -> bool {
+    matches!(op, 0x1 | 0x2 | 0x8 | 0x9 | 0xA) && (!rr3_is_ctrl(op) || len <= 125)
 }
 
 pub fn rr3_ws_frame_put(
@@ -136,27 +149,28 @@ pub fn rr3_ws_frame_put(
     mask: Option<[u8; 4]>,
     out: &mut [u8],
 ) -> Result<usize, Rr3WsErr> {
-    if !rr3_op_ok(op) || op == 0 || (rr3_is_ctrl(op) && payload.len() > 125) {
+    if !rr3_put_ok(op, payload.len()) {
         return Err(Rr3WsErr::BadOp);
     }
-    if payload.len() > RR3_WS_MAX_PAYLOAD {
+    let len = payload.len();
+    if len > RR3_WS_MAX_PAYLOAD {
         return Err(Rr3WsErr::TooLong);
     }
-    let wide = payload.len() >= 126;
-    let mbit = if mask.is_some() { 0x80 } else { 0 };
-    let head_n = 2 + if wide { 2 } else { 0 } + if mask.is_some() { 4 } else { 0 };
-    let total = head_n + payload.len();
+    let wide = len >= 126;
+    let ext_n = usize::from(wide) * 2;
+    let mask_n = mask.map_or(0, |_| 4usize);
+    let head_n = 2 + ext_n + mask_n;
+    let total = head_n + len;
     if out.len() < total {
         return Err(Rr3WsErr::OutSmall);
     }
+    let mbit = mask.map_or(0, |_| 0x80u8);
     out[0] = 0x80 | op;
+    out[1] = mbit | if wide { 126 } else { len as u8 };
     if wide {
-        out[1] = mbit | 126;
-        out[2..4].copy_from_slice(&(payload.len() as u16).to_be_bytes());
-    } else {
-        out[1] = mbit | payload.len() as u8;
+        out[2..4].copy_from_slice(&(len as u16).to_be_bytes());
     }
-    let dpos = rr3_put_mask(out, mask, 2 + if wide { 2 } else { 0 });
+    let dpos = rr3_put_mask(out, mask, 2 + ext_n);
     out[dpos..total].copy_from_slice(payload);
     if let Some(m) = mask {
         rr3_ws_unmask(&mut out[dpos..total], m);

@@ -7,12 +7,20 @@ use super::*;
 fn sha1_b64_vectors() {
     assert_eq!(
         rr3_sha1(b"abc"),
-        [0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50, 0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d]
+        [
+            0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50,
+            0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d
+        ]
     );
     let mut out = [0u8; 32];
     let n = rr3_b64(&rr3_sha1(b"abc"), &mut out).unwrap();
     assert_eq!(&out[..n], b"qZk+NkcGgWq6PiVxeFDCbJzQ2J0=");
-    for (src, want) in [(&b""[..], &b""[..]), (b"f", b"Zg=="), (b"fo", b"Zm8="), (b"foo", b"Zm9v")] {
+    for (src, want) in [
+        (&b""[..], &b""[..]),
+        (b"f", b"Zg=="),
+        (b"fo", b"Zm8="),
+        (b"foo", b"Zm9v"),
+    ] {
         let n = rr3_b64(src, &mut out).unwrap();
         assert_eq!(&out[..n], want);
     }
@@ -31,7 +39,14 @@ fn accept_vector() {
 #[test]
 fn req_and_ok() {
     let mut out = [0u8; 256];
-    let n = rr3_ws_req("192.168.1.9", 8765, "/ws", "dGhlIHNhbXBsZSBub25jZQ==", &mut out).unwrap();
+    let n = rr3_ws_req(
+        "192.168.1.9",
+        8765,
+        "/ws",
+        "dGhlIHNhbXBsZSBub25jZQ==",
+        &mut out,
+    )
+    .unwrap();
     let req = core::str::from_utf8(&out[..n]).unwrap();
     assert!(req.starts_with("GET /ws HTTP/1.1\r\nHost: 192.168.1.9:8765\r\n"));
     assert!(req.contains("Upgrade: websocket\r\nConnection: Upgrade\r\n"));
@@ -45,7 +60,10 @@ fn req_and_ok() {
     let resp = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
     assert!(rr3_ws_ok(resp, "dGhlIHNhbXBsZSBub25jZQ=="));
     assert!(!rr3_ws_ok(resp, "other"));
-    assert!(!rr3_ws_ok(b"HTTP/1.1 400 Bad\r\n\r\n", "dGhlIHNhbXBsZSBub25jZQ=="));
+    assert!(!rr3_ws_ok(
+        b"HTTP/1.1 400 Bad\r\n\r\n",
+        "dGhlIHNhbXBsZSBub25jZQ=="
+    ));
 }
 
 #[test]
@@ -73,7 +91,10 @@ fn frame_roundtrip_both_ways() {
         rr3_ws_frame_dec(&mut srv[..m], true),
         Err(Rr3WsErr::BadMask)
     );
-    assert_eq!(rr3_ws_frame_put(0x2, &payload, None, &mut [0u8; 8]), Err(Rr3WsErr::OutSmall));
+    assert_eq!(
+        rr3_ws_frame_put(0x2, &payload, None, &mut [0u8; 8]),
+        Err(Rr3WsErr::OutSmall)
+    );
     assert_eq!(
         rr3_ws_frame_put(0x9, &[0u8; 126], None, &mut srv),
         Err(Rr3WsErr::BadOp)
@@ -84,18 +105,30 @@ fn frame_roundtrip_both_ways() {
 fn frame_rejects_bad() {
     let mut out = [0u8; 16];
     let n = rr3_ws_frame_put(0x2, b"ab", None, &mut out).unwrap();
-    assert_eq!(rr3_ws_frame_dec(&mut out[..1], false), Err(Rr3WsErr::BadFrame));
+    assert_eq!(
+        rr3_ws_frame_dec(&mut out[..1], false),
+        Err(Rr3WsErr::BadFrame)
+    );
 
     let mut frag = out;
     frag[0] = 0x02;
-    assert_eq!(rr3_ws_frame_dec(&mut frag[..n], false), Err(Rr3WsErr::Fragmented));
+    assert_eq!(
+        rr3_ws_frame_dec(&mut frag[..n], false),
+        Err(Rr3WsErr::Fragmented)
+    );
     let mut rsv = out;
     rsv[0] = 0xC2;
-    assert_eq!(rr3_ws_frame_dec(&mut rsv[..n], false), Err(Rr3WsErr::BadFrame));
+    assert_eq!(
+        rr3_ws_frame_dec(&mut rsv[..n], false),
+        Err(Rr3WsErr::BadFrame)
+    );
     let mut op = out;
     op[0] = 0x83;
     assert_eq!(rr3_ws_frame_dec(&mut op[..n], false), Err(Rr3WsErr::BadOp));
-    assert_eq!(rr3_ws_frame_dec(&mut out[..n - 1], false), Err(Rr3WsErr::BadFrame));
+    assert_eq!(
+        rr3_ws_frame_dec(&mut out[..n - 1], false),
+        Err(Rr3WsErr::BadFrame)
+    );
 
     assert_eq!(rr3_ws_ext_n(126), 2);
     assert_eq!(rr3_ws_ext_n(127), 8);
@@ -103,9 +136,18 @@ fn frame_rejects_bad() {
     assert_eq!(rr3_ws_len(126, &[0, 5]), Err(Rr3WsErr::BadFrame));
     assert_eq!(rr3_ws_len(126, &[0x10, 0x00]), Err(Rr3WsErr::TooLong));
     assert_eq!(rr3_ws_len(126, &[0, 126]), Ok(126));
-    assert_eq!(rr3_ws_len(127, &[0, 0, 0, 0, 0, 0, 0, 0]), Err(Rr3WsErr::BadFrame));
-    assert_eq!(rr3_ws_len(127, &[0, 0, 0, 0, 0, 0, 0x08, 0x01]), Err(Rr3WsErr::BadFrame));
-    assert_eq!(rr3_ws_len(127, &[0, 0, 0, 0, 0, 1, 0, 0]), Err(Rr3WsErr::TooLong));
+    assert_eq!(
+        rr3_ws_len(127, &[0, 0, 0, 0, 0, 0, 0, 0]),
+        Err(Rr3WsErr::BadFrame)
+    );
+    assert_eq!(
+        rr3_ws_len(127, &[0, 0, 0, 0, 0, 0, 0x08, 0x01]),
+        Err(Rr3WsErr::BadFrame)
+    );
+    assert_eq!(
+        rr3_ws_len(127, &[0, 0, 0, 0, 0, 1, 0, 0]),
+        Err(Rr3WsErr::TooLong)
+    );
     assert!(rr3_ws_h2(0x81, 0x00).unwrap().fin);
     assert_eq!(Rr3WsErr::BadMask.rr3_as_str(), "Ws 掩码方向非法");
 }
