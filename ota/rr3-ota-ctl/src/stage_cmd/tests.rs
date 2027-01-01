@@ -94,13 +94,13 @@ fn parse_and_root_gates() {
         "--stage-dir",
         "/tmp/stage",
     ]);
-    assert!(rr3_stage_parse(&ok).is_ok());
+    assert!(rr3_pairs_check(&ok, &RR3_STAGE_FLAGS, "stage-update").is_ok());
     let odd = v(&["--stage-dir"]);
-    let (msg, code) = rr3_stage_parse(&odd).unwrap_err();
+    let (msg, code) = rr3_cmd_stage(&odd).err().unwrap();
     assert_eq!(code, ExitCode::from(2));
     assert!(msg.contains("成对"), "{msg}");
     let unknown = v(&["--bogus", "x"]);
-    assert!(rr3_stage_parse(&unknown).unwrap_err().0.contains("非法"));
+    assert!(rr3_cmd_stage(&unknown).err().unwrap().0.contains("非法"));
     let rel = v(&["--stage-dir", "relative/path"]);
     let (msg, code) = rr3_stage_root(&rel).unwrap_err();
     assert_eq!(code, ExitCode::from(2));
@@ -122,12 +122,12 @@ fn plan_at(root: &Path, tmp: &Path, label: &str) -> Rr3StagePlan {
         channel: "stable".into(),
         platform: "rk3566".into(),
         board: "radxa-zero3".into(),
-        current: "0.0.8".into(),
         root: root.to_path_buf(),
         label: label.into(),
         prefix: "stable-rk3566-radxa-zero3-".into(),
         tmp: tmp.to_path_buf(),
         final_dir: root.join(label),
+        fetch: Vec::new(),
     }
 }
 

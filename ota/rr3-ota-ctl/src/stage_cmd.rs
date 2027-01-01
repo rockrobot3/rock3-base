@@ -9,9 +9,9 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::args::{rr3_fail, rr3_opt_use, rr3_pairs_check, rr3_req_arg, rr3_use};
+use crate::args::{rr3_fail, rr3_pairs_check, rr3_req_arg, rr3_use};
 use crate::fetch_cmd;
-use crate::update_index_cmd::{self, Rr3IndexHit};
+use crate::update_index_cmd::{self, Rr3CheckArgs, Rr3IndexHit};
 
 const RR3_STAGE_FLAGS: [&str; 9] = [
     "--index-url",
@@ -30,16 +30,12 @@ struct Rr3StagePlan {
     channel: String,
     platform: String,
     board: String,
-    current: String,
     root: PathBuf,
     label: String,
     prefix: String,
     tmp: PathBuf,
     final_dir: PathBuf,
-}
-
-fn rr3_stage_parse(args: &[String]) -> Result<(), (String, ExitCode)> {
-    rr3_pairs_check(args, &RR3_STAGE_FLAGS, "stage-update")
+    fetch: Vec<String>,
 }
 
 fn rr3_stage_root(args: &[String]) -> Result<PathBuf, (String, ExitCode)> {
@@ -49,10 +45,10 @@ fn rr3_stage_root(args: &[String]) -> Result<PathBuf, (String, ExitCode)> {
         "stage-update 必须显式传 --stage-dir <暂存根目录>",
     )?;
     let p = Path::new(&raw);
-    let clean = p.is_absolute()
-        && p.components()
+    let path_ok = p.is_absolute()
+        & p.components()
             .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
-    if !clean {
+    if !path_ok {
         return Err(rr3_use(format!(
             "--stage-dir {raw} 非法（须绝对路径且不得含 . / .. 穿越分量）"
         )));
@@ -60,20 +56,8 @@ fn rr3_stage_root(args: &[String]) -> Result<PathBuf, (String, ExitCode)> {
     fetch_cmd::rr3_dir_prepare(&raw, "--stage-dir")
 }
 
-fn rr3_stage_join(
-    args: &[String],
-    root: PathBuf,
-    hit: Rr3IndexHit,
-) -> Result<Rr3StagePlan, (String, ExitCode)> {
-    let channel = rr3_req_arg(args, "--channel", "stage-update 必须显式传 --channel")?;
-    let platform = rr3_req_arg(args, "--platform", "stage-update 必须显式传 --platform")?;
-    let board = rr3_req_arg(args, "--board", "stage-update 必须显式传 --board")?;
-    let current = rr3_req_arg(
-        args,
-        "--current-version",
-        "stage-update 必须显式传 --current-version",
-    )?;
-    let prefix = format!("{channel}-{platform}-{board}-");
+fn rr3_stage_join(root: PathBuf, hit: Rr3IndexHit, a: Rr3CheckArgs) -> Rr3StagePlan {
+    let prefix = format!("{}-{}-{}-", a.channel, a.platform, a.board);
     let label = format!("{prefix}{}", hit.version);
     let seq = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -81,83 +65,57 @@ fn rr3_stage_join(
         .unwrap_or(0);
     let tmp = root.join(format!(".tmp-{label}-{}-{seq}", std::process::id()));
     let final_dir = root.join(&label);
-    Ok(Rr3StagePlan {
+    let mut fetch = vec![
+        "fetch".to_string(),
+        "--url".to_string(),
+        hit.base_url.clone(),
+        "--platform".to_string(),
+        a.platform.clone(),
+        "--board".to_string(),
+        a.board.clone(),
+        "--version".to_string(),
+        hit.version.clone(),
+        "--current-version".to_string(),
+        a.current.clone(),
+        "--out-dir".to_string(),
+        tmp.to_string_lossy().into_owned(),
+    ];
+    for (flag, val) in [("--pub", &a.pubkey), ("--pub-dir", &a.pub_dir)] {
+        if let Some(v) = val {
+            fetch.push(flag.to_string());
+            fetch.push(v.to_string_lossy().into_owned());
+        }
+    }
+    Rr3StagePlan {
         hit,
-        channel,
-        platform,
-        board,
-        current,
         root,
         label,
         prefix,
         tmp,
         final_dir,
-    })
-}
-
-fn rr3_stage_plan(args: &[String]) -> Result<Rr3StagePlan, (String, ExitCode)> {
-    rr3_stage_parse(args)?;
-    let _ = update_index_cmd::rr3_args_online(args)?;
-    let hit = update_index_cmd::rr3_query_hit(args)?;
-    if hit.action != "update-available" {
-        return Err(rr3_fail(format!(
-            "索引判定 action={} latest={} reason={}（不执行暂存）",
-            hit.action, hit.version, hit.reason
-        )));
+        fetch,
+        channel: a.channel,
+        platform: a.platform,
+        board: a.board,
     }
-    let root = rr3_stage_root(args)?;
-    rr3_stage_join(args, root, hit)
-}
-
-fn rr3_stage_args(args: &[String], p: &Rr3StagePlan) -> Result<Vec<String>, (String, ExitCode)> {
-    let mut out = vec![
-        "fetch".to_string(),
-        "--url".to_string(),
-        p.hit.base_url.clone(),
-        "--platform".to_string(),
-        p.platform.clone(),
-        "--board".to_string(),
-        p.board.clone(),
-        "--version".to_string(),
-        p.hit.version.clone(),
-        "--current-version".to_string(),
-        p.current.clone(),
-        "--out-dir".to_string(),
-        p.tmp.to_string_lossy().into_owned(),
-    ];
-    for flag in ["--pub", "--pub-dir"] {
-        if let Some(v) = rr3_opt_use(args, flag)? {
-            out.push(flag.to_string());
-            out.push(v);
-        }
-    }
-    Ok(out)
-}
-
-fn rr3_stage_bytes(tmp: &Path, platform: &str, version: &str) -> Result<u64, (String, ExitCode)> {
-    let img = tmp.join(fetch_cmd::rr3_img_name(platform, version));
-    std::fs::metadata(&img)
-        .map(|m| m.len())
-        .map_err(|e| rr3_fail(format!("暂存件复核失败 {}：{e}", img.display())))
 }
 
 fn rr3_stage_clean(root: &Path, prefix: &str, keep: &str) {
     let Ok(rd) = std::fs::read_dir(root) else {
         return;
     };
-    for e in rd.flatten() {
-        let name = e.file_name();
-        let Some(n) = name.to_str() else { continue };
-        let stale = n.starts_with(prefix) && n != keep && e.file_type().is_ok_and(|t| t.is_dir());
-        if stale {
-            let _ = std::fs::remove_dir_all(e.path());
-        }
-    }
+    rd.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok().map(|n| (n, e.path())))
+        .filter(|(n, _)| n.starts_with(prefix) & (n != keep))
+        .for_each(|(_, p)| {
+            let _ = std::fs::remove_dir_all(p);
+        });
 }
 
 fn rr3_stage_commit(p: &Rr3StagePlan) -> Result<(), (String, ExitCode)> {
     if let Ok(md) = std::fs::symlink_metadata(&p.final_dir) {
-        if md.file_type().is_symlink() || !md.file_type().is_dir() {
+        if !md.file_type().is_dir() {
             return Err(rr3_fail(format!(
                 "暂存目标 {} 非真目录（拒绝覆盖）",
                 p.final_dir.display()
@@ -172,29 +130,43 @@ fn rr3_stage_commit(p: &Rr3StagePlan) -> Result<(), (String, ExitCode)> {
     Ok(())
 }
 
-fn rr3_stage_drop(p: &Rr3StagePlan) {
-    let _ = std::fs::remove_dir_all(&p.tmp);
+struct Rr3StageTmp(PathBuf);
+
+impl Drop for Rr3StageTmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
-/// 下载并原子暂存；任一步失败清理独占临时目录，不触碰既有暂存。
+fn rr3_stage_prep(
+    args: &[String],
+) -> Result<(Rr3CheckArgs, Rr3IndexHit, PathBuf), (String, ExitCode)> {
+    rr3_pairs_check(args, &RR3_STAGE_FLAGS, "stage-update")?;
+    let a = update_index_cmd::rr3_args_online(args)?;
+    let hit = update_index_cmd::rr3_query_hit(args)?;
+    if hit.action != "update-available" {
+        return Err(rr3_fail(format!(
+            "索引判定 action={} latest={} reason={}（不执行暂存）",
+            hit.action, hit.version, hit.reason
+        )));
+    }
+    let root = rr3_stage_root(args)?;
+    Ok((a, hit, root))
+}
+
+/// 下载并原子暂存；任一步失败由析构守卫清理独占临时目录，不触碰既有暂存。
 pub(crate) fn rr3_cmd_stage(args: &[String]) -> Result<String, (String, ExitCode)> {
-    let p = rr3_stage_plan(args)?;
-    let fargs = rr3_stage_args(args, &p)?;
-    if let Err(e) = fetch_cmd::rr3_cmd_fetch(&fargs) {
-        rr3_stage_drop(&p);
-        return Err(e);
-    }
-    let bytes = match rr3_stage_bytes(&p.tmp, &p.platform, &p.hit.version) {
-        Ok(b) => b,
-        Err(e) => {
-            rr3_stage_drop(&p);
-            return Err(e);
-        }
-    };
-    if let Err(e) = rr3_stage_commit(&p) {
-        rr3_stage_drop(&p);
-        return Err(e);
-    }
+    let (a, hit, root) = rr3_stage_prep(args)?;
+    let p = rr3_stage_join(root, hit, a);
+    let _tmp = Rr3StageTmp(p.tmp.clone());
+    fetch_cmd::rr3_cmd_fetch(&p.fetch)?;
+    let img = p
+        .tmp
+        .join(fetch_cmd::rr3_img_name(&p.platform, &p.hit.version));
+    let bytes = std::fs::metadata(&img)
+        .map(|m| m.len())
+        .map_err(|e| rr3_fail(format!("暂存件复核失败 {}：{e}", img.display())))?;
+    rr3_stage_commit(&p)?;
     Ok(format!(
         "下载暂存完成：version={} platform={} board={} bytes={bytes} channel={}（未切槽/未重启）",
         p.hit.version, p.platform, p.board, p.channel

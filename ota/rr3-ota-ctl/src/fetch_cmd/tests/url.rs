@@ -160,7 +160,9 @@ fn out_dir_symlink_rej() {
     std::fs::create_dir_all(&victim).unwrap();
     let link = base.join("link");
     std::os::unix::fs::symlink(&victim, &link).unwrap();
-    let e = rr3_out_dir(&link.to_string_lossy()).unwrap_err().0;
+    let e = rr3_dir_prepare(&link.to_string_lossy(), "--out-dir")
+        .unwrap_err()
+        .0;
     assert!(e.contains("符号链接"), "拒因: {e}");
     let _ = std::fs::remove_dir_all(&base);
 }

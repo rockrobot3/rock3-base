@@ -195,17 +195,8 @@ impl Drop for Rr3WorkDir {
 
 /// 已存在输出路径形制判定：真目录 → `Ok(true)`；缺省 → `Ok(false)`；符号链接/非目录拒。
 fn rr3_out_exist(dir: &Path, opt: &str) -> Rr3Res<bool> {
-    let md = match std::fs::symlink_metadata(dir) {
-        Ok(md) => md,
-        Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                return Ok(false);
-            }
-            return Err(rr3_fail(format!(
-                "读输出目录 {} 元数据失败：{e}",
-                dir.display()
-            )));
-        }
+    let Ok(md) = std::fs::symlink_metadata(dir) else {
+        return Ok(false);
     };
     if md.file_type().is_symlink() {
         return Err(rr3_use(format!(
@@ -235,14 +226,10 @@ pub(crate) fn rr3_dir_prepare(raw: &str, opt: &str) -> Rr3Res<PathBuf> {
     Ok(dir)
 }
 
-fn rr3_out_dir(raw: &str) -> Rr3Res<PathBuf> {
-    rr3_dir_prepare(raw, "--out-dir")
-}
-
 /// `fetch` 输出目录参数（必填 + 目录形制校验）。
 fn rr3_fetch_out(args: &[String]) -> Rr3Res<PathBuf> {
     let raw = rr3_req_arg(args, "--out-dir", "fetch 必须显式传 --out-dir <输出目录>")?;
-    rr3_out_dir(&raw)
+    rr3_dir_prepare(&raw, "--out-dir")
 }
 
 /// `fetch` 成功回执文案。
@@ -300,13 +287,14 @@ fn rr3_four_opt(args: &[String]) -> Rr3Res<[Option<String>; 4]> {
 
 fn rr3_index_mode(args: &[String]) -> Rr3Res<bool> {
     let m = rr3_four_opt(args)?;
-    match (&m[0], &m[1], &m[2], &m[3]) {
-        (None, None, _, _) => Ok(false),
-        (Some(_), Some(_), None, None) => Ok(true),
-        _ => Err(rr3_use(
+    let pair = m[0].is_some() & m[1].is_some() & m[2].is_none() & m[3].is_none();
+    let explicit = m[0].is_none() & m[1].is_none();
+    if !pair & !explicit {
+        return Err(rr3_use(
             "索引模式 --index-url/--channel 必须成对，且与 --url/--version 互斥".into(),
-        )),
+        ));
     }
+    Ok(pair)
 }
 
 fn rr3_idx_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
@@ -317,13 +305,16 @@ fn rr3_idx_args(args: &[String]) -> Rr3Res<Rr3OnlineArgs> {
             hit.action, hit.version, hit.min_supported, hit.serial, hit.reason
         )));
     }
-    let platform = rr3_req_arg(args, "--platform", "索引模式必须显式传 --platform")?;
-    let board = rr3_req_arg(args, "--board", "索引模式必须显式传 --board")?;
-    let current = rr3_req_arg(
-        args,
-        "--current-version",
-        "索引模式必须显式传 --current-version",
-    )?;
+    let specs = [
+        ("--platform", "索引模式必须显式传 --platform"),
+        ("--board", "索引模式必须显式传 --board"),
+        ("--current-version", "索引模式必须显式传 --current-version"),
+    ];
+    let mut vals = [String::new(), String::new(), String::new()];
+    for (i, (flag, why)) in specs.iter().enumerate() {
+        vals[i] = rr3_req_arg(args, flag, why)?;
+    }
+    let [platform, board, current] = vals;
     let trust = Rr3FetchTrust::rr3_load();
     let (pubkey, pub_dir) = rr3_online_key_src(args, &trust)?;
     Ok(Rr3OnlineArgs {

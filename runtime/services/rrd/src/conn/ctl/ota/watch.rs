@@ -77,7 +77,7 @@ fn rr3_watch_env(key: &str) -> Option<String> {
 /// 配置解析：索引源缺失=关闭；通道/模式/周期均过词表或钳位并留痕。
 fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
     let index_url = rr3_watch_env("RR3_OTA_INDEX_URL")?;
-    let channel = rr3_watch_env("RR3_OTA_CHANNEL").unwrap_or_else(|| "stable".to_string());
+    let channel = rr3_watch_env("RR3_OTA_CHANNEL").unwrap_or("stable".to_string());
     if !rr_ota::update_index::RR3_INDEX_CHANNELS.contains(&channel.as_str()) {
         rr3_log(&format!(
             "OTA 周期检查关闭：RR3_OTA_CHANNEL={channel} 不在通道词表（在册：{}）",
@@ -85,8 +85,13 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
         ));
         return None;
     }
-    let mode = rr3_watch_env("RR3_OTA_UPDATE_MODE").unwrap_or_else(|| "notify".to_string());
-    let download = rr3_watch_mode(&mode)?;
+    let mode = rr3_watch_env("RR3_OTA_UPDATE_MODE").unwrap_or("notify".to_string());
+    let Some(download) = rr3_watch_mode(&mode) else {
+        rr3_log(&format!(
+            "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={mode} 不支持（在册：notify/download；apply 自动应用尚未启用，fail-closed 关闭）"
+        ));
+        return None;
+    };
     let stage_dir = if download {
         rr3_watch_stage_dir()?
     } else {
@@ -110,30 +115,22 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
     })
 }
 
-/// 更新模式裁决：notify/download 启用；apply 与未知值 fail-closed 关闭并点名。
+const RR3_WATCH_MODES: [(&str, bool); 2] = [("notify", false), ("download", true)];
+
+/// 更新模式查表：notify→false、download→true；其余返回 None 由调用方点名关闭。
 fn rr3_watch_mode(mode: &str) -> Option<bool> {
-    match mode {
-        "notify" => Some(false),
-        "download" => Some(true),
-        "apply" => {
-            rr3_log("OTA 周期检查关闭：RR3_OTA_UPDATE_MODE=apply 尚未启用自动应用（fail-closed）");
-            None
-        }
-        other => {
-            rr3_log(&format!(
-                "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={other} 非法（在册：notify/download/apply）"
-            ));
-            None
-        }
-    }
+    RR3_WATCH_MODES
+        .iter()
+        .find(|(m, _)| *m == mode)
+        .map(|(_, download)| *download)
 }
 
 /// 下载段暂存根：绝对路径且不含 `.`/`..` 分量，缺省走 rr_staging 挂载点。
 fn rr3_watch_stage_dir() -> Option<String> {
-    let raw = rr3_watch_env("RR3_OTA_STAGE_DIR").unwrap_or_else(|| RR3_WATCH_STAGE_DIR.to_string());
+    let raw = rr3_watch_env("RR3_OTA_STAGE_DIR").unwrap_or(RR3_WATCH_STAGE_DIR.to_string());
     let p = Path::new(&raw);
     let clean = p.is_absolute()
-        && p.components()
+        & p.components()
             .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
     if clean {
         return Some(raw);
@@ -197,30 +194,24 @@ fn rr3_watch_note(act: &str, detail: &str, bad: bool) -> (u64, u64) {
     (s.checks, s.errors)
 }
 
-/// 检查结果是否命中可下载更新（失败/其它 action 均不触发下载段）。
-fn rr3_watch_avail(res: &Rr3OtaRes<Value>) -> bool {
-    res.as_ref()
-        .is_ok_and(|v| v["action"].as_str() == Some("update-available"))
-}
-
 /// 下载段结果记账：成功只增 staged；失败计入 errors 并让下一拍按退避重试。
 fn rr3_watch_stage_log(next: Result<String, String>, fails: u32) -> u32 {
-    match next {
-        Ok(msg) => {
-            let mut s = crate::rr3_lock(&WATCH);
-            s.staged += 1;
-            s.last_stage = msg.clone();
-            rr3_log(&format!("OTA 周期暂存#{}：{msg}", s.staged));
-            fails
-        }
-        Err(e) => {
+    next.map_or_else(
+        |e| {
             let mut s = crate::rr3_lock(&WATCH);
             s.errors += 1;
             s.last_stage = format!("error: {e}");
             rr3_log(&format!("OTA 周期暂存失败：{e} errors={}", s.errors));
             fails.max(1)
-        }
-    }
+        },
+        |msg| {
+            let mut s = crate::rr3_lock(&WATCH);
+            s.staged += 1;
+            s.last_stage = msg.clone();
+            rr3_log(&format!("OTA 周期暂存#{}：{msg}", s.staged));
+            fails
+        },
+    )
 }
 
 /// 周期循环：首查延迟后进入 check→(download)→note→sleep 循环（配置已定格）。
@@ -231,10 +222,12 @@ fn rr3_watch_loop(cfg: Rr3WatchCfg) {
     loop {
         let res = super::check::rr3_ctl_ota_check(&params);
         fails = rr3_watch_apply(&res, fails);
-        if let Ok(reply) = &res {
-            if cfg.download && rr3_watch_avail(&res) {
-                fails = rr3_watch_stage_log(stage::rr3_watch_stage(&cfg, reply), fails);
-            }
+        let avail = res
+            .as_ref()
+            .ok()
+            .filter(|r| cfg.download & (r["action"].as_str() == Some("update-available")));
+        if let Some(reply) = avail {
+            fails = rr3_watch_stage_log(stage::rr3_watch_stage(&cfg, reply), fails);
         }
         std::thread::sleep(Duration::from_secs(rr3_watch_sleep(&cfg, fails)));
     }

@@ -64,12 +64,6 @@ fn note_counts_and_json() {
     assert_eq!(rr3_watch_mode("download"), Some(true));
     assert_eq!(rr3_watch_mode("apply"), None);
     assert_eq!(rr3_watch_mode("unknown"), None);
-    let ok = Rr3OtaRes::Ok(serde_json::json!({"action": "update-available"}));
-    let bad = Rr3OtaRes::Err((crate::conn::Rr3StatusCode::Permission, "x".into()));
-    let none = Rr3OtaRes::Ok(serde_json::json!({"action": "up-to-date"}));
-    assert!(rr3_watch_avail(&ok));
-    assert!(!rr3_watch_avail(&bad));
-    assert!(!rr3_watch_avail(&none));
     assert_eq!(rr3_watch_stage_log(Ok("staged 0.0.9".into()), 0), 0);
     let v = rr3_watch_json();
     assert_eq!(v["staged"], 1);
