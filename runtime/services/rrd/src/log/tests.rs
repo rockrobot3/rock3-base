@@ -327,6 +327,15 @@ fn fatal_enters_ring() {
     );
 }
 
+#[test]
+fn warn_enters_ring() {
+    let marker = format!("warn-probe-{}", std::process::id());
+    rr3_log_warn(&marker);
+    let hit = rr3_log_query(&marker, 1);
+    assert_eq!(hit.len(), 1, "警告行须先入环: {hit:?}");
+    assert!(hit[0].contains(" WARN component=rrd boot="), "{hit:?}");
+}
+
 /// 回填跨轮转（批740）：当前文件不足 cap 时补读 `.1` 尾部；合并序 = 当前代
 /// 新→旧、再上一代新→旧，push_front 后旧代在前、当前代在后。
 #[test]

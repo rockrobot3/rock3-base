@@ -257,7 +257,7 @@ pub fn rr3_probe_default() -> Arc<dyn Rr3Probe> {
 /// 经 `rr_ipc::rr3_env_utf8` 点名后按未设（不拿乱码当取值送进选择面）。
 fn rr3_probe_env(raw: Option<OsString>) -> Arc<dyn Rr3Probe> {
     let Some(v) = rr_ipc::rr3_env_utf8(RR3_PROBE_ENV, raw)
-        .map_err(|e| eprintln!("rrd: {e}（按未设处理，回落平台默认）"))
+        .map_err(|e| crate::rr3_log_warn(&format!("{e}（按未设处理，回落平台默认）")))
         .ok()
         .flatten()
     else {
@@ -271,9 +271,9 @@ fn rr3_probe_env(raw: Option<OsString>) -> Arc<dyn Rr3Probe> {
 fn rr3_probe_warn(v: &str) {
     let known = matches!(v, "sim" | "linux" | "absent");
     if !known {
-        eprintln!(
-            "rrd: 环境变量 {RR3_PROBE_ENV} 取值不认: {v}（允许 sim/linux/absent），回落平台默认"
-        );
+        crate::rr3_log_warn(&format!(
+            "环境变量 {RR3_PROBE_ENV} 取值不认: {v}（允许 sim/linux/absent），回落平台默认"
+        ));
     }
 }
 

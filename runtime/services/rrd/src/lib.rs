@@ -75,7 +75,7 @@ pub(crate) fn rr3_lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// 非 Unix 平台的唯一出口文案（Task 3 Step 6 的实证按它断言，别改字面量）
 pub const RRD_UNSUPPORTED: &str =
-    "rrd: 本平台不支持 UDS 总线（需 Unix；Windows 侧只编译协议层与平台无关逻辑）";
+    "本平台不支持 UDS 总线（需 Unix；Windows 侧只编译协议层与平台无关逻辑）";
 
 /// 发布版本：真值单点在 `rr-ipc`（rrd 与六模块共同依赖的底座），本处再导出供
 /// 横幅与用例使用——不在 rrd 再嵌一份，避免同一事实两处 include。
