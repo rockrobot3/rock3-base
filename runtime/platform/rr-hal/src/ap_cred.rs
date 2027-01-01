@@ -224,18 +224,25 @@ pub(crate) fn rr3_read_text(
         .map_err(|e| rr3_ap_err(&format!("配网热点凭据文件非 UTF-8: {e}")))
 }
 
+/// 设备短序列号源文件带帽读（≤64B；系统文件不套凭据权限门）。
+#[cfg(target_os = "linux")]
+fn rr3_sn_read(p: &str) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let f = std::fs::File::open(p).ok()?;
+    f.take(65).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > 64 {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// 设备短序列号尾 4 位：优先设备树 serial-number，回落 `/etc/machine-id`。
 #[cfg(target_os = "linux")]
 fn rr3_device_sn_tail() -> Option<String> {
     ["/proc/device-tree/serial-number", "/etc/machine-id"]
         .iter()
-        .find_map(|p| {
-            std::fs::read(p)
-                .ok()
-                .and_then(|b| String::from_utf8(b).ok())
-                .filter(|s| s.len() <= 64)
-                .and_then(|raw| rr3_sn_tail(&raw))
-        })
+        .find_map(|p| rr3_sn_read(p).and_then(|raw| rr3_sn_tail(&raw)))
 }
 
 fn rr3_sn_tail(raw: &str) -> Option<String> {
@@ -364,5 +371,19 @@ mod tests {
         assert_eq!(c.ssid.rr3_ssid_text_as_str(), "RR3-SIM");
         assert!(rr3_ap_cred_check(c.ssid.rr3_ssid_text_as_str(), &c.pass).is_ok());
         assert!(Rr3ApCredUnavailable.rr3_ap_cred().is_err());
+    }
+
+    #[test]
+    fn sn_read_bounded() {
+        let dir = rr3_tmp("sn");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = dir.join("ok");
+        std::fs::write(&ok, "a".repeat(64)).unwrap();
+        assert_eq!(rr3_sn_read(ok.to_str().unwrap()).map(|s| s.len()), Some(64));
+        let big = dir.join("big");
+        std::fs::write(&big, "a".repeat(65)).unwrap();
+        assert!(rr3_sn_read(big.to_str().unwrap()).is_none(), "超 64B 拒读");
+        assert!(rr3_sn_read("/nonexistent-rr3-sn").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
