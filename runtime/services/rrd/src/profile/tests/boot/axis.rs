@@ -111,7 +111,7 @@ fn axis_pin_profiles() {
 
 /// 执行轴状态投影·双轴消歧（批N3 件五，收"多轴未消歧"挂账）：pan + tilt 两份
 /// 合法档案，轴读数 = pan（env 缺省同源）→ 只投影 pan 的行程真值（五键文本
-/// 可辨源：pan [60,120] ≠ tilt [80,100]）；点名清单干净——注入的行程必须属于
+/// 可辨源：pan [60,120] ≠ 另一档 [70,110]）；点名清单干净——注入的行程必须属于
 /// 被驱动的那根轴。
 #[test]
 fn axis_two_present() {
@@ -121,7 +121,7 @@ fn axis_two_present() {
     root.write_axis(
         &p,
         "tilt",
-        &axis_text_range("act.axis.pwm.tilt", true, "yes", 80, 100),
+        &axis_text_range("act.axis.pwm.tilt", true, "yes", 70, 110),
     );
     let boot = boot_inputs(&p).expect("双轴两份合法档案不改变 boot 绿面");
     assert_eq!(
@@ -164,7 +164,7 @@ fn axis_env_instance() {
     root.write_axis(
         &p,
         "tilt",
-        &axis_text_range("act.axis.pwm.tilt", true, "yes", 80, 100),
+        &axis_text_range("act.axis.pwm.tilt", true, "yes", 70, 110),
     );
     let boot = boot_inputs(&p).expect("轴错配不改变 boot 绿面（降级面）");
     assert!(
