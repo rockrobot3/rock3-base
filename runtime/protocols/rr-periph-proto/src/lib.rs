@@ -13,6 +13,7 @@
 //! 协议层与"哪个平台实现 UART/I2C/PWM"解耦：新平台后端只需实现自己的端口
 //! 层并复用本 crate 的组帧/解析，不必再抄一遍帧面。
 
+pub mod boot_fail;
 pub mod cmd;
 pub mod consts;
 pub mod host_call;
@@ -22,6 +23,7 @@ pub mod ports;
 pub mod request;
 pub mod response;
 
+pub use boot_fail::{rr3_fail_line, rr3_spawn_fail, Rr3BootDecision, Rr3TaskRole};
 pub use cmd::{rr3_board_classify, rr3_esp32_cmd_frame, Rr3BoardFrame, Rr3PeriphCmd};
 pub use consts::{
     RR3_BRIDGE_BAUD, RR3_FACE_TOPIC, RR3_HAL_PERIPH_BAUD_ENV, RR3_HAL_PERIPH_UART_ENV,
