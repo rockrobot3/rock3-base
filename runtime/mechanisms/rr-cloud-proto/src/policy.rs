@@ -395,6 +395,5 @@ pub fn rr3_cloud_call(
 
 mod fail;
 pub use fail::*;
-
 #[cfg(test)]
 mod tests;
