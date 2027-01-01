@@ -34,17 +34,18 @@ pub enum Rr3GwErr {
 
 impl Rr3GwErr {
     pub fn rr3_as_str(&self) -> &'static str {
-        match self {
-            Self::TooShort => "帧长不足 8B",
-            Self::BadMagic => "帧 magic 非 RRGW",
-            Self::BadVersion => "帧版本非 1",
-            Self::UnknownType => "未知消息类型",
-            Self::TooLong => "负载超上限",
-            Self::OutSmall => "编码输出缓冲不足",
-            Self::BadPayload => "负载形状非法",
-            Self::OddPcm => "PCM 长度须为非零偶数",
-            Self::BadUtf8 => "文本负载非 UTF-8",
-        }
+        const MSG: [&str; 9] = [
+            "帧长不足 8B",
+            "帧 magic 非 RRGW",
+            "帧版本非 1",
+            "未知消息类型",
+            "负载超上限",
+            "编码输出缓冲不足",
+            "负载形状非法",
+            "PCM 长度须为非零偶数",
+            "文本负载非 UTF-8",
+        ];
+        MSG.get(*self as usize).copied().unwrap_or("未知错误")
     }
 }
 
@@ -54,18 +55,20 @@ impl Rr3GwType {
     }
 
     pub fn rr3_from_u8(v: u8) -> Result<Self, Rr3GwErr> {
-        match v {
-            1 => Ok(Self::Hello),
-            2 => Ok(Self::Ready),
-            3 => Ok(Self::AudioUp),
-            4 => Ok(Self::AudioDown),
-            5 => Ok(Self::UtterEnd),
-            6 => Ok(Self::Action),
-            7 => Ok(Self::Ping),
-            8 => Ok(Self::Pong),
-            9 => Ok(Self::Error),
-            _ => Err(Rr3GwErr::UnknownType),
-        }
+        const TYPES: [Rr3GwType; 9] = [
+            Rr3GwType::Hello,
+            Rr3GwType::Ready,
+            Rr3GwType::AudioUp,
+            Rr3GwType::AudioDown,
+            Rr3GwType::UtterEnd,
+            Rr3GwType::Action,
+            Rr3GwType::Ping,
+            Rr3GwType::Pong,
+            Rr3GwType::Error,
+        ];
+        v.checked_sub(1)
+            .and_then(|i| TYPES.get(usize::from(i)).copied())
+            .ok_or(Rr3GwErr::UnknownType)
     }
 }
 
