@@ -58,6 +58,12 @@ fn req_and_ok() {
     assert!(req.contains("Upgrade: websocket\r\nConnection: Upgrade\r\n"));
     assert!(req.contains("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"));
     assert!(req.ends_with("Sec-WebSocket-Version: 13\r\n\r\n"));
+    let n = rr3_ws_req("fe80::1", 8765, "/ws", "k", &mut out).unwrap();
+    let v6 = core::str::from_utf8(&out[..n]).unwrap();
+    assert!(v6.starts_with("GET /ws HTTP/1.1\r\nHost: [fe80::1]:8765\r\n"));
+    let n = rr3_ws_req("[::1]", 1, "/", "k", &mut out).unwrap();
+    let br = core::str::from_utf8(&out[..n]).unwrap();
+    assert!(br.contains("\r\nHost: [::1]:1\r\n"));
     assert_eq!(
         rr3_ws_req("h", 1, "/", "k", &mut [0u8; 16]),
         Err(Rr3WsErr::OutSmall)

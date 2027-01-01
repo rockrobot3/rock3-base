@@ -24,9 +24,28 @@ pub fn rr3_ws_req(
     out: &mut [u8],
 ) -> Result<usize, Rr3WsErr> {
     let mut w = Rr3Wr { out, n: 0 };
-    write!(w, "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
-        .map_err(|_| Rr3WsErr::OutSmall)?;
+    write!(
+        w,
+        "GET {path} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        Rr3Host { host, port }
+    )
+    .map_err(|_| Rr3WsErr::OutSmall)?;
     Ok(w.n)
+}
+
+struct Rr3Host<'a> {
+    host: &'a str,
+    port: u16,
+}
+
+impl fmt::Display for Rr3Host<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.host.contains(':') & !self.host.starts_with('[') {
+            write!(f, "[{}]:{}", self.host, self.port)
+        } else {
+            write!(f, "{}:{}", self.host, self.port)
+        }
+    }
 }
 
 struct Rr3Wr<'a> {
