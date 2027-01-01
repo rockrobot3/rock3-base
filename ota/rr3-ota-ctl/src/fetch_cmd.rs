@@ -247,9 +247,9 @@ fn rr3_fetch_msg(a: &Rr3OnlineArgs, c: &Rr3Checked) -> String {
     )
 }
 
-/// 规范镜像文件名（stage-update 复核暂存件字节数用；命名单点仍在 http::rr3_names）。
-pub(crate) fn rr3_img_name(platform: &str, version: &str) -> String {
-    rr3_names(platform, version).0
+/// 规范三件套文件名（stage-update 幂等判定与复核用；命名单点仍在 http::rr3_names）。
+pub(crate) fn rr3_file_names(platform: &str, version: &str) -> (String, String, String) {
+    rr3_names(platform, version)
 }
 
 /// `fetch`：下载到 `--out-dir` 并验签，只落盘不碰槽位/env/引导。

@@ -220,3 +220,20 @@ target rk3566 radxa-zero3 0.0.8 https://rockrobot3.spharx.cn/updates/rk3566/\n"
     assert!(!root.exists(), "未获 update-available 不得创建暂存根");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ready_requires_three_verified_files() {
+    let root = std::env::temp_dir().join(format!("rr3-stage-ready-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let tmp = root.join(".tmp-ready");
+    let p = plan_at(&root, &tmp, "stable-rk3566-radxa-zero3-0.0.9");
+    std::fs::create_dir_all(&p.final_dir).unwrap();
+    let (img, man, sig) = fetch_cmd::rr3_file_names("rk3566", "0.0.9");
+    std::fs::write(p.final_dir.join(&img), b"i").unwrap();
+    std::fs::write(p.final_dir.join(&man), b"m").unwrap();
+    assert!(!rr3_stage_ready(&p), "缺签文件不得视为就绪");
+    std::fs::write(p.final_dir.join(&sig), b"s").unwrap();
+    assert!(rr3_stage_ready(&p));
+    let _ = std::fs::remove_dir_all(&root);
+}

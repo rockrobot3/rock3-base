@@ -154,15 +154,28 @@ fn rr3_stage_prep(
     Ok((a, hit, root))
 }
 
+fn rr3_stage_ready(p: &Rr3StagePlan) -> bool {
+    let (img, man, sig) = fetch_cmd::rr3_file_names(&p.platform, &p.hit.version);
+    [img, man, sig]
+        .iter()
+        .all(|name| p.final_dir.join(name).is_file())
+}
+
 /// 下载并原子暂存；任一步失败由析构守卫清理独占临时目录，不触碰既有暂存。
 pub(crate) fn rr3_cmd_stage(args: &[String]) -> Result<String, (String, ExitCode)> {
     let (a, hit, root) = rr3_stage_prep(args)?;
     let p = rr3_stage_join(root, hit, a);
+    if rr3_stage_ready(&p) {
+        rr3_stage_clean(&p.root, &p.prefix, &p.label);
+        return Ok(format!(
+            "暂存已就绪（幂等跳过下载）：version={} platform={} board={} channel={}",
+            p.hit.version, p.platform, p.board, p.channel
+        ));
+    }
     let _tmp = Rr3StageTmp(p.tmp.clone());
     fetch_cmd::rr3_cmd_fetch(&p.fetch)?;
-    let img = p
-        .tmp
-        .join(fetch_cmd::rr3_img_name(&p.platform, &p.hit.version));
+    let (img_name, _, _) = fetch_cmd::rr3_file_names(&p.platform, &p.hit.version);
+    let img = p.tmp.join(img_name);
     let bytes = std::fs::metadata(&img)
         .map(|m| m.len())
         .map_err(|e| rr3_fail(format!("暂存件复核失败 {}：{e}", img.display())))?;
