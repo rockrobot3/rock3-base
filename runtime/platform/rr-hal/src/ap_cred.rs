@@ -48,10 +48,11 @@ impl Rr3FileApCred {
     }
 
     fn rr3_ssid(&self) -> Result<String, Rr3HalError> {
-        let tail = match &self.short_sn {
-            Some(sn) => rr3_sn_tail(sn),
-            None => rr3_device_sn_tail(),
-        };
+        let tail = self
+            .short_sn
+            .as_deref()
+            .map(rr3_sn_tail)
+            .unwrap_or_else(rr3_device_sn_tail);
         let Some(tail) = tail else {
             return Err(rr3_ap_err("设备短序列号不可读（无法生成每机热点 SSID）"));
         };
@@ -63,19 +64,32 @@ impl Rr3FileApCred {
         let pass = rr3_random_pass()?;
         rr3_ap_cred_check(&ssid, &pass)?;
         let text = format!("ssid={ssid}\npass={pass}\n");
-        match rr3_write_new(&self.path, &text) {
-            Ok(()) => Ok(Rr3ApCred {
-                ssid: Rr3SsidText::rr3_ssid_text_new(&ssid),
-                pass,
-            }),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                self.rr3_read()?.map_or_else(
-                    || Err(rr3_ap_err("配网热点凭据落盘后不可读")),
-                    |t| rr3_parse_cred(&t),
-                )
+        self.rr3_store_cred(&ssid, pass, &text)
+    }
+
+    fn rr3_store_cred(
+        &self,
+        ssid: &str,
+        pass: String,
+        text: &str,
+    ) -> Result<Rr3ApCred, Rr3HalError> {
+        if let Err(e) = rr3_write_new(&self.path, text) {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                return self.rr3_read_then_parse();
             }
-            Err(e) => Err(rr3_ap_err(&format!("写入配网热点凭据失败: {e}"))),
+            return Err(rr3_ap_err(&format!("写入配网热点凭据失败: {e}")));
         }
+        Ok(Rr3ApCred {
+            ssid: Rr3SsidText::rr3_ssid_text_new(ssid),
+            pass,
+        })
+    }
+
+    fn rr3_read_then_parse(&self) -> Result<Rr3ApCred, Rr3HalError> {
+        let text = self
+            .rr3_read()?
+            .ok_or_else(|| rr3_ap_err("配网热点凭据落盘后不可读"))?;
+        rr3_parse_cred(&text)
     }
 
     fn rr3_read(&self) -> Result<Option<String>, Rr3HalError> {
@@ -86,10 +100,10 @@ impl Rr3FileApCred {
 #[cfg(target_os = "linux")]
 impl Rr3ApCredStore for Rr3FileApCred {
     fn rr3_ap_cred(&self) -> Result<Rr3ApCred, Rr3HalError> {
-        match self.rr3_read()? {
-            Some(text) => rr3_parse_cred(&text),
-            None => self.rr3_create(),
-        }
+        let Some(text) = self.rr3_read()? else {
+            return self.rr3_create();
+        };
+        rr3_parse_cred(&text)
     }
 }
 
@@ -100,24 +114,54 @@ fn rr3_ap_err(why: &str) -> Rr3HalError {
 
 #[cfg(target_os = "linux")]
 fn rr3_parse_cred(text: &str) -> Result<Rr3ApCred, Rr3HalError> {
+    let (ssid, pass) = rr3_cred_fields(text)?;
+    rr3_cred_finish(ssid, pass)
+}
+
+#[cfg(target_os = "linux")]
+fn rr3_cred_fields(text: &str) -> Result<(&str, &str), Rr3HalError> {
     let mut ssid: Option<&str> = None;
     let mut pass: Option<&str> = None;
     for line in text.lines() {
-        if let Some(v) = line.strip_prefix("ssid=") {
-            if ssid.replace(v).is_some() {
-                return Err(rr3_ap_err("配网热点凭据文件重复 ssid"));
-            }
-        } else if let Some(v) = line.strip_prefix("pass=") {
-            if pass.replace(v).is_some() {
-                return Err(rr3_ap_err("配网热点凭据文件重复 pass"));
-            }
-        } else if !line.trim().is_empty() {
-            return Err(rr3_ap_err("配网热点凭据文件格式非法"));
-        }
+        rr3_take_cred_line(line, &mut ssid, &mut pass)?;
     }
-    let (Some(ssid), Some(pass)) = (ssid, pass) else {
-        return Err(rr3_ap_err("配网热点凭据文件缺字段"));
-    };
+    let ssid = ssid.ok_or_else(|| rr3_ap_err("配网热点凭据文件缺字段"))?;
+    let pass = pass.ok_or_else(|| rr3_ap_err("配网热点凭据文件缺字段"))?;
+    Ok((ssid, pass))
+}
+
+#[cfg(target_os = "linux")]
+fn rr3_take_cred_line<'a>(
+    line: &'a str,
+    ssid: &mut Option<&'a str>,
+    pass: &mut Option<&'a str>,
+) -> Result<(), Rr3HalError> {
+    if let Some(v) = line.strip_prefix("ssid=") {
+        return rr3_set_cred_field(ssid, v, "ssid");
+    }
+    if let Some(v) = line.strip_prefix("pass=") {
+        return rr3_set_cred_field(pass, v, "pass");
+    }
+    if line.trim().is_empty() {
+        return Ok(());
+    }
+    Err(rr3_ap_err("配网热点凭据文件格式非法"))
+}
+
+#[cfg(target_os = "linux")]
+fn rr3_set_cred_field<'a>(
+    slot: &mut Option<&'a str>,
+    v: &'a str,
+    name: &str,
+) -> Result<(), Rr3HalError> {
+    if slot.replace(v).is_some() {
+        return Err(rr3_ap_err(&format!("配网热点凭据文件重复 {name}")));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn rr3_cred_finish(ssid: &str, pass: &str) -> Result<Rr3ApCred, Rr3HalError> {
     rr3_ap_cred_check(ssid, pass)?;
     Ok(Rr3ApCred {
         ssid: Rr3SsidText::rr3_ssid_text_new(ssid),

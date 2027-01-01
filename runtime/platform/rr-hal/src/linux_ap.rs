@@ -47,9 +47,10 @@ impl Rr3LinuxAp {
     /// 能力探测：nmcli 可执行（`--version` 成功）即具备 NM hotspot 能力；
     /// 否则显式 Unsupported（hostapd+dnsmasq 回退不在本轮交付，见文档敞口）。
     pub(crate) fn rr3_ap_capability(&self) -> Rr3ApBackend {
-        match self.nm(&["--version"]) {
-            Ok(_) => Rr3ApBackend::NetworkManager,
-            Err(_) => Rr3ApBackend::Unsupported,
+        if self.nm(&["--version"]).is_ok() {
+            Rr3ApBackend::NetworkManager
+        } else {
+            Rr3ApBackend::Unsupported
         }
     }
 
@@ -59,11 +60,11 @@ impl Rr3LinuxAp {
         Ok(names.lines().any(|l| l.trim() == RR3_NM_AP_CON))
     }
 
-    fn rr3_ap_need_backend(&self) -> Result<Rr3ApBackend, Rr3HalError> {
-        match self.rr3_ap_capability() {
-            Rr3ApBackend::Unsupported => Err(Rr3HalError::Unsupported("wifi-ap")),
-            b => Ok(b),
+    fn rr3_ap_need_backend(&self) -> Result<(), Rr3HalError> {
+        if self.rr3_ap_capability() == Rr3ApBackend::Unsupported {
+            return Err(Rr3HalError::Unsupported("wifi-ap"));
         }
+        Ok(())
     }
 
     /// 拉起配网热点：在册则 modify 更新 SSID/口令，不在册则 add 新建；随后
@@ -82,14 +83,10 @@ impl Rr3LinuxAp {
     /// 关闭配网热点：不在册/未激活均幂等成功；真正 down 失败显式回错。
     pub(crate) fn rr3_ap_stop(&self) -> Result<(), Rr3HalError> {
         self.rr3_ap_need_backend()?;
-        if !self.rr3_ap_in_register()? {
-            return Ok(());
+        if self.rr3_ap_state_nm()?.active {
+            self.nm(&["con", "down", RR3_NM_AP_CON])?;
         }
-        let st = self.rr3_ap_state_nm()?;
-        if !st.active {
-            return Ok(());
-        }
-        self.nm(&["con", "down", RR3_NM_AP_CON]).map(|_| ())
+        Ok(())
     }
 
     /// 当前热点状态：以 NM 的 ACTIVE 实值为准，激活时读回 SSID；非激活
@@ -105,11 +102,7 @@ impl Rr3LinuxAp {
             .find_map(|l| l.strip_prefix(RR3_NM_AP_CON)?.strip_prefix(':'))
             .map(|v| v.trim() == "yes")
             .unwrap_or(false);
-        let ssid = if active {
-            self.rr3_ap_active_ssid()
-        } else {
-            None
-        };
+        let ssid = active.then(|| self.rr3_ap_active_ssid()).flatten();
         Ok(Rr3ApState::rr3_ap_state_new(active, ssid, backend))
     }
 
@@ -126,15 +119,12 @@ impl Rr3LinuxAp {
             .ok()?;
         let v = rr3_nm_field(&out, "802-11-wireless.ssid")
             .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != "--")?;
+            .filter(|s| !matches!(*s, "" | "--"))?;
         Some(Rr3SsidText::rr3_ssid_text_new(&rr3_nm_unescape(v)))
     }
 
     pub(crate) fn rr3_ap_state(&self) -> Result<Rr3ApState, Rr3HalError> {
-        let backend = self.rr3_ap_need_backend()?;
-        if backend != Rr3ApBackend::NetworkManager {
-            return Err(Rr3HalError::Unsupported("wifi-ap"));
-        }
+        self.rr3_ap_need_backend()?;
         self.rr3_ap_state_nm()
     }
 }
@@ -145,30 +135,34 @@ fn rr3_ap_upsert_args(verb: &str, ifname: &str, ssid: &str, pass: &str) -> Vec<S
     if verb == "modify" {
         args.push(RR3_NM_AP_CON.into());
     } else {
-        for s in ["type", "wifi", "ifname", ifname, "con-name", RR3_NM_AP_CON] {
-            args.push(s.into());
-        }
+        args.extend(
+            ["type", "wifi", "ifname", ifname, "con-name", RR3_NM_AP_CON]
+                .into_iter()
+                .map(str::to_string),
+        );
     }
-    for s in [
-        "connection.autoconnect",
-        "no",
-        "802-11-wireless.ssid",
-        ssid,
-        "802-11-wireless.mode",
-        "ap",
-        "802-11-wireless.band",
-        "bg",
-        "802-11-wireless-security.key-mgmt",
-        "wpa-psk",
-        "802-11-wireless-security.psk",
-        pass,
-        "ipv4.method",
-        "shared",
-        "ipv6.method",
-        "ignore",
-    ] {
-        args.push(s.into());
-    }
+    args.extend(
+        [
+            "connection.autoconnect",
+            "no",
+            "802-11-wireless.ssid",
+            ssid,
+            "802-11-wireless.mode",
+            "ap",
+            "802-11-wireless.band",
+            "bg",
+            "802-11-wireless-security.key-mgmt",
+            "wpa-psk",
+            "802-11-wireless-security.psk",
+            pass,
+            "ipv4.method",
+            "shared",
+            "ipv6.method",
+            "ignore",
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
     args
 }
 
