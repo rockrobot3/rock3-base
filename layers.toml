@@ -12,7 +12,7 @@
 # rr-periph-proto 自 ADR-0024 立起即自我定性"协议共享层"，2026-12-15 由
 # mechanisms 归位 protocols（分类纠错，物理 git mv 保历史）。
 [layers]
-protocols = ["rr-ipc", "rr-bus-api", "rr-ota", "rr-periph-proto"]
+protocols = ["rr-ipc", "rr-bus-api", "rr-ota", "rr-periph-proto", "rr-gateway-proto"]
 kernel = ["rr-core", "rr-mech", "rr-bus"]
 mechanisms = ["rr-intent-mech", "rr-audio-mech", "rr-cloud-proto", "rr-autonomy", "rr-dialog-mech", "rr-dialog-runner"]
 platform = ["rr-hal"]
@@ -25,6 +25,7 @@ services = ["rrd", "rr-registry", "rrd-testkit"]
 [deps]
 # 秩 0：零依赖底层——字节契约、能力面契约、纯机制、纯数据服务。
 rr-ipc = 0
+rr-gateway-proto = 0
 rr-hal-api = 0
 rr-mech = 0
 rr-registry = 0
