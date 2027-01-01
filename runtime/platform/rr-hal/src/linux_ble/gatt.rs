@@ -94,6 +94,20 @@ impl BleShared {
         *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = Some(conn);
     }
 
+    /// 中心离链后的会话复位：配对态/控制队列/应答槽/通知旗标回初始态，避免
+    /// 前一中心配对态被新中心继承；错 3 次锁定跨离链保持（防重连绕过锁）。
+    pub(super) fn rr3_reset(&self) {
+        let mut g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
+        let locked = g.locked;
+        *g = PairGate::rr3_new();
+        g.locked = locked;
+        drop(g);
+        *self.ctl.lock().unwrap_or_else(|p| p.into_inner()) = Rr3BleCtl::rr3_new();
+        self.reply_notify.store(false, Ordering::SeqCst);
+        self.status_notify.store(false, Ordering::SeqCst);
+        self.status_dirty.store(false, Ordering::SeqCst);
+    }
+
     pub(super) fn rr3_adv_set(&self, on: bool) {
         self.adv.store(on, Ordering::SeqCst);
     }
@@ -177,7 +191,7 @@ impl BleShared {
             Ok(())
         } else {
             if locked {
-                eprintln!("[ble] 配对失败达 {PAIR_MAX_FAILS} 次，已锁定（需重启/重新广播）");
+                eprintln!("[ble] 配对失败达 {PAIR_MAX_FAILS} 次，已锁定（需重新开启 BLE 会话）");
             }
             Err("BLE 配对码拒绝")
         }

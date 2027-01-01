@@ -49,6 +49,17 @@ fn ctrl_requires_pair_and_roundtrips() {
     let rn = rr3_ble_frame_encode(RR3_BLE_RSP_ACK, 7, &[1, 0, 2, b'o', b'k'], &mut raw).unwrap();
     shared.rr3_reply_set(&raw[..rn]).unwrap();
     assert_eq!(shared.rr3_reply(), raw[..rn].to_vec());
+    shared.rr3_reset();
+    assert!(!shared.gate.lock().unwrap().paired, "离链复位清配对态");
+    assert!(shared.rr3_ctrl(&chunk).is_err(), "复位后控制写须重新配对");
+    assert!(shared.rr3_reply().is_empty(), "复位清应答槽");
+    let locked = BleShared::rr3_new("RR3-TEST", "123456");
+    for _ in 0..3 {
+        let _ = locked.rr3_pair(b"000000");
+    }
+    locked.rr3_reset();
+    assert_eq!(locked.rr3_status(), b"2".to_vec(), "锁定跨离链保持");
+    assert!(locked.rr3_pair(b"123456").is_err(), "锁定后重启会话前仍拒");
 }
 
 #[test]
@@ -67,7 +78,7 @@ fn bluez_gatt_register_real() {
     assert_eq!(ble.rr3_bt_capability(), Rr3BleBackend::BlueZ);
     ble.rr3_ble_start("RR3-TEST", "123456").unwrap();
     let st = ble.rr3_ble_state().unwrap();
-    assert!(st.active && st.advertising && !st.paired);
+    assert!(st.active && st.advertising && !st.paired && !st.connected);
     assert_eq!(
         st.name.map(|s| s.rr3_ssid_text_as_str().to_string()),
         Some("RR3-TEST".to_string())
