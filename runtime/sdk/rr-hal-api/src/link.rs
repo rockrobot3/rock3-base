@@ -185,13 +185,15 @@ impl Rr3BleBackend {
     }
 }
 
-/// BLE 配网外设状态快照（广播在播 + 会话配对态 + 中心在链；不推演上游链路）。
+/// BLE 配网外设状态快照（广播在播 + 会话配对态 + 中心在链 + 配对锁定；
+/// 不推演上游链路）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rr3BleState {
     pub active: bool,
     pub advertising: bool,
     pub paired: bool,
     pub connected: bool,
+    pub locked: bool,
     pub name: Option<Rr3SsidText>,
     pub backend: Rr3BleBackend,
 }
@@ -202,6 +204,7 @@ impl Rr3BleState {
         advertising: bool,
         paired: bool,
         connected: bool,
+        locked: bool,
         name: Option<Rr3SsidText>,
         backend: Rr3BleBackend,
     ) -> Self {
@@ -210,6 +213,7 @@ impl Rr3BleState {
             advertising,
             paired,
             connected,
+            locked,
             name,
             backend,
         }

@@ -186,17 +186,13 @@ impl Rr3LinuxBle {
         if let Some(s) = guard.as_ref() {
             let connected = s.rr3_conn_refresh(&self.adapter);
             let name = Rr3SsidText::rr3_ssid_text_new(&s.shared.name);
-            let paired = s
-                .shared
-                .gate
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .paired;
+            let (paired, locked) = s.shared.rr3_gate_flags();
             return Ok(Rr3BleState::rr3_ble_state_new(
                 true,
                 s.shared.rr3_adv(),
                 paired,
                 connected,
+                locked,
                 Some(name),
                 Rr3BleBackend::BlueZ,
             ));
@@ -205,6 +201,7 @@ impl Rr3LinuxBle {
             return Err(Rr3HalError::Unsupported("ble-gatt"));
         }
         Ok(Rr3BleState::rr3_ble_state_new(
+            false,
             false,
             false,
             false,

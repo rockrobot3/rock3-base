@@ -283,6 +283,7 @@ impl crate::Rr3Link for Rr3SimLink {
             name.is_some(),
             false,
             false,
+            false,
             name,
             crate::Rr3BleBackend::Sim,
         ))
