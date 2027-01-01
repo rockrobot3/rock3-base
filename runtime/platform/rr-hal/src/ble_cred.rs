@@ -79,7 +79,8 @@ impl Rr3FileBlePin {
     }
 
     fn rr3_create(&self, name: &str) -> Result<Rr3BleCred, Rr3HalError> {
-        let pin = rr3_random_pin()?;
+        let pin = rr_ipc::rr3_rand_digits(6)
+            .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("随机源不可用: {e}")))?;
         rr3_ble_pin_check(&pin)?;
         let text = format!("{pin}\n");
         if let Err(e) = crate::ap_cred::rr3_write_new(&self.path, &text) {
@@ -121,24 +122,6 @@ impl Rr3BleCredStore for Rr3FileBlePin {
         rr3_ble_name_check(&name)?;
         self.rr3_create(&name)
     }
-}
-
-/// 6 位十进制随机配对码（/dev/urandom 拒绝采样，均匀分布）。
-#[cfg(target_os = "linux")]
-fn rr3_random_pin() -> Result<String, Rr3HalError> {
-    use std::io::Read;
-    let mut f = std::fs::File::open("/dev/urandom")
-        .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("随机源不可用: {e}")))?;
-    for _ in 0..16 {
-        let mut buf = [0u8; 4];
-        f.read_exact(&mut buf)
-            .map_err(|e| crate::ap_cred::rr3_ap_err(&format!("随机源读取失败: {e}")))?;
-        let v = u32::from_le_bytes(buf);
-        if v < 4_294_000_000 {
-            return Ok(format!("{:06}", v % 1_000_000));
-        }
-    }
-    Err(crate::ap_cred::rr3_ap_err("随机源采样失败"))
 }
 
 /// sim 凭据档：确定性凭据，供 sim/e2e 复现。

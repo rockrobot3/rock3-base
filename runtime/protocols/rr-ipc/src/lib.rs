@@ -117,7 +117,7 @@ pub use protocol::header::{
     RR3_IPC_HDR_SIZE,
 };
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub use rand::rr3_rand_hex;
+pub use rand::{rr3_rand_digits, rr3_rand_hex};
 pub use redact::rr3_redact_secrets;
 // 窄缝与帧缓冲（no_std 可达，无条件导出）；帧数据形状（Rr3Frame / 编码）住
 // protocol::wire；io 半边（读写）依赖 std::io，随门控。
