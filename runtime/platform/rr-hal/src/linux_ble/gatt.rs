@@ -70,6 +70,8 @@ pub(super) struct BleShared {
     pub(super) ctl: Mutex<Rr3BleCtl>,
     adv: AtomicBool,
     pub(super) reply_notify: Arc<AtomicBool>,
+    pub(super) status_notify: AtomicBool,
+    pub(super) status_dirty: AtomicBool,
     conn: Mutex<Option<Connection>>,
 }
 
@@ -82,6 +84,8 @@ impl BleShared {
             ctl: Mutex::new(Rr3BleCtl::rr3_new()),
             adv: AtomicBool::new(false),
             reply_notify: Arc::new(AtomicBool::new(false)),
+            status_notify: AtomicBool::new(false),
+            status_dirty: AtomicBool::new(false),
             conn: Mutex::new(None),
         }
     }
@@ -125,6 +129,16 @@ impl BleShared {
             .rr3_reply()
     }
 
+    pub(super) fn rr3_status_take(&self) -> Option<Connection> {
+        if !self.status_dirty.swap(false, Ordering::SeqCst) {
+            return None;
+        }
+        if !self.status_notify.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.conn.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
     pub(super) fn rr3_reply_set(&self, frame: &[u8]) -> Result<(), Rr3HalError> {
         self.ctl
             .lock()
@@ -155,6 +169,9 @@ impl BleShared {
         let ok = g.rr3_try(&self.expected, got);
         let locked = g.locked;
         drop(g);
+        if ok || locked {
+            self.status_dirty.store(true, Ordering::SeqCst);
+        }
         if ok {
             eprintln!("[ble] 配对成功：一次性配对码已作废");
             Ok(())

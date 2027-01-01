@@ -211,7 +211,15 @@ impl Rr3LinuxBle {
         let Some(sess) = guard.as_ref() else {
             return Ok(None);
         };
-        sess.shared.rr3_req(out)
+        let res = sess.shared.rr3_req(out);
+        let conn = sess.shared.rr3_status_take();
+        drop(guard);
+        if let Some(conn) = conn {
+            if let Err(e) = chars::rr3_status_emit(&conn) {
+                eprintln!("[ble] 状态通知发射失败（状态特征仍可读）: {e}");
+            }
+        }
+        res
     }
 
     pub fn rr3_ble_post_reply(&self, frame: &[u8]) -> Result<(), Rr3HalError> {

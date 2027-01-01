@@ -24,6 +24,10 @@ fn rr3_flag(name: &str) -> Vec<String> {
     vec![name.to_string()]
 }
 
+fn rr3_rd_notify() -> Vec<String> {
+    vec!["read".to_string(), "notify".to_string()]
+}
+
 fn rr3_empty() -> Vec<u8> {
     Vec::new()
 }
@@ -106,11 +110,33 @@ impl StatusChar {
 
     #[zbus(property, name = "Flags")]
     fn flags(&self) -> Vec<String> {
-        rr3_flag("read")
+        rr3_rd_notify()
+    }
+
+    #[zbus(property, name = "NotifyAcquired")]
+    fn notify_acquired(&self) -> bool {
+        self.shared.status_notify.load(Ordering::SeqCst)
+    }
+
+    #[zbus(property, name = "Notifying")]
+    fn notifying(&self) -> bool {
+        self.shared.status_notify.load(Ordering::SeqCst)
     }
 
     fn read_value(&self, _options: HashMap<String, OwnedValue>) -> fdo::Result<Vec<u8>> {
         Ok(self.shared.rr3_status())
+    }
+
+    fn start_notify(&mut self) -> fdo::Result<()> {
+        self.shared.status_notify.store(true, Ordering::SeqCst);
+        eprintln!("[ble] 状态特征通知已开启（StartNotify）");
+        Ok(())
+    }
+
+    fn stop_notify(&mut self) -> fdo::Result<()> {
+        self.shared.status_notify.store(false, Ordering::SeqCst);
+        eprintln!("[ble] 状态特征通知已关闭（StopNotify）");
+        Ok(())
     }
 }
 
@@ -138,7 +164,7 @@ impl ReplyChar {
 
     #[zbus(property, name = "Flags")]
     fn flags(&self) -> Vec<String> {
-        vec!["read".to_string(), "notify".to_string()]
+        rr3_rd_notify()
     }
 
     #[zbus(property, name = "NotifyAcquired")]
@@ -172,6 +198,17 @@ pub(super) fn rr3_reply_emit(conn: &connection::Connection) -> zbus::Result<()> 
     let iface_ref = conn.object_server().interface::<_, ReplyChar>(REPLY_PATH)?;
     let iface = iface_ref.get();
     zbus::block_on(ReplyChar::value_changed(&iface, iface_ref.signal_context()))
+}
+
+pub(super) fn rr3_status_emit(conn: &connection::Connection) -> zbus::Result<()> {
+    let iface_ref = conn
+        .object_server()
+        .interface::<_, StatusChar>(STATUS_PATH)?;
+    let iface = iface_ref.get();
+    zbus::block_on(StatusChar::value_changed(
+        &iface,
+        iface_ref.signal_context(),
+    ))
 }
 
 struct GattSvc;

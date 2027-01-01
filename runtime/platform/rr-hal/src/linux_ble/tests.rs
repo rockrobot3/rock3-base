@@ -34,7 +34,14 @@ fn ctrl_requires_pair_and_roundtrips() {
     let n = rr3_ble_frame_encode(RR3_BLE_REQ_SCAN, 7, &[], &mut raw).unwrap();
     let chunk = one_chunk(7, &raw[..n]);
     assert!(shared.rr3_ctrl(&chunk).is_err(), "未配对控制写必须拒绝");
+    let _ = shared.rr3_pair(b"000000");
+    assert!(!shared
+        .status_dirty
+        .load(std::sync::atomic::Ordering::SeqCst));
     shared.rr3_pair(b"123456").unwrap();
+    assert!(shared
+        .status_dirty
+        .load(std::sync::atomic::Ordering::SeqCst));
     shared.rr3_ctrl(&chunk).unwrap();
     let mut out = [0u8; 128];
     let got = shared.rr3_req(&mut out).unwrap().unwrap();
@@ -93,6 +100,30 @@ fn bluez_gatt_register_real() {
         "org.bluez.GattCharacteristic1",
     )
     .unwrap();
+    let status = Proxy::new(
+        &sys,
+        dest.as_str(),
+        STATUS_PATH,
+        "org.bluez.GattCharacteristic1",
+    )
+    .unwrap();
+    let sn: Result<(), zbus::Error> = status.call("StartNotify", &());
+    assert!(sn.is_ok(), "状态特征 StartNotify 须通过: {sn:?}");
+    let sa: bool = status.get_property("NotifyAcquired").unwrap();
+    assert!(sa, "状态特征通知开启后 NotifyAcquired=true");
+    let s_rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(dest.as_str())
+        .unwrap()
+        .interface("org.freedesktop.DBus.Properties")
+        .unwrap()
+        .member("PropertiesChanged")
+        .unwrap()
+        .path(STATUS_PATH)
+        .unwrap()
+        .build();
+    let mut s_signals =
+        zbus::blocking::MessageIterator::for_match_rule(s_rule, &sys, Some(8)).unwrap();
     let wrong: Result<(), zbus::Error> = pair.call(
         "WriteValue",
         &(b"000000".to_vec(), HashMap::<String, OwnedValue>::new()),
@@ -103,18 +134,19 @@ fn bluez_gatt_register_real() {
         &(b"123456".to_vec(), HashMap::<String, OwnedValue>::new()),
     );
     assert!(right.is_ok(), "正确配对码须通过: {right:?}");
+    assert!(ble.rr3_ble_poll_req(&mut [0u8; 128]).unwrap().is_none());
+    let s_sig = s_signals.next().expect("配对后应收到状态变更通知").unwrap();
+    let (s_iface, s_changed, _): (String, HashMap<String, OwnedValue>, Vec<String>) =
+        s_sig.body().deserialize().unwrap();
+    assert_eq!(s_iface, "org.bluez.GattCharacteristic1");
+    assert!(s_changed.contains_key("Value"), "状态通知须含 Value");
+    let ss: Result<(), zbus::Error> = status.call("StopNotify", &());
+    assert!(ss.is_ok(), "状态特征 StopNotify 须通过: {ss:?}");
     let again: Result<(), zbus::Error> = pair.call(
         "WriteValue",
         &(b"123456".to_vec(), HashMap::<String, OwnedValue>::new()),
     );
     assert!(again.is_err(), "配对码一次性");
-    let status = Proxy::new(
-        &sys,
-        dest.as_str(),
-        STATUS_PATH,
-        "org.bluez.GattCharacteristic1",
-    )
-    .unwrap();
     let val: Vec<u8> = status
         .call("ReadValue", &(HashMap::<String, OwnedValue>::new(),))
         .unwrap();
