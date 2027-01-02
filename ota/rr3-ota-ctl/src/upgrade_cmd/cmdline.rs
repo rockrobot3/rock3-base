@@ -54,7 +54,6 @@ fn rr3_cmd_open(resolved: &Path, orig: &Path) -> Result<std::fs::File, (String, 
 
 #[cfg(unix)]
 fn rr3_up_cmdline_meta(file: &std::fs::File, path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
     let md = file
         .metadata()
         .map_err(|e| format!("cmdline 来源校验失败：{} 不可读（{e}）", path.display()))?;
@@ -64,21 +63,16 @@ fn rr3_up_cmdline_meta(file: &std::fs::File, path: &Path) -> Result<(), String> 
             path.display()
         ));
     }
-    if md.uid() != 0 {
-        return Err(format!(
-            "cmdline 来源校验拒绝：{} 非 root 属主（uid={}），只接受 /proc/cmdline 或 root 属主受保护只读来源",
-            path.display(),
-            md.uid()
-        ));
-    }
-    if md.mode() & 0o022 != 0 {
-        return Err(format!(
-            "cmdline 来源校验拒绝：{} 可被组/其他写（mode={:o}），不是受保护只读来源",
-            path.display(),
-            md.mode() & 0o777
-        ));
-    }
-    Ok(())
+    rr_ipc::read::rr3_root_ro_meta(&md, true).map_err(|e| match e {
+        rr_ipc::read::Rr3RootMetaDeny::NotRoot(uid) => format!(
+            "cmdline 来源校验拒绝：{} 非 root 属主（uid={uid}），只接受 /proc/cmdline 或 root 属主受保护只读来源",
+            path.display()
+        ),
+        rr_ipc::read::Rr3RootMetaDeny::Writable(mode) => format!(
+            "cmdline 来源校验拒绝：{} 可被组/其他写（mode={mode:o}），不是受保护只读来源",
+            path.display()
+        ),
+    })
 }
 
 #[cfg(not(unix))]

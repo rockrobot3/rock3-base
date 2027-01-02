@@ -122,6 +122,30 @@ fn rr3_not_file(path: &Path) -> Error {
     )
 }
 
+/// 受保护只读文件属主/权限判据的拒绝原因（调用侧自渲染文案）。
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3RootMetaDeny {
+    /// 非 root 属主（携带实际 uid）
+    NotRoot(u32),
+    /// 组/其他可写（携带实际权限低 9 位）
+    Writable(u32),
+}
+
+/// 受保护只读文件判据（根属主 + 组/其他不可写）：cmdline 来源校验与 OTA
+/// 受控公钥校验共用同一份判据，仅拒因文案由各调用面渲染。
+#[cfg(unix)]
+pub fn rr3_root_ro_meta(md: &std::fs::Metadata, require_root: bool) -> Result<(), Rr3RootMetaDeny> {
+    use std::os::unix::fs::MetadataExt;
+    if require_root && md.uid() != 0 {
+        return Err(Rr3RootMetaDeny::NotRoot(md.uid()));
+    }
+    if md.mode() & 0o022 != 0 {
+        return Err(Rr3RootMetaDeny::Writable(md.mode() & 0o777));
+    }
+    Ok(())
+}
+
 /// 超界即坏档：不整读、不截断，点名上界供运维直接对照。
 fn rr3_text_cap(bytes: &[u8], max: u64) -> Result<(), Error> {
     (bytes.len() as u64 <= max).then_some(()).ok_or_else(|| {

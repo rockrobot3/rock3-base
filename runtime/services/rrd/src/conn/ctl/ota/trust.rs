@@ -278,22 +278,16 @@ fn rr3_obj_chk(path: &Path, require_root: bool) -> Result<(), String> {
 
 #[cfg(unix)]
 fn rr3_obj_meta_chk(path: &Path, md: &std::fs::Metadata, require_root: bool) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
-    if require_root && md.uid() != 0 {
-        return Err(format!(
-            "受控公钥 {} 非 root 属主（uid={}），拒用",
-            path.display(),
-            md.uid()
-        ));
-    }
-    if md.mode() & 0o022 != 0 {
-        return Err(format!(
-            "受控公钥 {} 可被组/其他写（mode={:o}），拒用",
-            path.display(),
-            md.mode() & 0o777
-        ));
-    }
-    Ok(())
+    rr_ipc::read::rr3_root_ro_meta(md, require_root).map_err(|e| match e {
+        rr_ipc::read::Rr3RootMetaDeny::NotRoot(uid) => format!(
+            "受控公钥 {} 非 root 属主（uid={uid}），拒用",
+            path.display()
+        ),
+        rr_ipc::read::Rr3RootMetaDeny::Writable(mode) => format!(
+            "受控公钥 {} 可被组/其他写（mode={mode:o}），拒用",
+            path.display()
+        ),
+    })
 }
 
 #[cfg(not(unix))]
