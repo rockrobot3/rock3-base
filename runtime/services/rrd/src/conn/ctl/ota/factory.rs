@@ -8,7 +8,7 @@
 
 use super::super::*;
 use super::trust::Rr3OtaTrust;
-use super::{rr3_ota_code, rr3_ota_confirm, rr3_ota_err, rr3_ota_spawn, rr3_ota_str, Rr3OtaRes};
+use super::{rr3_ota_confirm, rr3_ota_exec, rr3_ota_key_gate, rr3_ota_str, Rr3OtaRes};
 
 /// 参数键白名单（未知键即拒，防手误被静默吞掉）。
 const RR3_FAC_KEYS: [&str; 2] = ["confirm", "bootconf"];
@@ -17,51 +17,21 @@ const RR3_FAC_KEYS: [&str; 2] = ["confirm", "bootconf"];
 pub(super) fn rr3_ctl_ota_factory(params: &Value) -> Rr3OtaRes<Value> {
     let args = rr3_fac_args(params, &Rr3OtaTrust::rr3_from_env())?;
     rr3_log("ctl.ota.factory 发起恢复出厂：引导切 rr_factory（一次性，分区本体不写）");
-    let out = rr3_ota_spawn(&args)?;
-    rr3_fac_reply(out)
+    let stdout = rr3_ota_exec(&args, "ctl.ota.factory 恢复出厂", "恢复出厂")?;
+    Ok(json!({
+        "ok": true,
+        "message": stdout,
+        "next": "重启后进入 rr_factory 一次性出厂恢复引导（rr_factory 分区本体不写）"
+    }))
 }
 
 /// 参数面校验与参数拼装（不碰子进程，单测可注入受控表）。
 fn rr3_fac_args(params: &Value, trust: &Rr3OtaTrust) -> Rr3OtaRes<Vec<String>> {
-    let Some(obj) = params.as_object() else {
-        return Err(rr3_ota_err("factory 参数必须是 JSON 对象"));
-    };
-    if let Some(k) = obj.keys().find(|k| !RR3_FAC_KEYS.contains(&k.as_str())) {
-        return Err(rr3_ota_err(format!(
-            "factory 未知参数键 {k}（在册：confirm/bootconf）"
-        )));
-    }
+    rr3_ota_key_gate(params, &RR3_FAC_KEYS, "factory")?;
     rr3_ota_confirm(params)?;
     let path = rr3_ota_str(params, "bootconf")?;
     trust.rr3_val_chk("bootconf", &path)?;
     Ok(vec!["factory".to_string(), "--bootconf".to_string(), path])
-}
-
-/// 子进程输出 → 成功回执或拒因（文案点明恢复出厂语义）。
-fn rr3_fac_reply(out: std::process::Output) -> Rr3OtaRes<Value> {
-    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if out.status.success() {
-        rr3_log(&format!(
-            "ctl.ota.factory 恢复出厂引导已切换：{}",
-            stdout.lines().next().unwrap_or("")
-        ));
-        return Ok(json!({
-            "ok": true,
-            "message": stdout,
-            "next": "重启后进入 rr_factory 一次性出厂恢复引导（rr_factory 分区本体不写）"
-        }));
-    }
-    let msg = [stderr, stdout]
-        .into_iter()
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
-    let code = rr3_ota_code(&out);
-    rr3_log(&format!(
-        "ctl.ota.factory 被拒（code={}）：{msg}",
-        code as i32
-    ));
-    Err((code, format!("恢复出厂被拒：{msg}")))
 }
 
 #[cfg(test)]

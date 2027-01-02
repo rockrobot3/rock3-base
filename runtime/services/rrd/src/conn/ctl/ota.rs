@@ -114,19 +114,24 @@ fn rr3_ota_bin() -> Rr3OtaRes<String> {
     rr3_ota_bin_of(std::env::var_os("RR3_OTA_CTL"))
 }
 
-/// 参数对象必须只含白名单键。
-fn rr3_ota_keys(params: &Value) -> Rr3OtaRes<()> {
+/// 参数对象必须只含白名单键（`tag` 为日志/报错前缀，表随入口传入）。
+pub(super) fn rr3_ota_key_gate(params: &Value, keys: &[&str], tag: &str) -> Rr3OtaRes<()> {
     let Some(obj) = params.as_object() else {
-        return Err(rr3_ota_err("ota 参数必须是 JSON 对象"));
+        return Err(rr3_ota_err(format!("{tag} 参数必须是 JSON 对象")));
     };
     obj.keys()
-        .find(|k| !RR3_OTA_KEYS.contains(&k.as_str()))
+        .find(|k| !keys.contains(&k.as_str()))
         .map_or(Ok(()), |k| {
             Err(rr3_ota_err(format!(
-                "ota 未知参数键 {k}（在册：{}）",
-                RR3_OTA_KEYS.join("/")
+                "{tag} 未知参数键 {k}（在册：{}）",
+                keys.join("/")
             )))
         })
+}
+
+/// `ctl.ota` 参数对象白名单门。
+fn rr3_ota_keys(params: &Value) -> Rr3OtaRes<()> {
+    rr3_ota_key_gate(params, &RR3_OTA_KEYS, "ota")
 }
 
 /// 必填非空字符串。
@@ -313,27 +318,25 @@ fn rr3_ota_code(out: &Output) -> Rr3StatusCode {
     }
 }
 
-/// 子进程输出 → 成功回执或拒因。
-fn rr3_ota_reply(out: Output) -> Rr3OtaRes<Value> {
+/// 执行子进程并统一解码回执：成功返回 trim 后 stdout；失败按退出码映射并留痕。
+pub(super) fn rr3_ota_exec(args: &[String], tag: &str, prefix: &str) -> Rr3OtaRes<String> {
+    let out = rr3_ota_spawn(args)?;
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     if out.status.success() {
         rr3_log(&format!(
-            "ctl.ota 在线升级完成：{}",
+            "{tag}完成：{}",
             stdout.lines().next().unwrap_or("")
         ));
-        return Ok(json!({"ok": true, "message": stdout}));
+        return Ok(stdout);
     }
     let msg = [stderr, stdout]
         .into_iter()
         .find(|s| !s.is_empty())
         .unwrap_or_default();
     let code = rr3_ota_code(&out);
-    rr3_log(&format!(
-        "ctl.ota 在线升级被拒（code={}）：{msg}",
-        code as i32
-    ));
-    Err((code, format!("OTA 在线升级被拒：{msg}")))
+    rr3_log(&format!("{tag}被拒（code={}）：{msg}", code as i32));
+    Err((code, format!("{prefix}被拒：{msg}")))
 }
 
 /// 发起日志（只记 host 与关键字段，不记 URL 查询串/凭据）。
@@ -365,8 +368,8 @@ pub(super) fn rr3_ctl_ota(_ctx: &Rr3ConnCtx, params: &Value) -> Rr3OtaRes<Value>
     rr3_ota_confirm(params)?;
     let args = rr3_ota_args(params)?;
     rr3_ota_log_start(params);
-    let out = rr3_ota_spawn(&args)?;
-    rr3_ota_reply(out)
+    let stdout = rr3_ota_exec(&args, "ctl.ota 在线升级", "OTA 在线升级")?;
+    Ok(json!({"ok": true, "message": stdout}))
 }
 
 #[cfg(test)]
