@@ -312,3 +312,5 @@ fn cancel_token_wins() {
     assert_eq!(token.poll(3000), None);
     assert_eq!(token.poll(5000), Some(Rr3CancelReason::Deadline));
 }
+
+mod edge;

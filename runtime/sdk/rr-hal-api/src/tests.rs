@@ -289,3 +289,31 @@ fn position_act_pinned() {
 
 #[cfg(test)]
 mod ble_proto;
+
+/// 占位后端全能力面回错：每一条 trait 方法都必须显式 Unsupported（覆盖未测分支，
+/// 防未来新增能力漏实现而静默退化）。
+#[test]
+fn placehold_all_capabilities() {
+    let mut p = Rr3UnavailableSource;
+    let mut pcm = [0i16; 4];
+    let frame = [0u8; 8];
+    let mut store = [0u8; 8];
+    assert!(p.level().is_err());
+    assert!(p.set_angle(90).is_err());
+    assert!(p.angle().is_err());
+    assert!(p.stop().is_err());
+    assert!(Rr3AudioSource::open(&mut p, RR3_AUDIO_CFG_16K_MONO16).is_err());
+    assert!(Rr3AudioSource::read(&mut p, &mut pcm).is_err());
+    assert!(Rr3AudioSink::open(&mut p, RR3_AUDIO_CFG_16K_MONO16).is_err());
+    assert!(Rr3AudioSink::write(&mut p, &pcm).is_err());
+    assert!(Rr3Link::state(&p).is_err());
+    assert!(Rr3Link::scan(&p).is_err());
+    assert!(Rr3Display::draw(&mut p, &frame).is_err());
+    assert!(Rr3Display::frame(&p).is_err());
+    assert!(p.rr3_jog(10, 100).is_err());
+    assert!(p.rr3_goto(10, 100).is_err());
+    assert!(p.rr3_position().is_err());
+    assert!(p.rr3_hold(true).is_err());
+    assert!(p.rr3_store_read("k", &mut store).is_err());
+    assert!(p.rr3_store_write("k", &store).is_err());
+}
