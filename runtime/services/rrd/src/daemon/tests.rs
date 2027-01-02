@@ -299,12 +299,23 @@ fn boot_rollback_restore() {
     let profile = dir.join("test.toml");
     std::fs::write(&profile, "bad =").unwrap();
     std::fs::write(dir.join("test.toml.bak"), "good = 1\n").unwrap();
-    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
-    assert_eq!(out.expect("备份在册应回滚并重试"), "ok");
+    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", |cand| {
+        assert_eq!(
+            std::fs::read_to_string(cand).unwrap(),
+            "good = 1\n",
+            "预核候选件必须是旧档内容"
+        );
+        Ok("ok")
+    });
+    assert_eq!(out.expect("备份在册且预核通过应回滚"), "ok");
     assert_eq!(
         std::fs::read_to_string(&profile).unwrap(),
         "good = 1\n",
         "旧档备份须原子写回装配单"
+    );
+    assert!(
+        !dir.join("test.toml.tmp-rollback-check").exists(),
+        "预核候选件须清场"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -321,7 +332,8 @@ fn boot_rollback_symlink_rej() {
     let victim = dir.join("victim.toml");
     std::fs::write(&victim, "leak = 1\n").unwrap();
     std::os::unix::fs::symlink(&victim, dir.join("test.toml.bak")).unwrap();
-    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+    let out: Result<&str, String> =
+        super::boot::rr3_boot_rollback(&profile, "坏档", |_| Ok("ok"));
     let e = out.expect_err("符号链接备份必须拒");
     assert!(e.contains("符号链接"), "{e}");
     assert_eq!(
@@ -339,13 +351,40 @@ fn boot_rollback_missing() {
     std::fs::create_dir_all(&dir).unwrap();
     let profile = dir.join("test.toml");
     std::fs::write(&profile, "bad =").unwrap();
-    let out: Result<&str, String> = super::boot::rr3_boot_rollback(&profile, "坏档", || Ok("ok"));
+    let out: Result<&str, String> =
+        super::boot::rr3_boot_rollback(&profile, "坏档", |_| Ok("ok"));
     let e = out.expect_err("备份缺失必须回原错");
     assert!(e.contains("无旧档备份可回滚"), "{e}");
     assert_eq!(
         std::fs::read_to_string(&profile).unwrap(),
         "bad =",
         "备份缺失不得改装配单"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 旧档预核不过（失败与装配单无关，如契约册/接线档缺件）：不得把当前档换成旧档，
+/// 原错上抛并带预核失败因，候选件清场。
+#[test]
+fn boot_rollback_precheck_rej() {
+    let dir = std::env::temp_dir().join(format!("rr3-boot-rb-p-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = dir.join("test.toml");
+    std::fs::write(&profile, "cur = 1\n").unwrap();
+    std::fs::write(dir.join("test.toml.bak"), "old = 1\n").unwrap();
+    let out: Result<&str, String> =
+        super::boot::rr3_boot_rollback(&profile, "原错", |_| Err("契约册缺件".to_string()));
+    let e = out.expect_err("预核不过不得回滚");
+    assert!(e.contains("原错") && e.contains("预核不过"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(&profile).unwrap(),
+        "cur = 1\n",
+        "预核不过不得改装配单（失败与装配单无关时不能换掉好档）"
+    );
+    assert!(
+        !dir.join("test.toml.tmp-rollback-check").exists(),
+        "预核候选件须清场"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

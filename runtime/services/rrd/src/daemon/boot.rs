@@ -73,8 +73,14 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
     let devices = contracts.join(crate::profile::RR3_CONTRACT_BOOKS[3]);
     let platform = crate::profile::rr3_platform_dir(&contracts);
     let machine_override = cfg.machine.as_deref();
-    let (wiring, machine) = crate::wiring::rr3_wiring_locate(profile, machine_override)?;
-    let boot = rr3_boot_try(profile, &slots, &roles, &devices, &wiring, &platform)?;
+    let (wiring, machine, boot) = rr3_boot_try(
+        profile,
+        &slots,
+        &roles,
+        &devices,
+        &platform,
+        machine_override,
+    )?;
     // 日志环容量一次定格（批N5 件二 F-30）：装配单 [runtime].log_ring_cap；首份胜出。
     // 定格必须先于落盘通道开启（回填行数按真容量收），播报行随 notices 一起延后。
     let cap_set = crate::rr3_log_ring_cap_set(boot.log_ring_cap);
@@ -95,7 +101,16 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
                 .to_string(),
         );
     }
-    Ok(Rr3DaemonBoot {
+    Ok(rr3_boot_pack(boot, notices, d))
+}
+
+/// 装载产物 → daemon boot 产物（字段搬家，判据面已在装载链验收）。
+fn rr3_boot_pack(
+    boot: crate::profile::Rr3ProfileBoot,
+    notices: Vec<String>,
+    d: Rr3BootDegrade,
+) -> Rr3DaemonBoot {
+    Rr3DaemonBoot {
         manifests: boot.manifests,
         degraded: d.missing_slots,
         degrade: d.notes,
@@ -109,43 +124,66 @@ fn rr3_boot_profile(cfg: &RrdConfig, profile: &std::path::Path) -> Result<Rr3Dae
         display_backend: boot.display_backend,
         tier: boot.platform_tier,
         chip: boot.platform_chip,
-    })
+    }
 }
 
-/// 装载失败自动回滚：首次装载失败且 `<装配单>.bak` 在册时原子恢复旧档并重试一次。
+/// 装载尝试（接线档定位 → 装载链全量）：首次尝试与旧档预核共用同一份闭包——
+/// 定位也在内，装配单坏档（接线档按 machine 定位要读装配单）才会进回滚判据。
+fn rr3_boot_attempt(
+    profile: &Path,
+    slots: &Path,
+    roles: &Path,
+    devices: &Path,
+    platform: &Path,
+    machine_override: Option<&str>,
+) -> Result<(PathBuf, String, crate::profile::Rr3ProfileBoot), String> {
+    let (wiring, machine) = crate::wiring::rr3_wiring_locate(profile, machine_override)?;
+    let boot = crate::profile::rr3_boot_inputs(profile, slots, roles, devices, &wiring, platform)?;
+    Ok((wiring, machine, boot))
+}
+
+/// 装载失败自动回滚：首次装载失败且 `<装配单>.bak` 在册、**旧档独立预核能过**时
+/// 原子恢复旧档并采用其装载结果（判据见 [`rr3_boot_rollback`]）。
 fn rr3_boot_try(
     profile: &Path,
     slots: &Path,
     roles: &Path,
     devices: &Path,
-    wiring: &Path,
     platform: &Path,
-) -> Result<crate::profile::Rr3ProfileBoot, String> {
-    let first = crate::profile::rr3_boot_inputs(profile, slots, roles, devices, wiring, platform);
-    if first.is_ok() {
-        return first;
+    machine_override: Option<&str>,
+) -> Result<(PathBuf, String, crate::profile::Rr3ProfileBoot), String> {
+    let attempt = |p: &Path| rr3_boot_attempt(p, slots, roles, devices, platform, machine_override);
+    match attempt(profile) {
+        Ok(v) => Ok(v),
+        Err(err) => rr3_boot_rollback(profile, &err, attempt),
     }
-    let err = first.err().unwrap_or_default();
-    rr3_boot_rollback(profile, &err, || {
-        crate::profile::rr3_boot_inputs(profile, slots, roles, devices, wiring, platform)
-    })
 }
 
-/// 旧档备份恢复 + 重试：备份缺失如实回原错，恢复失败点名，重试失败带因上抛。
+/// 旧档备份预核 + 原子恢复：当前档装载失败时，只有旧档（`<装配单>.bak`）在册且
+/// **独立预核能过**才换回——预核把旧档内容落成同目录候选件（`*.tmp-rollback-check`）
+/// 跑同一条装载链：失败若与装配单无关（契约册/接线档/平台表缺件），旧档同样起不来，
+/// 此时绝不把好档换成旧档（原错原样上抛、当前档零改动）；预核通过才原子写回并采用
+/// 其装载结果。备份缺失/符号链接照旧拒（回原错，不动装配单）。
 pub(super) fn rr3_boot_rollback<T>(
     profile: &Path,
     err: &str,
-    retry: impl FnOnce() -> Result<T, String>,
+    retry: impl FnOnce(&Path) -> Result<T, String>,
 ) -> Result<T, String> {
     let bak = PathBuf::from(format!("{}.bak", profile.display()));
     let old = rr3_boot_bak_read(&bak).map_err(|e| format!("{err}（{e}）"))?;
+    let cand = PathBuf::from(format!("{}.tmp-rollback-check", profile.display()));
+    rr_ipc::rr3_stage_excl(&cand, old.as_bytes(), 0o644)
+        .map_err(|e| format!("{err}（旧档候选预核件落盘失败: {e}）"))?;
+    let checked = retry(&cand);
+    let _ = std::fs::remove_file(&cand);
+    let boot = checked.map_err(|e| format!("{err}（旧档备份预核不过，不回滚: {e}）"))?;
     rr3_boot_restore(profile, old.as_bytes())?;
     crate::rr3_log(&format!(
-        "启动回滚：{} 装载失败（{err}），已恢复旧档备份 {} 并重试",
+        "启动回滚：{} 装载失败（{err}），旧档备份 {} 预核通过，已恢复旧档并采用其装载结果",
         profile.display(),
         bak.display()
     ));
-    retry().map_err(|e| format!("启动回滚后仍装载失败: {e}"))
+    Ok(boot)
 }
 
 /// 旧档备份读入：符号链接点名拒（不跟链把任意文件当备份写回装配单），
