@@ -28,6 +28,7 @@ fn ref_ok_four_digits() {
     assert!(!rr3_evidence_ref_ok("对拍/001"), "三位编号红");
     assert!(!rr3_evidence_ref_ok("对拍/00001"), "五位编号红");
     assert!(!rr3_evidence_ref_ok("对拍/00a1"), "编号含字母红");
+    assert!(!rr3_evidence_ref_ok("对拍/0000"), "0000 不占号红");
     assert!(!rr3_evidence_ref_ok("对拍0001"), "缺斜杠红");
     assert!(!rr3_evidence_ref_ok("/0001"), "形态段空红");
     assert!(!rr3_evidence_ref_ok("对 拍/0001"), "形态段含空白红");

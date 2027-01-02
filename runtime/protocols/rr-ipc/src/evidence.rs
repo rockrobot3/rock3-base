@@ -42,9 +42,9 @@ pub fn rr3_evidence_ref_ok(reference: &str) -> bool {
     rr3_ref_num_ok(num)
 }
 
-/// 编号段合法：恰好四位十进制数字（0001 起，四位零填充）。
+/// 编号段合法：恰好四位十进制数字且从 0001 起（四位零填充，0000 不占号）。
 fn rr3_ref_num_ok(num: &str) -> bool {
-    num.len() == 4 && num.bytes().all(|b| b.is_ascii_digit())
+    num.len() == 4 && num != "0000" && num.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// 形态段合法：非空、无空白、是证据根下的**单段目录名**——`..`/`.` 不是目录名
