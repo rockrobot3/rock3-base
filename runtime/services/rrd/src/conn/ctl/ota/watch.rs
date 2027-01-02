@@ -64,11 +64,13 @@ static WATCH: Mutex<Rr3WatchSnap> = Mutex::new(Rr3WatchSnap {
     last_stage: String::new(),
 });
 
-/// 读环境串（坏 UTF-8 留痕并按缺省处理；空串视作未设）。
+/// 读环境串（坏 UTF-8 留痕并按未设处理；空串视作未设）。点名文案保持中性：
+/// 只有 INDEX_URL 缺失才真关闭周期检查，CHANNEL/MODE/STAGE_DIR 坏值按缺省继续跑，
+/// 写死"关闭"会让读日志的人以为检查停了（实际仍按缺省周期在跑）。
 fn rr3_watch_env(key: &str) -> Option<String> {
     rr_ipc::rr3_env_utf8(key, std::env::var_os(key))
         .unwrap_or_else(|e| {
-            rr3_log(&format!("OTA 周期检查关闭：{e}"));
+            rr3_log(&format!("OTA 周期检查：{e}（按未设/缺省处理）"));
             None
         })
         .filter(|s| !s.is_empty())
