@@ -258,7 +258,6 @@ fn uart_open_input() {
     );
 }
 
-/// 波特率档位表：三档内放行，档位外拒绝（静默换档是线路事故）。
 /// 音频应答行按总预算封口：板慢滴流（无换行）不得把每字节超时累加成总超时。
 #[test]
 fn audio_line_budget() {
@@ -286,11 +285,13 @@ fn audio_line_budget() {
     let _ = drip.join();
 }
 
+/// 波特率档位表：五档（115200/9600/921600/1500000/2000000）内放行，档位外拒绝
+/// （静默换档是线路事故）。
 #[test]
 fn uart_baud_table() {
-    assert!(rr3_uart_baud_speed(115200).is_ok());
-    assert!(rr3_uart_baud_speed(9600).is_ok());
-    assert!(rr3_uart_baud_speed(921600).is_ok());
+    for baud in [115200u32, 9600, 921600, 1_500_000, 2_000_000] {
+        assert!(rr3_uart_baud_speed(baud).is_ok(), "{baud} 档应放行");
+    }
     assert!(rr3_uart_baud_speed(0).is_err());
     assert!(
         rr3_uart_baud_speed(230400).is_err(),
