@@ -16,14 +16,7 @@ impl Rr3BusClient {
     /// 累计）。键是模块内部运维词汇（不逐键 pin，归属表落各模块 README）；无上报
     /// 的模块字段缺省，rrd 侧未知字段忽略——旧端 / 新端双向兼容。
     pub fn rr3_counter_bump(&self, key: &str, by: u64) {
-        let mut t = self
-            .inner
-            .counters
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        t.entry(key.to_string())
-            .and_modify(|v| *v = v.saturating_add(by))
-            .or_insert(by);
+        self.inner.rr3_counter_add(key, by);
     }
 
     /// 上行 RPC 一次一答（rr3.heartbeat 由心跳线程用，模块业务也可用）
