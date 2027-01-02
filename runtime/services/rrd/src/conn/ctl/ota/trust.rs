@@ -168,10 +168,12 @@ fn rr3_text_chk(key: &str, val: &str) -> Rr3OtaRes<()> {
 
 /// 信任面环境读口（单一裁决，UTF-8 判定收口到 `rr_ipc::rr3_env_utf8`）：未设 →
 /// 空串；非 UTF-8 → 点名后按未设（fail-closed 空表，不静默误报「装配数据未注入」）。
+/// 点名走统一 WARN 出口（stderr + 日志环 + rrd.log）：本函数在 ctl 臂运行期被调，
+/// 裸 eprintln 只到守护 stderr，远程 `ctl.logs` 里只剩下游"表为空"的误导文案。
 fn rr3_env_raw(name: &str, raw: Option<std::ffi::OsString>) -> String {
     rr_ipc::rr3_env_utf8(name, raw)
         .unwrap_or_else(|e| {
-            eprintln!("{e}（按未注入处理，fail-closed 空表）");
+            crate::rr3_log_warn(&format!("{e}（按未注入处理，fail-closed 空表）"));
             None
         })
         .unwrap_or_default()

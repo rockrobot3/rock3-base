@@ -98,7 +98,7 @@ fn rr3_uids_of(name: &str, raw: Option<OsString>) -> Result<BTreeSet<u32>, Strin
     };
     let Some(s) = os.to_str() else {
         let e = format!("环境变量 {name} 已设置但非 UTF-8（拒绝当未设）");
-        eprintln!("{e}");
+        crate::rr3_log_warn(&e);
         return Err(e);
     };
     Ok(rr3_parse_uids(s))
