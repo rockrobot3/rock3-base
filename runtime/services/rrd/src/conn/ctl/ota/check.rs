@@ -48,6 +48,7 @@ pub(super) fn rr3_ctl_ota_check(params: &Value) -> Rr3OtaRes<Value> {
     let machine = crate::assembly::rr3_assembly_snap().map(|s| s.profile_name.clone());
     let dir = crate::contracts::rr3_contracts_dir();
     let target = rr3_target_resolve(machine.as_deref(), dir.as_deref())?;
+    super::sources::rr3_sources_guard(dir.as_deref())?;
     rr3_check_with(params, &Rr3OtaTrust::rr3_from_env(), target)
 }
 

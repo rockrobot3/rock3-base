@@ -16,6 +16,7 @@ use std::process::{Command, Output};
 mod check;
 mod factory;
 mod index;
+mod sources;
 mod status;
 mod trust;
 mod watch;
