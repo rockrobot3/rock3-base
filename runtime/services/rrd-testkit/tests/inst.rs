@@ -121,6 +121,19 @@ mod start;
 mod util;
 pub use util::*;
 
+/// 起进程参数集：唯一 spawn 实现（`rr3_spawn_inner`）与各监听面入口的装配契约。
+pub struct RrdSpawn<'a> {
+    pub socket: &'a Path,
+    pub cwd: Option<&'a Path>,
+    pub socket_arg: &'a Path,
+    pub overlay: Option<&'a Path>,
+    pub watchdog_tick_ms: u64,
+    pub boot_manifests: &'a [&'a Path],
+    pub boot_role: Option<&'a str>,
+    pub boot_profile: Option<&'a Path>,
+    pub extra_env: &'a [(&'a str, &'a str)],
+}
+
 pub struct RrdTest {
     pub socket: PathBuf,
     child: Child,
@@ -171,17 +184,17 @@ impl RrdTest {
         // 行、task 号段仍从线上注册起算）。裸起（既无 --profile 又无 --manifest）在基-23
         // 后 parse 即拒，旧注释里的 `boot = (无 manifest, None)` 形状不再合法。
         let (profile, fixture_root) = rr3_listen_profile(socket);
-        let mut me = RrdTest::rr3_spawn_inner(
+        let mut me = RrdTest::rr3_spawn_inner(&RrdSpawn {
             socket,
             cwd,
             socket_arg,
             overlay,
             watchdog_tick_ms,
-            &[],
-            None,
-            Some(&profile),
-            &[],
-        );
+            boot_manifests: &[],
+            boot_role: None,
+            boot_profile: Some(&profile),
+            extra_env: &[],
+        });
         me.fixture_root = Some(fixture_root);
         me
     }
@@ -190,46 +203,34 @@ impl RrdTest {
     /// `supervisor 启动 sweep={tick}ms`：与 `watchdog 启动 tick=` 同一口径——它证明的是
     /// "那条线程真的跑起来过"，而不是"daemon 走到了 spawn 那一行"，同时钉住
     /// "sweep 复用的就是 `--watchdog-tick-ms`"这条接线（E-5）。
-    /// 9 个参数全是同一条 spawn 命令的零件（每个开关一段），拆结构体只会让九个调用点
-    /// 各造一层壳——allow 而不是重构。
-    #[allow(clippy::too_many_arguments)]
-    fn rr3_spawn_inner(
-        socket: &Path,
-        cwd: Option<&Path>,
-        socket_arg: &Path,
-        overlay: Option<&Path>,
-        watchdog_tick_ms: u64,
-        boot_manifests: &[&Path],
-        boot_role: Option<&str>,
-        boot_profile: Option<&Path>,
-        extra_env: &[(&str, &str)],
-    ) -> RrdTest {
-        let _ = std::fs::remove_file(socket);
+    /// 起进程参数集由 [`RrdSpawn`] 携带：同一条 spawn 命令的零件对齐字段，免长参数表。
+    fn rr3_spawn_inner(o: &RrdSpawn<'_>) -> RrdTest {
+        let _ = std::fs::remove_file(o.socket);
         let mut cmd = Command::new(rr3_bin_exe("rrd"));
-        for (k, v) in extra_env {
+        for (k, v) in o.extra_env {
             cmd.env(k, v);
         }
-        cmd.arg("--socket").arg(socket_arg);
-        if let Some(ov) = overlay {
+        cmd.arg("--socket").arg(o.socket_arg);
+        if let Some(ov) = o.overlay {
             cmd.arg("--topics-overlay").arg(ov);
         }
-        if let Some(p) = boot_profile {
+        if let Some(p) = o.boot_profile {
             cmd.arg("--profile").arg(p);
         }
-        for m in boot_manifests {
+        for m in o.boot_manifests {
             cmd.arg("--manifest").arg(m);
         }
-        if let Some(role) = boot_role {
+        if let Some(role) = o.boot_role {
             cmd.arg("--boot-role").arg(role);
         }
         let pre_ms = RR3_PRE_REGISTER_MS.with(|c| c.get());
         cmd.args(["--restart-base-ms", "20"])
             .args(["--pre-register-timeout-ms", &pre_ms.to_string()])
-            .args(["--watchdog-tick-ms", &watchdog_tick_ms.to_string()])
+            .args(["--watchdog-tick-ms", &o.watchdog_tick_ms.to_string()])
             .stdout(Stdio::piped())
             // stderr 直接继承：出错就在 cargo 输出里，不必再开一条管道读（也避免缓冲区写满把 rrd 卡死）
             .stderr(Stdio::inherit());
-        if let Some(dir) = cwd {
+        if let Some(dir) = o.cwd {
             cmd.current_dir(dir);
         }
         let mut child = cmd.spawn().unwrap_or_else(|e| panic!("起 rrd 失败: {e}"));
@@ -237,19 +238,19 @@ impl RrdTest {
         let lines = rr3_spawn_line_reader(child.stdout.take().expect("stdout 必须是管道"), "rrd");
 
         let mut me = RrdTest {
-            socket: socket.to_path_buf(),
+            socket: o.socket.to_path_buf(),
             child,
             lines,
             seen: Vec::new(),
             fixture_root: None, // 夹具根由调用方（监听面两入口）在返回后认领并负责 Drop 清理
         };
-        me.rr3_wait_log(&format!("监听 {}", socket.display()));
+        me.rr3_wait_log(&format!("监听 {}", o.socket.display()));
         // 每个用例都付这一行的等待代价，换来的是一条全局前提：**监视线程真的起了**。
         // "起了但不扫"（tick 传错、循环一开始就死锁）由 e2e_watchdog 的判据抓，
         // 这里只抓"根本没起"。needle 带上传进去的具体数值，所以它同时钉住接线。
-        me.rr3_wait_log(&format!("watchdog 启动 tick={watchdog_tick_ms}ms"));
-        if boot_role.is_some() {
-            me.rr3_wait_log(&format!("supervisor 启动 sweep={watchdog_tick_ms}ms"));
+        me.rr3_wait_log(&format!("watchdog 启动 tick={}ms", o.watchdog_tick_ms));
+        if o.boot_role.is_some() {
+            me.rr3_wait_log(&format!("supervisor 启动 sweep={}ms", o.watchdog_tick_ms));
         }
         me
     }

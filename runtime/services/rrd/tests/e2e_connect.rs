@@ -69,8 +69,14 @@ fn frame_topic(f: &rr_ipc::Rr3Frame) -> Option<(Rr3PayloadType, String)> {
 /// 场景共用骨架：夹具 → 装配单正门 boot → 旁观连接。返回 (rrd, 旁观者, task, E2eRoot)。
 /// 根随返回值活在调用方测试函数尾：drop 清树的时点必须在 rrd 死后（Drop 顺序
 /// 按元组序，rrd 在前）——e2e_act/power 的同一纪律，两场景目录靠 tag 区分。
-#[allow(clippy::type_complexity)]
-fn boot_connect(tag: &str, env: &[(&str, &str)]) -> (RrdTest, RrdClient, u64, E2eRoot) {
+struct Booted {
+    rrd: RrdTest,
+    obs: RrdClient,
+    task: u64,
+    _root: E2eRoot,
+}
+
+fn boot_connect(tag: &str, env: &[(&str, &str)]) -> Booted {
     let bin = rr3_build_module_bin("rr3-connect");
     let root = E2eRoot::rr3_new("connect", tag);
     let mod_dir = root.dir.join("modules").join("rr3-connect");
@@ -88,8 +94,13 @@ fn boot_connect(tag: &str, env: &[(&str, &str)]) -> (RrdTest, RrdClient, u64, E2
     rrd.rr3_wait_log("装配单已加载: ");
     rrd.rr3_wait_log("spawn rr3-connect pid=");
     rrd.rr3_wait_log("rr3-connect → running");
-    let (obs, obs_task) = rr3_connect_observer(&mut rrd);
-    (rrd, obs, obs_task, root)
+    let (obs, task) = rr3_connect_observer(&mut rrd);
+    Booted {
+        rrd,
+        obs,
+        task,
+        _root: root,
+    }
 }
 
 /// ① net/link 周期流：首拍基线（up/ssid/rssi 原样透传）+ seq 严格递增。
@@ -165,8 +176,12 @@ fn session_close_err(obs: &mut RrdClient, obs_task: u64) {
 #[test]
 fn connect_up_end_end() {
     // ---------- 夹具 + boot：sim 缺省在线（不注入 UP 键，钉缺省语义） ----------
-    let (mut rrd, mut obs, obs_task, _root) =
-        boot_connect("conn-up", &[("RR3_HAL_BACKEND", "sim")]);
+    let Booted {
+        mut rrd,
+        mut obs,
+        task: obs_task,
+        _root,
+    } = boot_connect("conn-up", &[("RR3_HAL_BACKEND", "sim")]);
     let reg = rrd.rr3_wait_log("注册 rr3-connect task=");
     let conn_task = rr3_field_from_log(&reg, "task=");
 
@@ -183,7 +198,12 @@ fn connect_up_end_end() {
 #[test]
 fn connect_down_end_end() {
     // ---------- 夹具 + boot：env 注入断链场景 ----------
-    let (mut rrd, mut obs, obs_task, _root) = boot_connect(
+    let Booted {
+        mut rrd,
+        mut obs,
+        task: obs_task,
+        _root,
+    } = boot_connect(
         "conn-down",
         &[("RR3_HAL_BACKEND", "sim"), ("RR3_HAL_SIM_LINK_UP", "0")],
     );

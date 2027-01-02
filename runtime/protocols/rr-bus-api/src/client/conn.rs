@@ -185,13 +185,10 @@ impl Rr3Inner {
         }
     }
 
-    // 64 位目标上 u64::from(u64) 是恒等转换，clippy 会报 useless_conversion；
-    // 32 位（xtensa espidf，AtomicCounter=AtomicU32）上它是必需的出界面对齐。
-    #[allow(clippy::useless_conversion)]
     fn rr3_next_id(&self) -> u64 {
         // 32 位目标（xtensa espidf）计数器退 AtomicU32，出界面对齐协议 u64——
         // 转换必须在本层做，调用方拿到的永远是宽口径。
-        u64::from(self.next_id.fetch_add(1, Ordering::Relaxed)) + 1
+        rr3_cnt_u64(self.next_id.fetch_add(1, Ordering::Relaxed)) + 1
     }
 
     /// 计数快照（心跳线程每拍取一次）：本拍增量计算与成功后水位推进共用同一基准。
@@ -228,10 +225,21 @@ impl Rr3Inner {
         }
     }
 
-    #[allow(clippy::useless_conversion)] // 同上：32 位目标必需
     pub(super) fn rr3_task(&self) -> u64 {
-        u64::from(self.task.load(Ordering::Relaxed))
+        rr3_cnt_u64(self.task.load(Ordering::Relaxed))
     }
+}
+
+/// 计数器型 → 协议宽口径 u64：64 位恒等，32 位显式加宽（消除跨目标 lint 豁免）。
+#[cfg(target_pointer_width = "64")]
+fn rr3_cnt_u64(v: u64) -> u64 {
+    v
+}
+
+/// 32 位目标计数器为 AtomicU32，出界面对齐协议 u64。
+#[cfg(not(target_pointer_width = "64"))]
+fn rr3_cnt_u64(v: u32) -> u64 {
+    u64::from(v)
 }
 
 /// 总线端点裁决：`RR3_BUS_PATH` 未设走缺省端点；坏值点名拒（不静默回落缺省总线）。

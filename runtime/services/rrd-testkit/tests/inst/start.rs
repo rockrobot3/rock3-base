@@ -48,17 +48,17 @@ impl RrdTest {
         // 基-23：与 rr3_spawn_with_overlay 同一条缺格跳过装配门口径（它不走 overlay 形参、
         // 直接铺 rr3_spawn_inner，所以单独补装配面——两个入口都不许裸起）。
         let (profile, fixture_root) = rr3_listen_profile(&socket);
-        let mut me = RrdTest::rr3_spawn_inner(
-            &socket,
-            None,
-            &socket,
-            None,
-            tick_ms,
-            &[],
-            None,
-            Some(&profile),
-            envs,
-        );
+        let mut me = RrdTest::rr3_spawn_inner(&RrdSpawn {
+            socket: &socket,
+            cwd: None,
+            socket_arg: &socket,
+            overlay: None,
+            watchdog_tick_ms: tick_ms,
+            boot_manifests: &[],
+            boot_role: None,
+            boot_profile: Some(&profile),
+            extra_env: envs,
+        });
         me.fixture_root = Some(fixture_root);
         me
     }
@@ -75,17 +75,17 @@ impl RrdTest {
             "rr3-no-such-manifest-{}-{tag}.toml",
             std::process::id()
         ));
-        RrdTest::rr3_spawn_inner(
-            &socket,
-            None,
-            &socket,
-            None,
-            RR3_QUIET_WATCHDOG_TICK_MS,
-            &[stub.as_path()],
-            None,
-            None,
-            &[],
-        )
+        RrdTest::rr3_spawn_inner(&RrdSpawn {
+            socket: &socket,
+            cwd: None,
+            socket_arg: &socket,
+            overlay: None,
+            watchdog_tick_ms: RR3_QUIET_WATCHDOG_TICK_MS,
+            boot_manifests: &[stub.as_path()],
+            boot_role: None,
+            boot_profile: None,
+            extra_env: &[],
+        })
     }
 
     /// watchdog 线级用例的唯一入口。**没有默认值**是刻意的：到期判死必须是用例自己声明的
@@ -129,17 +129,17 @@ impl RrdTest {
         envs: &[(&str, &str)],
     ) -> RrdTest {
         let socket = rr3_test_sock(tag);
-        RrdTest::rr3_spawn_inner(
-            &socket,
-            None,
-            &socket,
-            Some(Path::new(RR3_OVERLAY_PATH)),
-            tick_ms,
-            manifests,
-            Some(boot_role),
-            None,
-            envs,
-        )
+        RrdTest::rr3_spawn_inner(&RrdSpawn {
+            socket: &socket,
+            cwd: None,
+            socket_arg: &socket,
+            overlay: Some(Path::new(RR3_OVERLAY_PATH)),
+            watchdog_tick_ms: tick_ms,
+            boot_manifests: manifests,
+            boot_role: Some(boot_role),
+            boot_profile: None,
+            extra_env: envs,
+        })
     }
 
     /// 装配单正门的起法（0.0.2 D2/T3）：`profile` 原样进 `--profile`。**tick 必传**
@@ -159,16 +159,16 @@ impl RrdTest {
         envs: &[(&str, &str)],
     ) -> RrdTest {
         let socket = rr3_test_sock(tag);
-        RrdTest::rr3_spawn_inner(
-            &socket,
-            None,
-            &socket,
-            None,
-            tick_ms,
-            &[],
-            None,
-            Some(profile),
-            envs,
-        )
+        RrdTest::rr3_spawn_inner(&RrdSpawn {
+            socket: &socket,
+            cwd: None,
+            socket_arg: &socket,
+            overlay: None,
+            watchdog_tick_ms: tick_ms,
+            boot_manifests: &[],
+            boot_role: None,
+            boot_profile: Some(profile),
+            extra_env: envs,
+        })
     }
 }
