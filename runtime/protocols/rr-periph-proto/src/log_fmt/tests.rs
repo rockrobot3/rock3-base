@@ -51,3 +51,13 @@ fn level_filter_contract() {
     assert_eq!(rr3_level_min(Some("bogus")), "INFO");
     assert_eq!(rr3_level_min(None), "INFO");
 }
+
+#[test]
+fn long_message_kept_redacted() {
+    let long = format!("prefix token=abc {} tail", "x".repeat(600));
+    let line = rr3_log_line("+0.000s", "INFO", "periph", "deadbeef", &long);
+    assert!(line.starts_with("+0.000s INFO component=periph boot=deadbeef "));
+    assert!(line.ends_with(" tail"), "长消息不得丢弃尾部: {line}");
+    assert!(line.len() > 600);
+    assert!(!line.contains("token=abc"), "长消息仍须脱敏");
+}
