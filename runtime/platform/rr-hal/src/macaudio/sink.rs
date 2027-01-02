@@ -47,15 +47,13 @@ unsafe extern "C" fn rr3_mac_output_cb(
 /// 从 deque 取满一块（不足补零=静音拍），唤醒 write。
 fn rr3_mac_fill_out(shared: &SinkShared, dst: *mut i16, cap_samples: usize) {
     let mut state = rr3_mac_lock(&shared.state);
+    // SAFETY：dst 由队列 buffer 保证指向 cap_samples 个可写 i16，切片不越界。
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, cap_samples) };
     let n = state.deque.len().min(cap_samples);
     for (i, s) in state.deque.drain(..n).enumerate() {
-        // SAFETY：dst 指向 cap_samples 个 i16 的可写区，i < n ≤ cap_samples。
-        unsafe { *dst.add(i) = s };
+        out[i] = s;
     }
-    if n < cap_samples {
-        // SAFETY：dst.add(n) 起还剩 cap_samples-n 个可写 i16，区间不越界。
-        unsafe { ptr::write_bytes(dst.add(n), 0, cap_samples - n) };
-    }
+    out[n..].fill(0);
     shared.cv.notify_all();
 }
 
@@ -98,9 +96,9 @@ fn rr3_mac_new_output(
     shared: *mut SinkShared,
 ) -> Result<AudioQueueRef, Rr3HalError> {
     let mut aq: AudioQueueRef = ptr::null_mut();
-    // SAFETY：同拾音 open
+    // SAFETY：同拾音 open；失败时回调未注册，shared 由本处独占回收一次。
     let status = unsafe {
-        AudioQueueNewOutput(
+        let st = AudioQueueNewOutput(
             asbd,
             rr3_mac_output_cb,
             shared as *mut core::ffi::c_void,
@@ -108,12 +106,13 @@ fn rr3_mac_new_output(
             ptr::null_mut(),
             0,
             &mut aq,
-        )
+        );
+        if st != 0 {
+            drop(Box::from_raw(shared));
+        }
+        st
     };
     if status != 0 {
-        // SAFETY：队列创建失败，回调从未注册；shared 由 Box::into_raw 产出且
-        // 此前无其它持有者，此处回收一次。
-        unsafe { drop(Box::from_raw(shared)) };
         return Err(rr3_mac_status_err("AudioQueueNewOutput", status));
     }
     Ok(aq)
@@ -209,16 +208,18 @@ impl Rr3MacAudioSink {
 /// 分配并预入队一块回放 buffer（先清零，首拍静音而非垃圾）。
 fn rr3_mac_out_buf(aq: AudioQueueRef) -> Result<(), Rr3HalError> {
     let mut buf: AudioQueueBufferRef = ptr::null_mut();
-    // SAFETY：aq 为 NewOutput 出参合法句柄
-    let status = unsafe { AudioQueueAllocateBuffer(aq, MAC_OUT_BUF_BYTES, &mut buf) };
+    // SAFETY：aq 为 NewOutput 出参合法句柄；成功分配的 buf 容量恰为
+    // MAC_OUT_BUF_BYTES，清零区间不越界。
+    let status = unsafe {
+        let st = AudioQueueAllocateBuffer(aq, MAC_OUT_BUF_BYTES, &mut buf);
+        if st == 0 {
+            ptr::write_bytes((*buf).m_audio_data, 0, MAC_OUT_BUF_BYTES as usize);
+            (*buf).m_audio_data_byte_size = MAC_OUT_BUF_BYTES;
+        }
+        st
+    };
     if status != 0 {
         return Err(rr3_mac_status_err("AudioQueueAllocateBuffer", status));
-    }
-    // SAFETY：buf 由 AudioQueueAllocateBuffer 分配，容量恰为 MAC_OUT_BUF_BYTES；
-    // m_audio_data 指向该容量区间，清零区间不越界。
-    unsafe {
-        ptr::write_bytes((*buf).m_audio_data, 0, MAC_OUT_BUF_BYTES as usize);
-        (*buf).m_audio_data_byte_size = MAC_OUT_BUF_BYTES;
     }
     rr3_mac_enq(aq, buf)
 }

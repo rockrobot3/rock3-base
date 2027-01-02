@@ -249,15 +249,17 @@ impl Rr3MacAudioSource {
 /// 分配并预入队一块拾音 buffer（byte_size 置满容量 = 请求整块收满）。
 fn rr3_mac_prime_in_buf(aq: AudioQueueRef) -> Result<(), Rr3HalError> {
     let mut buf: AudioQueueBufferRef = ptr::null_mut();
-    // SAFETY：aq 为 NewInput 出参合法句柄，buf 为本地出参
-    let status = unsafe { AudioQueueAllocateBuffer(aq, MAC_IN_BUF_BYTES, &mut buf) };
+    // SAFETY：aq 为 NewInput 出参合法句柄；成功分配的 buf 容量恰为
+    // MAC_IN_BUF_BYTES，只写 byte_size 字段不越过分配区间。
+    let status = unsafe {
+        let st = AudioQueueAllocateBuffer(aq, MAC_IN_BUF_BYTES, &mut buf);
+        if st == 0 {
+            (*buf).m_audio_data_byte_size = MAC_IN_BUF_BYTES;
+        }
+        st
+    };
     if status != 0 {
         return Err(rr3_mac_status_err("AudioQueueAllocateBuffer", status));
-    }
-    // SAFETY：buf 由 AudioQueueAllocateBuffer 分配，容量恰为 MAC_IN_BUF_BYTES；
-    // 只写 byte_size 字段，不越过分配区间。
-    unsafe {
-        (*buf).m_audio_data_byte_size = MAC_IN_BUF_BYTES;
     }
     rr3_mac_enq(aq, buf)
 }

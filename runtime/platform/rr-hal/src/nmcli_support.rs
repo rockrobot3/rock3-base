@@ -65,9 +65,11 @@ pub(crate) fn rr3_nm_field<'a>(out: &'a str, key: &str) -> Option<&'a str> {
 fn rr3_nm_nonblock(pipe: &impl std::os::fd::AsRawFd) {
     // SAFETY：pipe 在其生命周期内给出有效 raw fd；F_GETFL/F_SETFL 不带指针参数，
     // 失败只是拿不到/设不上非阻塞位，下面的有界读循环仍按 deadline 收敛。
-    let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
-    if flags >= 0 {
-        unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
+    unsafe {
+        let f = libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL);
+        if f >= 0 {
+            libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, f | libc::O_NONBLOCK);
+        }
     }
 }
 
