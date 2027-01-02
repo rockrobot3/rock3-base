@@ -135,12 +135,19 @@ fn rr3_parse_data<'a>(it: &mut impl Iterator<Item = &'a str>) -> Result<Rr3OtaRe
     let (Some(seq_s), Some(hex), None) = (it.next(), it.next(), it.next()) else {
         return Err("ota DATA 须为 DATA <seq> <hex>".into());
     };
-    let seq = rr3_parse_dec(seq_s, "seq")? as u32;
+    let seq = rr3_parse_seq(seq_s)?;
     let data = rr3_hex_decode(hex)?;
     if data.len() > RR3_OTA_CHUNK {
         return Err(format!("ota 单片超限: {}B > {RR3_OTA_CHUNK}B", data.len()));
     }
     Ok(Rr3OtaReq::Data { seq, data })
+}
+
+/// DATA 序号解析：直接按 u32 域收（不经 usize 截断——`4294967296` 截成 0
+/// 会被接收状态机当成首片接收，是坏值 fail-open）。
+fn rr3_parse_seq(s: &str) -> Result<u32, String> {
+    s.parse::<u32>()
+        .map_err(|_| format!("ota seq 非法十进制（u32 域）: {s}"))
 }
 
 fn rr3_parse_bare<'a>(
@@ -316,6 +323,7 @@ mod tests {
             "OTA DATA 1 abc",
             "OTA DATA 1 zz",
             "OTA DATA x 00",
+            "OTA DATA 4294967296 00",
             "OTA END extra",
         ] {
             assert!(rr3_ota_parse(bad).is_err(), "应拒: {bad}");
