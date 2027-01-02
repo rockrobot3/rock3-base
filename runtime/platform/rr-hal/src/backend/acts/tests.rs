@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! backend acts 选择面单测（自 acts.rs 内联迁出，覆盖率扫面排除测试面）。
 
+#![cfg(any(target_os = "linux", target_os = "macos"))]
+
 use super::*;
 use crate::descriptor::Rr3HalBindings;
 
@@ -45,6 +47,7 @@ fn periph_defaults_resolve_without_env() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn gpio_line_whitelist_only() {
     let b = Rr3HalBindings {
