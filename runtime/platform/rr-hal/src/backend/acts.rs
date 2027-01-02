@@ -196,7 +196,7 @@ fn rr3_gpio_linux(role: &str) -> (Box<dyn Rr3GpioOut>, &'static str) {
 
 /// role 白名单到线偏移：白名单外 = 无键无绑定（fail-closed）。
 #[cfg(target_os = "linux")]
-fn rr3_gpio_line(b: &crate::descriptor::Rr3HalBindings, role: &str) -> Option<u32> {
+pub(super) fn rr3_gpio_line(b: &crate::descriptor::Rr3HalBindings, role: &str) -> Option<u32> {
     let lines: [(&str, Option<u32>); 2] = [("led", b.gpio_led_line), ("relay", b.gpio_relay_line)];
     // 白名单外：无键无绑定，fail-closed
     lines
@@ -259,7 +259,7 @@ fn rr3_display_linux() -> (Box<dyn crate::Rr3Display>, &'static str) {
 /// 显示面两路绑定的取档（纯策略在数据上一条判据）：
 /// `(i2c_bus, oled_addr)` 齐备 → SSD1306；否则 `spi_device` → MAX7219；都缺 → None。
 #[cfg(target_os = "linux")]
-fn rr3_display_pick(
+pub(super) fn rr3_display_pick(
     b: &crate::descriptor::Rr3HalBindings,
 ) -> Option<(Box<dyn crate::Rr3Display>, &'static str)> {
     let oled = match (b.i2c_bus, b.oled_addr) {

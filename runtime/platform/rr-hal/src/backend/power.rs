@@ -10,7 +10,9 @@ use super::*;
 /// 电源面分流校准参数：两键齐备才给 `Some`；只给一半时点名（电流面保持
 /// 不可信——不拿半个配置去校准，"没校过"与"没在充"不许混）。
 #[cfg(target_os = "linux")]
-fn rr3_ina_cal(b: &crate::descriptor::Rr3HalBindings) -> Option<crate::linux_power::Rr3InaCal> {
+pub(super) fn rr3_ina_cal(
+    b: &crate::descriptor::Rr3HalBindings,
+) -> Option<crate::linux_power::Rr3InaCal> {
     match (b.ina219_shunt_mohm, b.ina219_ilsb_ua) {
         (Some(r_mohm), Some(i_lsb_ua)) => Some(crate::linux_power::Rr3InaCal { r_mohm, i_lsb_ua }),
         (None, None) => None,
