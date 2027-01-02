@@ -13,6 +13,14 @@
 use super::super::*;
 use std::process::{Command, Output};
 
+/// OTA 契约 TOML 头部形制判据：schema_version=1 且 schema 词匹配（目标表/源表共用）。
+pub(super) fn rr3_ota_schema_ok(root: &toml::Value, schema: &str) -> bool {
+    (
+        root.get("schema_version").and_then(toml::Value::as_integer),
+        root.get("schema").and_then(toml::Value::as_str),
+    ) == (Some(1), Some(schema))
+}
+
 mod check;
 mod factory;
 mod index;

@@ -182,19 +182,13 @@ fn rr3_pub_gate(
 /// 判定与扇出在**同一把锁内**：查活与投递之间没有"刚查完就换代"的窗口。
 fn rr3_pub_forward(ctx: &Rr3ConnCtx, me: &Rr3Peer, body: &[u8], topic: &str) -> bool {
     let payload = rr3_body_encode(Rr3PayloadType::Event, body);
-    let frame = Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            timestamp_ns: rr3_now_ns(),
-            src_task: me.task,
-            dst_task: rr_bus::RR3_BROADCAST_DST_TASK,
-            payload_len: payload.len() as u32,
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    };
+    let header = Rr3Header::rr3_hdr_send(
+        rr3_now_ns(),
+        me.task,
+        rr_bus::RR3_BROADCAST_DST_TASK,
+        &payload,
+    );
+    let frame = Rr3Frame { header, payload };
     // 排除项是发布者自己：模块不该收到自己发出的广播（`rr3_reg_fanout` 只按 task 排除，
     // 不看帧的 dst，见该函数文档）。
     // 帧**按值交出**：扇出把它包成一份共享体（`Rr3FanFrame`），每连接只加引用计数，

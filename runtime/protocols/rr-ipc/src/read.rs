@@ -111,6 +111,31 @@ pub fn rr3_open_regular(path: &Path) -> Result<File, Error> {
     Ok(f)
 }
 
+/// 路径形制检查结果（不跟随符号链接）：缺省/真目录/符号链接/其他形制。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rr3DirKind {
+    Missing,
+    Dir,
+    Symlink,
+    Other,
+}
+
+/// 目录形制检查（symlink_metadata 单次判形，不跟符号链接）：rrd 轴档案目录与
+/// 面板 secrets 目录共用同一判据，防跟链写到他处。
+pub fn rr3_dir_kind(dir: &Path) -> Rr3DirKind {
+    let Ok(md) = std::fs::symlink_metadata(dir) else {
+        return Rr3DirKind::Missing;
+    };
+    let ft = md.file_type();
+    if ft.is_symlink() {
+        return Rr3DirKind::Symlink;
+    }
+    if ft.is_dir() {
+        return Rr3DirKind::Dir;
+    }
+    Rr3DirKind::Other
+}
+
 /// 形制拒的统一错误（InvalidData，点名路径）。
 fn rr3_not_file(path: &Path) -> Error {
     Error::new(

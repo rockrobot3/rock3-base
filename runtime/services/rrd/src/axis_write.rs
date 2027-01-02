@@ -127,19 +127,15 @@ fn rr3_aw_layout(cfg: &Rr3AxisWriteArgs) -> Result<(BTreeSet<String>, PathBuf, S
 
 /// 轴档案目录形制门：已存在须为真目录且非符号链接（不跟链把档案写进目标目录）。
 fn rr3_aw_dir_chk(dir: &Path) -> Result<(), String> {
-    let Ok(md) = std::fs::symlink_metadata(dir) else {
-        return Ok(());
-    };
-    let ft = md.file_type();
-    if ft.is_symlink() {
-        return Err(format!(
+    use rr_ipc::read::{rr3_dir_kind, Rr3DirKind};
+    match rr3_dir_kind(dir) {
+        Rr3DirKind::Missing | Rr3DirKind::Dir => Ok(()),
+        Rr3DirKind::Symlink => Err(format!(
             "轴档案目录 {} 是符号链接（拒绝跟随）",
             dir.display()
-        ));
+        )),
+        Rr3DirKind::Other => Err(format!("轴档案路径 {} 不是目录", dir.display())),
     }
-    ft.is_dir()
-        .then_some(())
-        .ok_or_else(|| format!("轴档案路径 {} 不是目录", dir.display()))
 }
 
 /// 装配单读入并解析（路径绝对化后读文本）。

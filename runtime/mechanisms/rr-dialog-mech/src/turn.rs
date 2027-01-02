@@ -34,6 +34,37 @@ pub struct Rr3TurnRecord {
 
 type Rr3Transition = (Rr3TurnState, Rr3TurnEvent, Rr3TurnState, Rr3Stage);
 
+impl Rr3TurnRecord {
+    /// 错误码词名（无错回 `-`）：宿主/板侧记录行共用渲染单点。
+    pub fn rr3_error_name(&self) -> &'static str {
+        self.error.map_or("-", Rr3ErrorCode::name)
+    }
+
+    /// 取消原因词名（未取消回 `-`）：宿主/板侧记录行共用渲染单点。
+    pub fn rr3_cancel_name(&self) -> &'static str {
+        self.cancel.map_or("-", Rr3CancelReason::name)
+    }
+}
+
+/// 记录行展示适配器（宿主/板侧日志行共用文案单点，no_std 零堆）。
+pub struct Rr3TurnRecordFmt<'a>(pub &'a Rr3TurnRecord);
+
+impl core::fmt::Display for Rr3TurnRecordFmt<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let r = self.0;
+        write!(
+            f,
+            "state={} stage={} attempts={} error={} cancel={} elapsed_ms={}",
+            r.state.name(),
+            r.stage.name(),
+            r.attempts,
+            r.rr3_error_name(),
+            r.rr3_cancel_name(),
+            r.elapsed_ms
+        )
+    }
+}
+
 const TRANSITIONS: [Rr3Transition; 10] = [
     (
         Rr3TurnState::Idle,

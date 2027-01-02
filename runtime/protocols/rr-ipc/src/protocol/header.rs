@@ -214,6 +214,21 @@ impl Rr3Header {
         }
     }
 
+    /// 直连 SEND 头（flags/trace=0）：载荷长与 CRC 从 payload 实算，出站帧
+    /// 构造单点（rrd 应答/广播、面板 ctl、rr3-ctl、sim 观察者共用）。
+    pub fn rr3_hdr_send(timestamp_ns: u64, src_task: u64, dst_task: u64, payload: &[u8]) -> Self {
+        Self {
+            opcode: opcode::SEND,
+            flags: 0,
+            trace_id: 0,
+            timestamp_ns,
+            src_task,
+            dst_task,
+            payload_len: payload.len() as u32,
+            payload_crc32: rr3_crc32(payload),
+        }
+    }
+
     /// 解析 128 字节头（小端）。IPC-T-001/002/010。**不校验 CRC**（此处的入参只有
     /// 头，CRC 覆盖载荷）——校验点在拿到 payload 的调用方（见 [`rr3_crc32`]）。
     pub fn from_bytes(buf: &[u8]) -> Result<Self, Rr3HdrError> {

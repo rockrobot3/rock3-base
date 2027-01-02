@@ -94,19 +94,8 @@ fn rr3_write_bytes(guard: &mut UnixStream, frame: &Rr3Frame) -> (Result<(), Stri
 /// 出向帧头的 opcode/flags/trace/src/CRC 唯一组装点。
 pub(crate) fn rr3_out_frame(ty: Rr3PayloadType, dst_task: u64, body: &[u8]) -> Rr3Frame {
     let payload = rr3_body_encode(ty, body);
-    Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            timestamp_ns: rr3_now_ns(),
-            src_task: RR3_TASK_RRD,
-            dst_task,
-            payload_len: payload.len() as u32,
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    }
+    let header = Rr3Header::rr3_hdr_send(rr3_now_ns(), RR3_TASK_RRD, dst_task, &payload);
+    Rr3Frame { header, payload }
 }
 
 /// 成功/失败应答的两个写法（合起来只有一处构造帧）。

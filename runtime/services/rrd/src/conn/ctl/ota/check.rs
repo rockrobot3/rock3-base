@@ -16,7 +16,7 @@ use rr_ipc::Rr3StatusCode;
 use serde_json::{json, Value};
 
 use super::trust::Rr3OtaTrust;
-use super::{rr3_ota_err, rr3_ota_spawn, rr3_ota_url_host, Rr3OtaRes};
+use super::{rr3_ota_err, rr3_ota_schema_ok, rr3_ota_spawn, rr3_ota_url_host, Rr3OtaRes};
 use crate::rr3_log;
 
 const RR3_CHECK_KEYS: [&str; 2] = ["channel", "index_url"];
@@ -130,11 +130,7 @@ fn rr3_pick_or_env(
 fn rr3_target_pick(text: &str, machine: &str) -> Result<Rr3CheckTarget, String> {
     let root: toml::Value =
         toml::from_str(text).map_err(|e| format!("ota-targets.toml 解析失败：{e}"))?;
-    let shape = (
-        root.get("schema_version").and_then(toml::Value::as_integer),
-        root.get("schema").and_then(toml::Value::as_str),
-    ) == (Some(1), Some("ota-targets"));
-    if !shape {
+    if !rr3_ota_schema_ok(&root, "ota-targets") {
         return Err("ota-targets.toml schema_version/schema 不符".to_string());
     }
     let rows = root
