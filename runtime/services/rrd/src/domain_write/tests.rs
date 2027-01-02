@@ -63,6 +63,10 @@ fn parse_rej_bad_closed() {
             json!({"target":"axis","name":"x","key":"current_ceil_ma","value":0}),
             "正整数",
         ),
+        (
+            json!({"target":"domain","name":"x","key":"severe_mv","value":4200,"expect":4200}),
+            "未知参数键",
+        ),
     ] {
         let (code, msg) = rr3_write_parse(&v).expect_err("坏形状必须拒");
         assert_eq!(code, Rr3StatusCode::Invalid, "{v}");

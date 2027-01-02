@@ -41,9 +41,33 @@ pub struct Rr3DomainWriteParams {
     pub expected: Option<Value>,
 }
 
+/// 写口参数键白名单（形状封闭，与 ctl 各臂同一口径）：未知键即拒。`expected`
+/// 拼错若被静默忽略，CAS 保护会无声失效（fail-open）；`evidence`/`confirm` 拼错
+/// 虽会被下游必填门挡住，点名未知键仍比"缺必填"更直接。
+const RR3_WRITE_KEYS: [&str; 7] = [
+    "target", "name", "key", "value", "evidence", "confirm", "expected",
+];
+
+/// 参数对象与键白名单门：非对象/未知键逐条点名拒。
+fn rr3_write_keys(params: &Value) -> Result<(), (Rr3StatusCode, String)> {
+    let invalid = |msg: String| (Rr3StatusCode::Invalid, msg);
+    let Some(obj) = params.as_object() else {
+        return Err(invalid("写口 params 须为 JSON 对象".to_string()));
+    };
+    obj.keys()
+        .find(|k| !RR3_WRITE_KEYS.contains(&k.as_str()))
+        .map_or(Ok(()), |k| {
+            Err(invalid(format!(
+                "写口未知参数键 {k}（在册：{}）",
+                RR3_WRITE_KEYS.join("/")
+            )))
+        })
+}
+
 /// params 拆包＋形状核（跨平台纯函数）。confirm 门不在本层（它是权限语义，
 /// 归 execute 的门序；parse 只裁"形状合不合法"）。错误码全 Invalid（参数形状病）。
 pub fn rr3_write_parse(params: &Value) -> Result<Rr3DomainWriteParams, (Rr3StatusCode, String)> {
+    rr3_write_keys(params)?;
     let (target, name, key) = rr3_write_head(params)?;
     let value = rr3_write_value(params, target, &key)?;
     let expected = rr3_write_expected(params, &value, &key)?;
