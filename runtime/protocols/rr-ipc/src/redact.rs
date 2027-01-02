@@ -23,25 +23,33 @@ fn rr3_redact_sep(tok: &str, p: usize) -> Option<(usize, bool)> {
     Some((tok.len() - tail.len(), tail.starts_with('"')))
 }
 
-/// 值尾（不含）：带引号到闭引号后；裸值到分隔字节或 token 尾。
+/// 值尾（不含）：带引号到闭引号后（认 `\"`/`\\` 转义，值内含转义引号不得提前收尾漏遮）；
+/// 裸值到分隔字节或 token 尾。
 fn rr3_redact_vend(tok: &str, start: usize, quoted: bool) -> usize {
     let b = tok.as_bytes();
     let body = start + usize::from(quoted);
-    let stop = b[body..]
-        .iter()
-        .position(|c| {
-            if quoted {
-                *c == b'"'
-            } else {
-                RR3_REDACT_STOP.contains(c)
-            }
-        })
-        .map_or(b.len(), |n| body + n);
-    if quoted && stop < b.len() {
-        stop + 1
-    } else {
-        stop
+    if quoted {
+        return rr3_quote_end(b, body);
     }
+    b[body..]
+        .iter()
+        .position(|c| RR3_REDACT_STOP.contains(c))
+        .map_or(b.len(), |n| body + n)
+}
+
+/// 带引号值的闭引号之后：`\` 转义下一字节，未闭合则到 token 尾。
+fn rr3_quote_end(b: &[u8], body: usize) -> usize {
+    let mut esc = false;
+    for (i, &c) in b[body..].iter().enumerate() {
+        if esc {
+            esc = false;
+        } else if c == b'\\' {
+            esc = true;
+        } else if c == b'"' {
+            return body + i + 1;
+        }
+    }
+    b.len()
 }
 
 fn rr3_redact_tok(tok: &str) -> String {
@@ -151,6 +159,19 @@ mod tests {
         assert_eq!(
             rr3_redact_secrets("\"password\" : \"x\""),
             "\"password\" : ***"
+        );
+    }
+
+    /// 带引号值内的转义引号/反斜杠不得让脱敏提前收尾漏出密钥尾段。
+    #[test]
+    fn redact_quoted_escape() {
+        assert_eq!(
+            rr3_redact_secrets("{\"token\":\"ab\\\"cd\",\"ok\":1}"),
+            "{\"token\":***,\"ok\":1}"
+        );
+        assert_eq!(
+            rr3_redact_secrets("{\"token\":\"ab\\\\\",\"ok\":1}"),
+            "{\"token\":***,\"ok\":1}"
         );
     }
 }
