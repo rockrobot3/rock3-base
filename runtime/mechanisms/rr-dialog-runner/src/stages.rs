@@ -35,6 +35,14 @@ pub(crate) struct Rr3Args<'a> {
     pub(crate) trace: u64,
 }
 
+/// 阶段函数共享上下文：端口/轮次/取消/运行态四件套合并传参，避免长参数表跨件重复。
+pub(crate) struct Rr3StageIo<'a, P: Rr3TurnPorts> {
+    pub(crate) ports: &'a mut P,
+    pub(crate) turn: &'a mut Rr3Turn,
+    pub(crate) cancel: &'a Rr3CancelToken,
+    pub(crate) ctx: &'a mut Rr3Ctx,
+}
+
 pub(crate) fn rr3_body<P: Rr3TurnPorts>(
     ports: &mut P,
     args: &Rr3Args<'_>,
@@ -43,64 +51,63 @@ pub(crate) fn rr3_body<P: Rr3TurnPorts>(
     ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     rr3_open(ports, turn, cancel)?;
-    rr3_stage_asr_input(ports, args, turn, cancel, ctx)?;
-    rr3_stage_think(ports, args.caps, args.plan, turn, cancel, ctx)?;
-    rr3_stage_speak(ports, args.plan, turn, cancel, args.trace, ctx)?;
-    crate::finish::rr3_stage_act(ports, args.caps, args.plan, turn, cancel, ctx)?;
-    crate::finish::rr3_stage_verify(ports, args.plan, turn, cancel, args.trace, ctx)
+    let mut io = Rr3StageIo {
+        ports,
+        turn,
+        cancel,
+        ctx,
+    };
+    rr3_stage_asr_input(&mut io, args)?;
+    rr3_stage_think(&mut io, args.caps, args.plan)?;
+    rr3_stage_speak(&mut io, args.plan, args.trace)?;
+    crate::finish::rr3_stage_act(&mut io, args.caps, args.plan)?;
+    crate::finish::rr3_stage_verify(&mut io, args.plan, args.trace)
 }
 
 /// 文本输入轮直接跳过 ASR 端口（用户已给文本）；语音轮走原 ASR 阶段。
 fn rr3_stage_asr_input<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     args: &Rr3Args<'_>,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     if let Some(text) = args.text {
-        rr3_emit_plan(ports, Rr3Stage::Asr, Rr3Plan::Skipped);
-        ctx.text = String::from(text);
-        return rr3_feed(ports, turn, cancel, Rr3TurnEvent::AsrDone);
+        rr3_emit_plan(io.ports, Rr3Stage::Asr, Rr3Plan::Skipped);
+        io.ctx.text = String::from(text);
+        return rr3_feed(io.ports, io.turn, io.cancel, Rr3TurnEvent::AsrDone);
     }
-    rr3_stage_asr(ports, args.plan, turn, cancel, args.pcm, ctx)
+    rr3_stage_asr(io, args.plan, args.pcm)
 }
 
 fn rr3_stage_asr<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     plan: &Rr3StagePlan,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
     pcm: &[u8],
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     match plan.asr {
-        Rr3Plan::Run => rr3_asr_run(ports, turn, cancel, pcm, ctx)?,
+        Rr3Plan::Run => rr3_asr_run(io, pcm)?,
         other => {
-            rr3_emit_plan(ports, Rr3Stage::Asr, other);
-            ctx.text = String::new();
+            rr3_emit_plan(io.ports, Rr3Stage::Asr, other);
+            io.ctx.text = String::new();
         }
     }
-    rr3_feed(ports, turn, cancel, Rr3TurnEvent::AsrDone)
+    rr3_feed(io.ports, io.turn, io.cancel, Rr3TurnEvent::AsrDone)
 }
 
 #[cfg(feature = "cloud")]
-fn rr3_asr_run<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    pcm: &[u8],
-    ctx: &mut Rr3Ctx,
-) -> Result<(), Rr3Stop> {
+fn rr3_asr_run<P: Rr3TurnPorts>(io: &mut Rr3StageIo<'_, P>, pcm: &[u8]) -> Result<(), Rr3Stop> {
     let stage = Rr3Stage::Asr;
-    ports.emit(Rr3RunEvent::StageStart(stage));
-    let text = rr3_drive(turn, ports, cancel, stage, true, |p, b| {
-        p.asr(pcm, b, cancel)
+    io.ports.emit(Rr3RunEvent::StageStart(stage));
+    let text = rr3_drive(io.turn, io.ports, io.cancel, stage, true, |p, b| {
+        p.asr(pcm, b, io.cancel)
     })?;
     if text.is_empty() {
-        return Err(rr3_fail_now(ports, turn, stage, Rr3ErrorCode::NoSpeech));
+        return Err(rr3_fail_now(
+            io.ports,
+            io.turn,
+            stage,
+            Rr3ErrorCode::NoSpeech,
+        ));
     }
-    ctx.text = text;
+    io.ctx.text = text;
     Ok(())
 }
 
@@ -118,39 +125,31 @@ fn rr3_asr_run<P: Rr3TurnPorts>(
 }
 
 fn rr3_stage_think<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     caps: &Rr3TurnCaps,
     plan: &Rr3StagePlan,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     match plan.intent {
-        Rr3Plan::Run => rr3_intent_run(ports, turn, cancel, ctx)?,
+        Rr3Plan::Run => rr3_intent_run(io)?,
         other => {
-            rr3_emit_plan(ports, Rr3Stage::Intent, other);
-            ctx.acts = Rr3ActSet::empty();
+            rr3_emit_plan(io.ports, Rr3Stage::Intent, other);
+            io.ctx.acts = Rr3ActSet::empty();
         }
     }
     if caps.action_phase == Rr3ActionPhase::Intent {
-        rr3_actions(ports, caps.action_phase, plan, turn, cancel, ctx)?;
+        rr3_actions(io, caps.action_phase, plan)?;
     }
-    rr3_llm_stage(ports, plan, turn, cancel, ctx)?;
-    rr3_feed(ports, turn, cancel, Rr3TurnEvent::IntentDone)
+    rr3_llm_stage(io, plan)?;
+    rr3_feed(io.ports, io.turn, io.cancel, Rr3TurnEvent::IntentDone)
 }
 
 #[cfg(feature = "cloud")]
-fn rr3_intent_run<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
-) -> Result<(), Rr3Stop> {
+fn rr3_intent_run<P: Rr3TurnPorts>(io: &mut Rr3StageIo<'_, P>) -> Result<(), Rr3Stop> {
     let stage = Rr3Stage::Intent;
-    ports.emit(Rr3RunEvent::StageStart(stage));
-    let text = ctx.text.clone();
-    ctx.acts = rr3_drive(turn, ports, cancel, stage, true, |p, b| {
-        p.intent(&text, b, cancel)
+    io.ports.emit(Rr3RunEvent::StageStart(stage));
+    let text = io.ctx.text.clone();
+    io.ctx.acts = rr3_drive(io.turn, io.ports, io.cancel, stage, true, |p, b| {
+        p.intent(&text, b, io.cancel)
     })?;
     Ok(())
 }
@@ -168,38 +167,36 @@ fn rr3_intent_run<P: Rr3TurnPorts>(
 }
 
 fn rr3_llm_stage<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     plan: &Rr3StagePlan,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     match plan.llm {
-        Rr3Plan::Run => rr3_llm_run(ports, turn, cancel, ctx),
+        Rr3Plan::Run => rr3_llm_run(io),
         _ => {
-            ports.emit(Rr3RunEvent::StageUnsupported(Rr3Stage::Intent));
-            ctx.reply = String::new();
+            io.ports
+                .emit(Rr3RunEvent::StageUnsupported(Rr3Stage::Intent));
+            io.ctx.reply = String::new();
             Ok(())
         }
     }
 }
 
 #[cfg(feature = "cloud")]
-fn rr3_llm_run<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
-) -> Result<(), Rr3Stop> {
+fn rr3_llm_run<P: Rr3TurnPorts>(io: &mut Rr3StageIo<'_, P>) -> Result<(), Rr3Stop> {
     let stage = Rr3Stage::Intent;
-    let text = ctx.text.clone();
-    let reply = rr3_drive(turn, ports, cancel, stage, true, |p, b| {
-        p.llm(&text, b, cancel)
+    let text = io.ctx.text.clone();
+    let reply = rr3_drive(io.turn, io.ports, io.cancel, stage, true, |p, b| {
+        p.llm(&text, b, io.cancel)
     })?;
     if reply.is_empty() {
-        return Err(rr3_fail_now(ports, turn, stage, Rr3ErrorCode::ParseError));
+        return Err(rr3_fail_now(
+            io.ports,
+            io.turn,
+            stage,
+            Rr3ErrorCode::ParseError,
+        ));
     }
-    ctx.reply = reply;
+    io.ctx.reply = reply;
     Ok(())
 }
 
@@ -216,38 +213,38 @@ fn rr3_llm_run<P: Rr3TurnPorts>(
 }
 
 pub(crate) fn rr3_actions<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     phase: Rr3ActionPhase,
     plan: &Rr3StagePlan,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
-    if plan.act != Rr3Plan::Run || ctx.acts_done {
+    if plan.act != Rr3Plan::Run || io.ctx.acts_done {
         return Ok(());
     }
-    if ctx.acts.rr3_as_slice().is_empty() {
-        ctx.acts_done = true;
-        ports.emit(Rr3RunEvent::StageSkipped(Rr3Stage::Act));
+    if io.ctx.acts.rr3_as_slice().is_empty() {
+        io.ctx.acts_done = true;
+        io.ports.emit(Rr3RunEvent::StageSkipped(Rr3Stage::Act));
         return Ok(());
     }
-    ports.emit(Rr3RunEvent::ActionPhase(phase));
-    ports.emit(Rr3RunEvent::StageStart(Rr3Stage::Act));
-    rr3_actions_call(ports, turn, cancel, ctx.acts)?;
-    ctx.acts_done = true;
+    io.ports.emit(Rr3RunEvent::ActionPhase(phase));
+    io.ports.emit(Rr3RunEvent::StageStart(Rr3Stage::Act));
+    rr3_actions_call(io, io.ctx.acts)?;
+    io.ctx.acts_done = true;
     Ok(())
 }
 
 #[cfg(feature = "act")]
 fn rr3_actions_call<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
+    io: &mut Rr3StageIo<'_, P>,
     set: Rr3ActSet,
 ) -> Result<(), Rr3Stop> {
-    rr3_drive(turn, ports, cancel, Rr3Stage::Act, false, |p, _b| {
-        p.actions(set.rr3_as_slice(), cancel)
-    })?;
+    rr3_drive(
+        io.turn,
+        io.ports,
+        io.cancel,
+        Rr3Stage::Act,
+        false,
+        |p, _b| p.actions(set.rr3_as_slice(), io.cancel),
+    )?;
     Ok(())
 }
 
@@ -264,55 +261,47 @@ fn rr3_actions_call<P: Rr3TurnPorts>(
 }
 
 fn rr3_stage_speak<P: Rr3TurnPorts>(
-    ports: &mut P,
+    io: &mut Rr3StageIo<'_, P>,
     plan: &Rr3StagePlan,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
     trace: u64,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
     let pcm_ms = match plan.tts {
-        Rr3Plan::Run => rr3_tts_run(ports, turn, cancel, ctx)?,
+        Rr3Plan::Run => rr3_tts_run(io)?,
         other => {
-            rr3_emit_plan(ports, Rr3Stage::Tts, other);
+            rr3_emit_plan(io.ports, Rr3Stage::Tts, other);
             0
         }
     };
-    rr3_feed(ports, turn, cancel, Rr3TurnEvent::TtsDone)?;
+    rr3_feed(io.ports, io.turn, io.cancel, Rr3TurnEvent::TtsDone)?;
     match plan.play {
-        Rr3Plan::Run => rr3_play_run(ports, turn, cancel, trace, pcm_ms, ctx),
+        Rr3Plan::Run => rr3_play_run(io, trace, pcm_ms),
         other => {
-            rr3_emit_plan(ports, Rr3Stage::Play, other);
+            rr3_emit_plan(io.ports, Rr3Stage::Play, other);
             Ok(())
         }
     }
 }
 
 #[cfg(feature = "cloud")]
-fn rr3_tts_run<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
-    ctx: &mut Rr3Ctx,
-) -> Result<u32, Rr3Stop> {
+fn rr3_tts_run<P: Rr3TurnPorts>(io: &mut Rr3StageIo<'_, P>) -> Result<u32, Rr3Stop> {
     let stage = Rr3Stage::Tts;
-    ports.emit(Rr3RunEvent::StageStart(stage));
-    if ctx.reply.is_empty() {
+    io.ports.emit(Rr3RunEvent::StageStart(stage));
+    if io.ctx.reply.is_empty() {
         return Err(rr3_fail_now(
-            ports,
-            turn,
+            io.ports,
+            io.turn,
             stage,
             Rr3ErrorCode::TtsUnsupported,
         ));
     }
-    let unit = ctx.reply.clone();
-    let ms = rr3_drive(turn, ports, cancel, stage, true, |p, b| {
-        p.tts(&unit, b, cancel)
+    let unit = io.ctx.reply.clone();
+    let ms = rr3_drive(io.turn, io.ports, io.cancel, stage, true, |p, b| {
+        p.tts(&unit, b, io.cancel)
     })?;
     if ms == 0 {
         return Err(rr3_fail_now(
-            ports,
-            turn,
+            io.ports,
+            io.turn,
             stage,
             Rr3ErrorCode::TtsUnsupported,
         ));
@@ -334,35 +323,37 @@ fn rr3_tts_run<P: Rr3TurnPorts>(
 
 #[cfg(feature = "play")]
 fn rr3_play_run<P: Rr3TurnPorts>(
-    ports: &mut P,
-    turn: &mut Rr3Turn,
-    cancel: &Rr3CancelToken,
+    io: &mut Rr3StageIo<'_, P>,
     trace: u64,
     pcm_ms: u32,
-    ctx: &mut Rr3Ctx,
 ) -> Result<(), Rr3Stop> {
-    let now = ports.clock_ms();
+    let now = io.ports.clock_ms();
     let deadline = now.saturating_add(PLAY_BUDGET_MS);
-    turn.extend_deadline(deadline);
-    cancel.set_deadline(deadline);
+    io.turn.extend_deadline(deadline);
+    io.cancel.set_deadline(deadline);
     let stage = Rr3Stage::Play;
-    ports.emit(Rr3RunEvent::StageStart(stage));
-    ctx.play_started = true;
-    let ack = rr3_drive(turn, ports, cancel, stage, false, |p, _b| {
-        p.play(trace, 0, 1, pcm_ms, cancel)
+    io.ports.emit(Rr3RunEvent::StageStart(stage));
+    io.ctx.play_started = true;
+    let ack = rr3_drive(io.turn, io.ports, io.cancel, stage, false, |p, _b| {
+        p.play(trace, 0, 1, pcm_ms, io.cancel)
     })?;
-    ports.emit(Rr3RunEvent::PlayAck(ack));
+    io.ports.emit(Rr3RunEvent::PlayAck(ack));
     match ack {
         Rr3PlayAck::Played | Rr3PlayAck::Queued => {
-            ctx.played_ms = pcm_ms;
-            ctx.play_started = false;
+            io.ctx.played_ms = pcm_ms;
+            io.ctx.play_started = false;
             Ok(())
         }
         Rr3PlayAck::Stopped => {
-            cancel.cancel(Rr3CancelReason::User);
+            io.cancel.cancel(Rr3CancelReason::User);
             Err(Rr3Stop::Cancelled(Rr3CancelReason::User))
         }
-        Rr3PlayAck::Timeout => Err(rr3_fail_now(ports, turn, stage, Rr3ErrorCode::PlaybackFail)),
+        Rr3PlayAck::Timeout => Err(rr3_fail_now(
+            io.ports,
+            io.turn,
+            stage,
+            Rr3ErrorCode::PlaybackFail,
+        )),
     }
 }
 
