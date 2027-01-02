@@ -197,7 +197,7 @@ impl ReplyChar {
 pub(super) fn rr3_reply_emit(conn: &connection::Connection) -> zbus::Result<()> {
     let iface_ref = conn.object_server().interface::<_, ReplyChar>(REPLY_PATH)?;
     let iface = iface_ref.get();
-    zbus::block_on(ReplyChar::value_changed(&iface, iface_ref.signal_context()))
+    zbus::block_on(ReplyChar::value_changed(&iface, iface_ref.signal_emitter()))
 }
 
 pub(super) fn rr3_status_emit(conn: &connection::Connection) -> zbus::Result<()> {
@@ -207,7 +207,7 @@ pub(super) fn rr3_status_emit(conn: &connection::Connection) -> zbus::Result<()>
     let iface = iface_ref.get();
     zbus::block_on(StatusChar::value_changed(
         &iface,
-        iface_ref.signal_context(),
+        iface_ref.signal_emitter(),
     ))
 }
 
