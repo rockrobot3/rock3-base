@@ -78,3 +78,11 @@ fn slot_rejects_bad_bytes() {
     empty_line[5] = 0;
     assert!(rr3_slot_get(&empty_line).is_none());
 }
+
+#[test]
+fn empty_line_encode_never_roundtrips() {
+    // 环不存空行：encode 对空行自然产出 len=0 blob，decode 侧 fail-closed 必拒；
+    // 生产面行形制（ts/level/component 前缀）保证不产空行，此例钉住两端契约。
+    let raw = rr3_slot_put(3, "");
+    assert!(rr3_slot_get(&raw).is_none());
+}
