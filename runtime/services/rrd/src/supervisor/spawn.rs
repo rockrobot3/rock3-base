@@ -110,7 +110,7 @@ fn rr3_boot_lp_hold(
     // rr3-power 自己死掉更会锁死解除路径（只有它能发 battery/ok）。
     if rr3_log_gate(holds) {
         rr3_log(&format!(
-            "低电兜底：拒绝 spawn {name}（全局低电旗已置位，停止新 spawn）；计划保留，{}ms 后重试（连续第 {} 次被拒，旗解除即放行）",
+            "低电兜底：拒绝 spawn {name}（全局低电旗已置位，停止新 spawn）；计划保留，{}ms 后重试（连续第 {} 次被拒，旗解除即放行） scope=supervisor stage=spawn_hold code=low_power",
             RR3_LOW_POWER_RETRY_MS,
             holds.saturating_add(1)
         ));
@@ -136,7 +136,7 @@ fn rr3_boot_kill_old(children: &mut BTreeMap<String, Child>, name: &str) {
         match killed {
             Ok(()) => rr3_log(&format!("杀掉挂死的 {name} pid={pid}")),
             Err(e) => rr3_log(&format!(
-                "清理旧进程 {name} pid={pid}：kill 未生效（{e}），已收尸"
+                "清理旧进程 {name} pid={pid}：kill 未生效（{e}），已收尸 scope=supervisor stage=kill_old code=kill_failed pid={pid}"
             )),
         }
     }

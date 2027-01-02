@@ -32,7 +32,9 @@ pub use consts::{
     RR3_MAGIC_FIRST, RR3_PERIPH_TASK, RR3_SERVO_TOPIC, RR3_TASK_HOST, RR3_TRACE_DIRECT,
 };
 pub use host_call::{rr3_bridge_call, rr3_bridge_req_body, rr3_bridge_req_frame};
-pub use log_fmt::{rr3_iso, rr3_level_min, rr3_level_ok, rr3_log_line, rr3_log_tags};
+pub use log_fmt::{
+    rr3_fail_fields, rr3_iso, rr3_level_min, rr3_level_ok, rr3_log_line, rr3_log_tags,
+};
 pub use log_ring::{
     rr3_line_cap, rr3_slot_get, rr3_slot_put, Rr3LogRing, Rr3RingSlot, RR3_RING_LINE_MAX,
     RR3_RING_SLOTS,

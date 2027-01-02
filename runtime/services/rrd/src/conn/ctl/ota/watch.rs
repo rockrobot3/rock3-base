@@ -70,7 +70,9 @@ static WATCH: Mutex<Rr3WatchSnap> = Mutex::new(Rr3WatchSnap {
 fn rr3_watch_env(key: &str) -> Option<String> {
     rr_ipc::rr3_env_utf8(key, std::env::var_os(key))
         .unwrap_or_else(|e| {
-            rr3_log(&format!("OTA 周期检查：{e}（按未设/缺省处理）"));
+            rr3_log(&format!(
+                "OTA 周期检查：{e}（按未设/缺省处理） scope=ota stage=watch_config code=env_invalid"
+            ));
             None
         })
         .filter(|s| !s.is_empty())
@@ -82,7 +84,7 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
     let channel = rr3_watch_env("RR3_OTA_CHANNEL").unwrap_or("stable".to_string());
     if !rr_ota::update_index::RR3_INDEX_CHANNELS.contains(&channel.as_str()) {
         rr3_log(&format!(
-            "OTA 周期检查关闭：RR3_OTA_CHANNEL={channel} 不在通道词表（在册：{}）",
+            "OTA 周期检查关闭：RR3_OTA_CHANNEL={channel} 不在通道词表（在册：{}） scope=ota stage=watch_config code=channel_invalid",
             rr_ota::update_index::RR3_INDEX_CHANNELS.join("/")
         ));
         return None;
@@ -90,7 +92,7 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
     let mode = rr3_watch_env("RR3_OTA_UPDATE_MODE").unwrap_or("notify".to_string());
     let Some(download) = rr3_watch_mode(&mode) else {
         rr3_log(&format!(
-            "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={mode} 不支持（在册：notify/download；apply 自动应用尚未启用，fail-closed 关闭）"
+            "OTA 周期检查关闭：RR3_OTA_UPDATE_MODE={mode} 不支持（在册：notify/download；apply 自动应用尚未启用，fail-closed 关闭） scope=ota stage=watch_config code=mode_invalid"
         ));
         return None;
     };
@@ -103,7 +105,7 @@ fn rr3_watch_cfg() -> Option<Rr3WatchCfg> {
     let period_s = raw.clamp(RR3_WATCH_MIN_S, RR3_WATCH_MAX_S);
     if period_s != raw {
         rr3_log(&format!(
-            "OTA 检查周期钳位：RR3_OTA_CHECK_PERIOD_S={raw} → {period_s}（合法域 [{RR3_WATCH_MIN_S}, {RR3_WATCH_MAX_S}]）"
+            "OTA 检查周期钳位：RR3_OTA_CHECK_PERIOD_S={raw} → {period_s}（合法域 [{RR3_WATCH_MIN_S}, {RR3_WATCH_MAX_S}]） scope=ota stage=watch_config code=clamped"
         ));
     }
     let jitter_s = (period_s / 4).min(RR3_WATCH_JITTER_S);
@@ -203,7 +205,10 @@ fn rr3_watch_stage_log(next: Result<String, String>, fails: u32) -> u32 {
             let mut s = crate::rr3_lock(&WATCH);
             s.errors += 1;
             s.last_stage = format!("error: {e}");
-            rr3_log(&format!("OTA 周期暂存失败：{e} errors={}", s.errors));
+            rr3_log(&format!(
+                "OTA 周期暂存失败：{e} errors={} scope=ota stage=watch_stage code=stage_fail",
+                s.errors
+            ));
             fails.max(1)
         },
         |msg| {
@@ -253,7 +258,9 @@ pub(super) fn rr3_watch_spawn() {
         .name("rr3-ota-watch".to_string())
         .spawn(move || rr3_watch_loop(cfg));
     if let Err(e) = spawned {
-        rr3_log(&format!("OTA 周期检查线程启动失败（周期检查未启用）: {e}"));
+        rr3_log(&format!(
+            "OTA 周期检查线程启动失败（周期检查未启用）: {e} scope=ota stage=watch_spawn code=spawn_fail"
+        ));
     }
 }
 

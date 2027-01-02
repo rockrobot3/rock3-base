@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // 日志契约单测：UTC 换算、行形制与脱敏、可选标签、级别过滤。
 
-use super::{rr3_iso, rr3_level_min, rr3_level_ok, rr3_log_line, rr3_log_tags};
+use super::{rr3_fail_fields, rr3_iso, rr3_level_min, rr3_level_ok, rr3_log_line, rr3_log_tags};
 
 #[test]
 fn iso_cases() {
@@ -60,4 +60,36 @@ fn long_message_kept_redacted() {
     assert!(line.ends_with(" tail"), "长消息不得丢弃尾部: {line}");
     assert!(line.len() > 600);
     assert!(!line.contains("token=abc"), "长消息仍须脱敏");
+}
+
+#[test]
+fn tags_redact_and_sanitize_injection() {
+    let line = rr3_log_tags(
+        "+1.000s",
+        "WARN",
+        "rrd",
+        "00000001",
+        &[("stage", "token=abc"), ("bad\nkey", "x y"), ("", "dropped")],
+        "ok",
+    );
+    assert!(!line.contains("abc"), "标签值须脱敏: {line}");
+    assert!(!line.contains("bad\nkey"), "标签键不得带换行: {line}");
+    assert!(
+        line.contains("bad_key=x_y"),
+        "空白与控制字符须折下划线: {line}"
+    );
+    assert!(!line.contains("=dropped"), "空键须丢弃: {line}");
+}
+
+#[test]
+fn fail_fields_shape_and_sanitize() {
+    assert_eq!(
+        rr3_fail_fields("supervisor", "spawn", 6),
+        "scope=supervisor stage=spawn code=6"
+    );
+    let s = rr3_fail_fields("panel\nstage=auth", "confirm token=abc", 403);
+    assert!(!s.contains("token=abc"), "{s}");
+    assert!(!s.contains('\n'), "{s}");
+    assert!(s.starts_with("scope=panel_stage=auth stage="), "{s}");
+    assert!(s.ends_with(" code=403"), "{s}");
 }

@@ -285,7 +285,9 @@ fn rr3_ota_confirm(params: &Value) -> Rr3OtaRes<()> {
     if params.get("confirm") == Some(&Value::Bool(true)) {
         return Ok(());
     }
-    rr3_log("ctl.ota 被拒：缺 confirm=true（在线升级会写槽位/env/引导，必须显式确认）");
+    rr3_log(
+        "ctl.ota 被拒：缺 confirm=true（在线升级会写槽位/env/引导，必须显式确认） scope=ota stage=confirm code=permission",
+    );
     Err((
         Rr3StatusCode::Permission,
         "ota 会写槽位/env/引导，必须显式传 confirm=true".to_string(),
@@ -301,7 +303,9 @@ fn rr3_ota_url_host(url: &str) -> String {
 fn rr3_ota_spawn(args: &[String]) -> Rr3OtaRes<Output> {
     let bin = rr3_ota_bin()?;
     Command::new(&bin).args(args).output().map_err(|e| {
-        rr3_log(&format!("ctl.ota 执行失败：无法启动 {bin}（{e}）"));
+        rr3_log(&format!(
+            "ctl.ota 执行失败：无法启动 {bin}（{e}） scope=ota stage=spawn code=permission"
+        ));
         (
             Rr3StatusCode::Permission,
             format!("ota 无法执行 {bin}：{e}"),
@@ -325,7 +329,7 @@ pub(super) fn rr3_ota_exec(args: &[String], tag: &str, prefix: &str) -> Rr3OtaRe
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     if out.status.success() {
         rr3_log(&format!(
-            "{tag}完成：{}",
+            "{tag}完成：{} scope=ota stage=exec code=0",
             stdout.lines().next().unwrap_or("")
         ));
         return Ok(stdout);
@@ -335,7 +339,10 @@ pub(super) fn rr3_ota_exec(args: &[String], tag: &str, prefix: &str) -> Rr3OtaRe
         .find(|s| !s.is_empty())
         .unwrap_or_default();
     let code = rr3_ota_code(&out);
-    rr3_log(&format!("{tag}被拒（code={}）：{msg}", code as i32));
+    let c = code as i32;
+    rr3_log(&format!(
+        "{tag}被拒（code={c}）：{msg} scope=ota stage=exec code={c}"
+    ));
     Err((code, format!("{prefix}被拒：{msg}")))
 }
 
@@ -355,7 +362,7 @@ fn rr3_ota_log_start(params: &Value) {
             .to_string()
     };
     rr3_log(&format!(
-        "ctl.ota 发起在线升级（host={host} platform={} version={} slot={}）",
+        "ctl.ota 发起在线升级（host={host} platform={} version={} slot={}） scope=ota stage=start",
         field("platform"),
         field("version"),
         field("slot")

@@ -35,7 +35,7 @@ pub(super) fn rr3_reap(
         // 打穿监督核——一个模块的账错不该拖垮全部模块的收尸/重启。
         let Some(job) = jobs.get(&name) else {
             rr3_log(&format!(
-                "收尸跳过 {name}：children 有句柄但 jobs 无记录（内部账不一致，请查 spawn 链）"
+                "收尸跳过 {name}：children 有句柄但 jobs 无记录（内部账不一致，请查 spawn 链） scope=supervisor stage=reap code=ledger_mismatch"
             ));
             continue;
         };
@@ -92,7 +92,7 @@ pub(super) fn rr3_fire_due(
         let live = rr3_lock(ctx.shared).rr3_reg_live(&plan.name);
         if live {
             rr3_log(&format!(
-                "取消重启 {}：已有在册实例（丢弃 attempt={} delay_ms={} 的旧计划）",
+                "取消重启 {}：已有在册实例（丢弃 attempt={} delay_ms={} 的旧计划） scope=supervisor stage=restart code=already_live",
                 plan.name, plan.attempt, plan.delay_ms
             ));
             continue;
@@ -102,7 +102,7 @@ pub(super) fn rr3_fire_due(
         // 这里不"统一"成"照 plan.entry 硬起"：那要求 rrd 知道该给外来进程注入什么身份（E-2）。
         let Some(job) = jobs.get(&plan.name).cloned() else {
             rr3_log(&format!(
-                "跳过重启 {}：不是本守护起的进程（attempt={} delay_ms={}）",
+                "跳过重启 {}：不是本守护起的进程（attempt={} delay_ms={}） scope=supervisor stage=restart code=foreign",
                 plan.name, plan.attempt, plan.delay_ms
             ));
             continue;

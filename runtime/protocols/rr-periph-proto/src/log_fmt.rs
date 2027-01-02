@@ -37,7 +37,23 @@ pub fn rr3_log_line(ts: &str, level: &str, component: &str, boot: &str, msg: &st
     format!("{ts} {level} component={component} boot={boot} {clean}")
 }
 
+/// 单字段令牌清洗：去首尾空白、脱敏密钥、空白/控制字符折 `_`（防换行/伪造键值注入）。
+fn rr3_kv_token(v: &str) -> String {
+    let clean = rr_ipc::rr3_redact_secrets(v.trim());
+    clean
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// 带可选 `unit`/`trace` 标签的行形制（无标签时与 `rr3_log_line` 等价）。
+/// 标签键与值同过脱敏/清洗，避免把密钥或换行经标签带进日志。
 pub fn rr3_log_tags(
     ts: &str,
     level: &str,
@@ -49,11 +65,24 @@ pub fn rr3_log_tags(
     let clean = rr_ipc::rr3_redact_secrets(msg);
     let mut out = format!("{ts} {level} component={component} boot={boot}");
     for (k, v) in tags {
-        out.push_str(&format!(" {k}={v}"));
+        let key = rr3_kv_token(k);
+        if key.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(" {key}={}", rr3_kv_token(v)));
     }
     out.push(' ');
     out.push_str(&clean);
     out
+}
+
+/// 失败卡点字段串：`scope=<范围> stage=<阶段> code=<业务码>`，供宿主/Rust 失败日志定位。
+pub fn rr3_fail_fields(scope: &str, stage: &str, code: i32) -> String {
+    format!(
+        "scope={} stage={} code={code}",
+        rr3_kv_token(scope),
+        rr3_kv_token(stage)
+    )
 }
 
 /// 级别过滤：消息级别不低于门槛才输出（未知级别按 INFO 处理）。

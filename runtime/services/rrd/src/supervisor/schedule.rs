@@ -106,7 +106,7 @@ fn rr3_absorb_crash(
         g.rr3_reg_fanout(rr3_state_frame(name, phase, src_task), src_task)
     });
     rr3_log(&format!(
-        "{name} {note} → 广播 {phase} 到 {n} 个连接{}",
+        "{name} {note} → 广播 {phase} 到 {n} 个连接{} scope=supervisor stage=exit code=crash",
         rr3_restart_note(&plan)
     ));
     // ADR-0009 裁定 3：本路刚记完收尸账（`rr3_reg_child_exit` 已置 Failed），死者若是
@@ -140,14 +140,17 @@ pub(super) fn rr3_absorb_exit(
         }
         Rr3ChildExit::EarlyExit { plan } => {
             rr3_log(&format!(
-                "{}{}",
+                "{}{} scope=supervisor stage=exit code=early_exit",
                 cause.early_note(name),
                 rr3_restart_note(&plan)
             ));
             (plan, false)
         }
         Rr3ChildExit::Silent => {
-            rr3_log(&cause.silent_note(name));
+            rr3_log(&format!(
+                "{} scope=supervisor stage=exit code=silent",
+                cause.silent_note(name)
+            ));
             (None, true)
         }
     };

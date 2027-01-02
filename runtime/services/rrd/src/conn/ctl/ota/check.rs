@@ -275,7 +275,7 @@ fn rr3_check_out(out: &Output, current: &str) -> Rr3OtaRes<Value> {
 fn rr3_check_log(reply: &Value) {
     if reply["action"] == "error" {
         rr3_log(&format!(
-            "ctl.ota_check 失败（current={}）：{}",
+            "ctl.ota_check 失败（current={}）：{} scope=ota_check stage=result code=error",
             reply["current"].as_str().unwrap_or("-"),
             reply["message"].as_str().unwrap_or("")
         ));
@@ -308,7 +308,7 @@ fn rr3_check_with(params: &Value, trust: &Rr3OtaTrust, target: Rr3CheckTarget) -
         key_dir: key_dir.display().to_string(),
     };
     rr3_log(&format!(
-        "ctl.ota_check 发起更新检查（channel={} host={} platform={} board={} current={}）",
+        "ctl.ota_check 发起更新检查（channel={} host={} platform={} board={} current={}） scope=ota_check stage=start",
         spec.channel,
         rr3_ota_url_host(&spec.index_url),
         spec.platform,
