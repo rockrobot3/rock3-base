@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::linux_power::i2c::{rr3_dev_path, I2C_SLAVE_IOCTL};
+use crate::linux_sys::{rr3_fd_write, rr3_ioctl_val};
 use crate::{Rr3Display, Rr3ErrText, Rr3FaceFrame, Rr3HalError};
 
 /// I2C chardev 设备根（构造参数是测试/夹具的根目录接缝；真实路径 = `{root}/i2c{N}`）
@@ -96,9 +97,7 @@ fn rr3_oled_fb(frame: &Rr3FaceFrame) -> [u8; RR3_OLED_W * RR3_OLED_PAGES] {
 
 /// 定从地址（`I2C_SLAVE` ioctl）：失败点名总线路径与地址（errno 就地取出）。
 fn rr3_oled_slave(fd: std::os::raw::c_int, path: &Path, addr: u8) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，I2C_SLAVE 是 i2c-dev.h 定值 ioctl（0x0703），参数为
-    // 7-bit 从地址。errno 在 File drop 前取出（close 可能改写 errno）。
-    let ret = unsafe { libc::ioctl(fd, I2C_SLAVE_IOCTL as _, addr as u32) };
+    let ret = rr3_ioctl_val(fd, I2C_SLAVE_IOCTL as _, addr as libc::c_ulong);
     if ret < 0 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_oled_err(
@@ -117,8 +116,7 @@ fn rr3_oled_send(
     path: &Path,
     what: &str,
 ) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，payload 指针与长度配对
-    let wr = unsafe { libc::write(fd, payload.as_ptr() as *const libc::c_void, payload.len()) };
+    let wr = rr3_fd_write(fd, payload);
     if wr != payload.len() as isize {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_oled_err(

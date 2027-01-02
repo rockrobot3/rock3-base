@@ -80,9 +80,8 @@ const RR3_MAX7219_INIT_SEQ: [(u8, u8); 5] = [
 
 /// spidev 三笔 ioctl（自 [`Rr3Max7219SpiDisplay::ensure`] 抽出）：模式 0 /
 /// 字宽 8 / 时钟 1 MHz；errno 当场取出，失败点名设备路径与项名。
-fn rr3_spidev_ioctl(dev: &std::fs::File, req: libc::Ioctl, ptr: *const u8) -> i32 {
-    // SAFETY：req 与 ptr 指向的载荷类型由调用表逐项配对（单测钉死），fd 由 dev 持有。
-    unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(dev), req, ptr) }
+fn rr3_spidev_ioctl<T>(dev: &std::fs::File, req: libc::Ioctl, arg: &T) -> i32 {
+    crate::linux_sys::rr3_ioctl_ref(std::os::fd::AsRawFd::as_raw_fd(dev), req, arg)
 }
 
 fn rr3_spi_config(dev: &std::fs::File, path: &std::path::Path) -> Result<(), Rr3HalError> {
@@ -90,18 +89,14 @@ fn rr3_spi_config(dev: &std::fs::File, path: &std::path::Path) -> Result<(), Rr3
         (SPI_IOC_WR_MODE, 0u8, "写 SPI 模式失败"),
         (SPI_IOC_WR_BITS_PER_WORD, 8u8, "写字宽失败"),
     ] {
-        let ret = rr3_spidev_ioctl(dev, req as libc::Ioctl, &value as *const u8);
+        let ret = rr3_spidev_ioctl(dev, req as libc::Ioctl, &value);
         if ret < 0 {
             let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
             return Err(rr3_spidev_err(path, what, errno));
         }
     }
     let speed: u32 = 1_000_000;
-    let ret = rr3_spidev_ioctl(
-        dev,
-        SPI_IOC_WR_MAX_SPEED_HZ as libc::Ioctl,
-        &speed as *const u32 as *const u8,
-    );
+    let ret = rr3_spidev_ioctl(dev, SPI_IOC_WR_MAX_SPEED_HZ as libc::Ioctl, &speed);
     if ret < 0 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_spidev_err(path, "写时钟上限失败", errno));

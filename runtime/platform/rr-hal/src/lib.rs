@@ -85,6 +85,10 @@ pub mod linux_power;
 /// 不挂 alsa feature——音频可用性与舵机可用性是两回事，各能力面各判各的。
 #[cfg(target_os = "linux")]
 pub mod linux_pwm;
+/// Linux 平台系统调用安全边界单点（ioctl/read/write/close/fcntl 收口；
+/// 各 linux_* 后端只调安全包装，调用面零裸调用）。
+#[cfg(target_os = "linux")]
+mod linux_sys;
 /// macOS（CoreAudio/AudioQueue）音频后端：宿主真麦拾音/扬声器回放。手写 extern "C"
 /// 绑定（系统框架链接，crates.io 零增量）；真件与 AudioQueue 绑定仍单重 macOS 门，
 /// 纯逻辑（ASBD 组装/入参门禁/有界等待）跨平台编译以便容器宿主单测，选择纪律同

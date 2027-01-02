@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::linux_sys::{rr3_fd_read, rr3_fd_write, rr3_ioctl_val};
 use crate::{Rr3ErrText, Rr3HalError};
 
 /// `I2C_SLAVE`（i2c-dev.h `_IO(0x07, 0x03)` = 0x0703）：设从地址。libc 0.2
@@ -34,9 +35,7 @@ pub(super) fn rr3_slave_set(
     bus_path: &Path,
     addr: u8,
 ) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，I2C_SLAVE 是 i2c-dev.h 定值 ioctl（0x0703），参数
-    // 为 7-bit 从地址。errno 在 File drop 前取出（close 可能改写 errno）。
-    let ret = unsafe { libc::ioctl(fd, I2C_SLAVE_IOCTL as _, addr as u32) };
+    let ret = rr3_ioctl_val(fd, I2C_SLAVE_IOCTL as _, addr as libc::c_ulong);
     if ret < 0 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         let detail = std::io::Error::from_raw_os_error(errno);
@@ -55,8 +54,7 @@ pub(super) fn rr3_reg_frame(reg: u8, val: u16) -> [u8; 3] {
 
 /// 写一帧（地址相位）：失败点名寄存器号、帧长与 errno。
 pub(super) fn rr3_reg_send(fd: std::os::raw::c_int, frame: &[u8]) -> Result<(), Rr3HalError> {
-    // SAFETY：fd 合法，缓冲区与长度配对
-    let wr = unsafe { libc::write(fd, frame.as_ptr() as *const libc::c_void, frame.len()) };
+    let wr = rr3_fd_write(fd, frame);
     if wr != frame.len() as isize {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_bad_text(&format!(
@@ -81,8 +79,7 @@ pub(super) fn rr3_reg_write_u16(
 pub(super) fn rr3_reg_read(fd: std::os::raw::c_int, reg: u8) -> Result<[u8; 2], Rr3HalError> {
     rr3_reg_send(fd, &[reg])?;
     let mut buf = [0u8; 2];
-    // SAFETY：fd 合法，缓冲区与长度配对
-    let rd = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, 2) };
+    let rd = rr3_fd_read(fd, &mut buf);
     if rd != 2 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_bad_text(&format!(

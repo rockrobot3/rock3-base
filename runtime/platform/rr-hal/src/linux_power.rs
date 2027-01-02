@@ -19,6 +19,7 @@ use std::os::fd::{AsRawFd, IntoRawFd};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::linux_sys::rr3_fd_close;
 use crate::{Rr3BatteryState, Rr3ErrText, Rr3HalError, Rr3Power};
 
 pub(crate) mod i2c;
@@ -220,11 +221,7 @@ impl Drop for Rr3LinuxIna219 {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(bus) = bus {
-            // SAFETY：fd 由 Option::take 取得且只在此处关一次，所有权独占；
-            // close 后不再触碰该描述符。
-            unsafe {
-                libc::close(bus.fd);
-            }
+            rr3_fd_close(bus.fd);
         }
     }
 }

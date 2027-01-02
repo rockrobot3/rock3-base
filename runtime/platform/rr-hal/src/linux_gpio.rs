@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::linux_sys::{rr3_fd_close, rr3_ioctl_mut};
 use crate::{Rr3ErrText, Rr3GpioOut, Rr3HalError};
 
 /// GPIO chardev 设备根（构造参数是测试/夹具的根目录接缝，不另设环境变量；
@@ -94,16 +95,11 @@ fn rr3_gpio_ask(
     for (i, b) in role.bytes().take(32).enumerate() {
         req.consumer_label[i] = b;
     }
-    // SAFETY：req 是合法可写指针，ioctl 号与结构体布局配对（单测钉死）；
-    // 成功时内核回填 req.fd（新句柄 fd）。errno 必须在 File drop（close
-    // 可能改写 errno）之前取出。
-    let ret = unsafe {
-        libc::ioctl(
-            std::os::fd::AsRawFd::as_raw_fd(chip_file),
-            GPIO_GET_LINEHANDLE_IOCTL as _, // glibc 声明 c_ulong / musl 声明 c_int，按平台推断
-            &mut req as *mut Rr3GpioHandleRequest,
-        )
-    };
+    let ret = rr3_ioctl_mut(
+        std::os::fd::AsRawFd::as_raw_fd(chip_file),
+        GPIO_GET_LINEHANDLE_IOCTL as _, // glibc 声明 c_ulong / musl 声明 c_int，按平台推断
+        &mut req,
+    );
     if ret < 0 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return Err(rr3_gpio_ioctl_err(
@@ -184,8 +180,7 @@ impl Rr3LinuxGpioOut {
                     "gpio 句柄未 open（ensure 未执行）",
                 ))
             })?;
-        // SAFETY：data 是合法可写指针，尺寸与 ioctl 号配对（单测钉死）
-        let ret = unsafe { libc::ioctl(fd, ioctl as _, data as *mut Rr3GpioHandleData) };
+        let ret = rr3_ioctl_mut(fd, ioctl as _, data);
         if ret < 0 {
             let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
             return Err(rr3_gpio_ioctl_err(what, errno));
@@ -202,13 +197,8 @@ impl Drop for Rr3LinuxGpioOut {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(fd) = fd {
-            // close 句柄 fd 即释放 line（内核语义）；错误无从上报，忽略——
-            // 真件档验收关注板上实况
-            // SAFETY：fd 由 Option::take 取得且只在此处关一次，所有权独占；
-            // close 后不再使用该描述符，双重关闭不会发生。
-            unsafe {
-                libc::close(fd);
-            }
+            // close 句柄 fd 即释放 line（内核语义）；错误无从上报，忽略。
+            rr3_fd_close(fd);
         }
     }
 }
