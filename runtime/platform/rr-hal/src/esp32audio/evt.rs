@@ -76,7 +76,13 @@ fn rr3_evt_body(payload: &[u8]) -> Result<Value, String> {
 /// (采样率, b64 载荷)。字段检查次序即报错次序（首缺即点名）。
 fn rr3_evt_fields(v: &Value) -> Result<(u32, &str), String> {
     rr3_evt_topic(v).and_then(|()| rr3_evt_format(v))?;
-    let rate = v.get("rate").and_then(Value::as_u64).ok_or("缺 rate")? as u32;
+    let rate = match v.get("rate").and_then(Value::as_u64) {
+        Some(n) => u32::try_from(n)
+            .ok()
+            .filter(|r| *r > 0)
+            .ok_or("rate 越界或为 0（须 1..=u32::MAX）")?,
+        None => return Err("缺 rate".into()),
+    };
     rr3_evt_time(v)?;
     let b64 = v
         .get("pcm_b64")
@@ -127,4 +133,34 @@ pub(super) fn rr3_esp32_evt_parse(
     let (rate, b64) = rr3_evt_fields(&v)?;
     let samples = rr3_base64_decode(b64).map_err(|e| format!("pcm_b64 解码失败: {e:?}"))?;
     Ok(Rr3Esp32AudioChunk { rate, samples })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rr3_evt_fields, RR3_AUDIO_TOPIC};
+    use serde_json::json;
+
+    #[test]
+    fn evt_rate_zero_or_wide_rejected() {
+        for bad in [json!(0u64), json!(4_294_967_296u64), json!(-1i64)] {
+            let v = json!({
+                "topic": RR3_AUDIO_TOPIC,
+                "format": "s16le",
+                "rate": bad,
+                "seq": 1,
+                "ms": 10,
+                "pcm_b64": ""
+            });
+            assert!(rr3_evt_fields(&v).is_err(), "rate={bad} 须拒");
+        }
+        let ok = json!({
+            "topic": RR3_AUDIO_TOPIC,
+            "format": "s16le",
+            "rate": 16000,
+            "seq": 1,
+            "ms": 10,
+            "pcm_b64": ""
+        });
+        assert_eq!(rr3_evt_fields(&ok).unwrap().0, 16000);
+    }
 }

@@ -121,8 +121,9 @@ fn rr3_nm_step(s: &mut impl Read, buf: &mut [u8], out: &mut Vec<u8>) -> bool {
 }
 
 /// 凭据键判定：`psk` / `password` / `*.psk`（裸键与等号式键同一判据）。
+/// 字段清单（含逗号，如 `-f a,b.psk`）不是凭据键，不得误吞下一项参数。
 fn rr3_nm_secret(key: &str) -> bool {
-    ["psk", "password"].contains(&key) || key.ends_with(".psk")
+    !key.contains(',') && (["psk", "password"].contains(&key) || key.ends_with(".psk"))
 }
 
 /// 等号形式单个参数：凭据键值打码，其余原样。
@@ -357,40 +358,4 @@ fn rr3_nm_kill(child: &mut std::process::Child) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 超时/非零错误里的 argv 必须脱敏：ssid 与非凭据值保留，psk 值打码。
-    #[test]
-    fn redact_wifi_psk() {
-        let args = [
-            "con",
-            "modify",
-            "rr3-provision",
-            "802-11-wireless.ssid",
-            "Home",
-            "802-11-wireless-security.psk",
-            "s3cret",
-            "802-11-wireless-security.key-mgmt",
-            "wpa-psk",
-        ];
-        let s = rr3_nm_redact(&args);
-        assert!(s.contains("Home"), "ssid 保留: {s}");
-        assert!(s.contains("wpa-psk"), "非凭据值保留: {s}");
-        assert!(!s.contains("s3cret"), "口令不得出现: {s}");
-        assert!(s.contains("***"), "凭据位必须打码: {s}");
-        let eq = rr3_nm_redact(&["con", "modify", "x", "802-11-wireless-security.psk=s3cret"]);
-        assert!(
-            !eq.contains("s3cret") && eq.contains("802-11-wireless-security.psk=***"),
-            "等号形式同样脱敏: {eq}"
-        );
-    }
-
-    /// 读帽：源源不断的输入也只收到 1MiB（deadline 管时间，帽管字节量）。
-    #[test]
-    fn read_stops_byte_cap() {
-        let mut src = std::io::repeat(b'x').take((RR3_NM_OUT_CAP as u64) * 4);
-        let out = capped_loop(&mut src, Instant::now() + Duration::from_secs(5));
-        assert_eq!(out.len(), RR3_NM_OUT_CAP, "超帽即截断");
-    }
-}
+mod tests;
