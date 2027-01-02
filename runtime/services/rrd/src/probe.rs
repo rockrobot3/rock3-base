@@ -245,10 +245,11 @@ fn rr3_probe_platform() -> Arc<dyn Rr3Probe> {
     }
 }
 
-/// 探测后端选择（MC-4 台-1 清零观察式）：`RR3_PROBE` 显式取值优先（取值不认当场
-/// `eprintln!` 点名后回落平台默认——与批J G5 的"错误当场可见"同一条），否则**在非
-/// test 面按目标分流**——linux → 五面真值探测（根 `/`）；其余生产面 → 恒缺。test 面
-/// 显式保留 sim（主机可测编排；生产路径不经此分支）。
+/// 探测后端选择（MC-4 台-1 清零观察式）：`RR3_PROBE` 显式取值优先（取值不认经
+/// `rr3_log_warn` 点名后回落平台默认——与批J G5 的"错误当场可见"同一条，且点名
+/// 进日志环/落盘而不只到 stderr），否则**在非 test 面按目标分流**——linux → 五面
+/// 真值探测（根 `/`）；其余生产面 → 恒缺。test 面显式保留 sim（主机可测编排；
+/// 生产路径不经此分支）。
 pub fn rr3_probe_default() -> Arc<dyn Rr3Probe> {
     rr3_probe_env(std::env::var_os(RR3_PROBE_ENV))
 }
