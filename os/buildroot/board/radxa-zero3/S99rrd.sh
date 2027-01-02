@@ -104,31 +104,31 @@ case "$1" in
 		export RR3_REBOOT_OK=1
 		# OTA 信任表注入（S49-408）：与发行版 rrd.service 的 rrd-trust.env 同语义，
 		# 路径表按本轨真实落点钉死（boot 分区已挂 /boot；公钥/部署配置放持久 /data，
-		# 跨 A/B 槽保留）；部署值从 /data/rockrobot3/rrd-trust.env 逐行 KEY=VALUE 读入
+		# 跨 A/B 槽保留）；部署值从 /data/rr3/rrd-trust.env 逐行 KEY=VALUE 读入
 		# （只认在册键，不 eval 不执行内容；文件缺省即保持 fail-closed）。
 		export RR3_OTA_TRUST_BOOTCONF=/boot/extlinux
 		export RR3_OTA_TRUST_ENV=/etc
 		export RR3_OTA_TRUST_CMDLINE=/proc
-		export RR3_OTA_TRUST_KEYS=/data/rockrobot3/keys
+		export RR3_OTA_TRUST_KEYS=/data/rr3/keys
 		export RR3_OTA_TRUST_SLOT_DEV=/dev
-		mkdir -p /data/rockrobot3/keys 2>/dev/null || true
-		if [ -f /data/rockrobot3/rrd-trust.env ]; then
+		mkdir -p /data/rr3/keys 2>/dev/null || true
+		if [ -f /data/rr3/rrd-trust.env ]; then
 			while IFS='=' read -r tk tv || [ -n "$tk" ]; do
 				case "$tk" in
 				RR3_OTA_TRUST_HOSTS|RR3_PANEL_TOKEN|RR3_PANEL_TOKEN_FILE|RR3_ALLOWED_UIDS|RR3_CTL_WRITE_UIDS)
 					export "$tk=$tv" ;;
 				esac
-			done < /data/rockrobot3/rrd-trust.env
+			done < /data/rr3/rrd-trust.env
 		fi
-		# OTA 更新策略面（U3）：/data/rockrobot3/ota.env 逐行 KEY=VALUE 读入（只认
+		# OTA 更新策略面（U3）：/data/rr3/ota.env 逐行 KEY=VALUE 读入（只认
 		# 在册键，不 eval 不执行内容）；缺省索引源未配则 rrd 不建周期线程。
-		if [ -f /data/rockrobot3/ota.env ]; then
+		if [ -f /data/rr3/ota.env ]; then
 			while IFS='=' read -r ok ov || [ -n "$ok" ]; do
 				case "$ok" in
 				RR3_OTA_INDEX_URL|RR3_OTA_CHANNEL|RR3_OTA_UPDATE_MODE|RR3_OTA_CHECK_PERIOD_S|RR3_OTA_STAGE_DIR)
 					export "$ok=$ov" ;;
 				esac
-			done < /data/rockrobot3/ota.env
+			done < /data/rr3/ota.env
 		fi
 		# 假死判龄接线（批920 #33）：心跳文件路径一处注入两端消费——rrd 的喂狗
 		# 线程每 5s 落 epoch 秒（RR3_HEARTBEAT_FILE），壳按龄判假死

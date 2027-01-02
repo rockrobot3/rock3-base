@@ -19,7 +19,7 @@
 #      不传 --profile 时 rrd 走 --manifest 后门、十条校验一个判定位都不跑，L-31）；
 #   7. M6 OTA 宿主侧前件（S49-408）：boot 分区挂 /boot（U-Boot 读取的 extlinux.conf
 #      落点，OTA 切槽改写它）；S99rrd 注入 ctl.ota 路径信任表并从持久区
-#      /data/rockrobot3/rrd-trust.env 读部署值（缺省 fail-closed）。
+#      /data/rr3/rrd-trust.env 读部署值（缺省 fail-closed）。
 #
 # 安装位与 deb 快路轨同根 /usr/lib/rockrobot3（rrd.service 头注"两轨同一组安装位"
 # 纪律，基-23 由假变真）：这不只是口径美观——rrd 装载链由装配单路径上两级推导

@@ -94,7 +94,7 @@ journalctl -u rrd -n 80 --no-pager
 3. `wiring.toml` 的额定/阈值是声明预算位，待万用表与负载实测。
 4. M6：U-Boot 回滚链真载体、槽位镜像写入、`fw_env.config` 布局、vfat rename
    断电窗口均未在 RK3566 上验证（敞口 #10）；主机侧前件（boot 挂 /boot、S99rrd
-   注入 ctl.ota 信任表与 `/data/rockrobot3/rrd-trust.env` 部署面）已由 S49-408 补齐。
+   注入 ctl.ota 信任表与 `/data/rr3/rrd-trust.env` 部署面）已由 S49-408 补齐。
 5. Buildroot 实烧/串口 shell/maskrom 回执未取得（敞口 #6）；出厂轨装载门真跑归 #20。
 
 以上任一项未取证，本板只能记"静态点验通过"，不能记"已收口"。
@@ -178,8 +178,8 @@ rr3-ota-ctl rollback ok --env /etc/fw_env.config
 - `--slot-dev` 显式块设备会核对 ext4 卷标须等于 `--slot`（占位 `/dev/mmcblk0pX` 必须真是
   `rr_b` 分区；卷标不符或非 ext4 直接拒写，防填错分区覆盖运行槽）。
 - 面板/rrd 的 `ctl.ota` 在线升级另需部署值：把 `RR3_OTA_TRUST_HOSTS=...`（及
-  `RR3_PANEL_TOKEN` 等）写进 `/data/rockrobot3/rrd-trust.env`，公钥放
-  `/data/rockrobot3/keys/`（持久区跨 A/B 槽保留）；缺省不写 = fail-closed 拒。
+  `RR3_PANEL_TOKEN` 等）写进 `/data/rr3/rrd-trust.env`，公钥放
+  `/data/rr3/keys/`（持久区跨 A/B 槽保留）；缺省不写 = fail-closed 拒。
 
 行 8（S13 日志留存 / 假死双向 / reboot 两阶段）：
 
