@@ -30,6 +30,7 @@ fn sim_last_set_judging() {
     s.set_angle(0).unwrap();
     s.set_angle(200).unwrap();
     assert_eq!(s.angle().unwrap(), 200, "读回最后一次 set 的值");
+    assert!(s.readback_observed(), "sim 设备态可观测（V1 动作腿）");
 }
 
 /// sim 数字输出：电平写读回环 + 覆写。LED/继电器各持一路，行为同一件。

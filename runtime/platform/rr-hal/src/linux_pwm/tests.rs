@@ -123,6 +123,10 @@ fn set_duty_reads_back() {
     dev.set_angle(45).unwrap();
     assert_eq!(read_u64(&pwm_dir.join("duty_cycle")), 1_000_000);
     assert_eq!(dev.angle().unwrap(), 45);
+    assert!(
+        dev.readback_observed(),
+        "duty_cycle 反演为硬件观测（V1 动作腿）"
+    );
     assert_eq!(
         read_u64(&pwm_dir.join("period")),
         RR3_SERVO_PERIOD_NS as u64,

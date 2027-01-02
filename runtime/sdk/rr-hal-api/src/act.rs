@@ -23,6 +23,12 @@ pub trait Rr3PwmServo {
     fn angle(&self) -> Result<i16, Rr3HalError>;
     /// 停轴（S40-1）：撤销 PWM 脉冲/请求释放，避免超时后继续保持力矩。
     fn stop(&mut self) -> Result<(), Rr3HalError>;
+    /// 回读能力自述（V1/G-A1-01）：`true` = [`Self::angle`] 是硬件观测
+    /// （sysfs duty 反演 / 板侧已落角镜像 / sim 设备态）；缺省 `false` = 命令回显
+    /// 或无后端——自检动作腿据此判"缺观测手"，禁止回显冒称动作通过。
+    fn readback_observed(&self) -> bool {
+        false
+    }
 }
 
 /// 位置读数来源（批N3，全案 §1 坑 11：开环舵机的"位置"不是测量——任何把

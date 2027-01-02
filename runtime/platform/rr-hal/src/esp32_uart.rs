@@ -138,6 +138,10 @@ impl Rr3PwmServo for Rr3Esp32UartServo {
         conn.rr3_ok();
         Ok(())
     }
+
+    fn readback_observed(&self) -> bool {
+        true
+    }
 }
 
 /// 回显一致性：板侧生效角必须与设定角逐度一致（round-trip 判据的协议面）。

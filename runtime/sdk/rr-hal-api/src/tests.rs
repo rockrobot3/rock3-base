@@ -97,6 +97,12 @@ fn placehold_unsupport() {
         p.rr3_switch("rail5v", false),
         Err(Rr3HalError::Unsupported("placeholder/rail"))
     ));
+    let mut servo: Box<dyn Rr3PwmServo> = Box::new(Rr3UnavailableSource);
+    assert!(!servo.readback_observed(), "占位后端不冒称有回读观测");
+    assert!(matches!(
+        servo.set_angle(90),
+        Err(Rr3HalError::Unsupported("placeholder/pwm"))
+    ));
 }
 
 /// P-15（T-6）：档位词表四态在册——`Unknown` 与三电平档在接口上可区分，

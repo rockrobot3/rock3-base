@@ -50,6 +50,10 @@ impl crate::Rr3PwmServo for Rr3SimServo {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
+
+    fn readback_observed(&self) -> bool {
+        true
+    }
 }
 
 /// sim 数字输出（虚拟 GPIO 通道）：电平记录在内存。LED 与继电器各持一路。

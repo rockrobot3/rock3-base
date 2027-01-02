@@ -282,6 +282,10 @@ impl Rr3PwmServo for Rr3LinuxPwmServo {
         pwm_write(&self.pwm_dir().join("enable"), 0)?;
         pwm_write(&self.pwm_dir().join("duty_cycle"), 0)
     }
+
+    fn readback_observed(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

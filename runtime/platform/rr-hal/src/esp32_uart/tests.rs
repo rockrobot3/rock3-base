@@ -156,3 +156,10 @@ fn task_rr_core_truth() {
         "桥面定档 1.5M：与板固件 UART2_BAUD_HZ 共用 rr-periph-proto 常量"
     );
 }
+
+/// 桥档回读能力自述（V1/G-A1-01）：板侧 `angle` 查询回已落角镜像，属硬件观测。
+#[test]
+fn servo_bridge_readback_observed() {
+    let s = Rr3Esp32UartServo::rr3_esp32_servo_baud(PathBuf::from("/nonexistent"), "pan", 115200);
+    assert!(s.readback_observed(), "板侧镜像角属可观测回读");
+}
