@@ -15,12 +15,9 @@ use rrd::RRD_UNSUPPORTED;
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let cfg = match cli::rr3_cli_parse(&args) {
+    let cfg = match rr3_cfg_or_exit(&args) {
         Ok(c) => c,
-        Err(e) => {
-            rrd::rr3_log_fatal(&e);
-            return std::process::ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
 
     // 三处路径（套接字/叠加层/装配单）在打印横幅**之前**一次性绝对化：
@@ -44,6 +41,19 @@ fn main() -> std::process::ExitCode {
 
     rr3_banner_print(&cfg, &topics, overlay.as_deref(), &added);
     rr3_run(cfg, topics)
+}
+
+/// 解析入口（含 help 早退）：help 是控制动作，在 parse 之前裁决——打印用法并以 0
+/// 退出（否则会被装配面必选门当缺参拒掉，帮助还搭一条致命日志）；解析错按 1 退出。
+fn rr3_cfg_or_exit(args: &[String]) -> Result<cli::RrdConfig, std::process::ExitCode> {
+    if cli::rr3_cli_wants_help(args) {
+        println!("{}", cli::rr3_cli_usage());
+        return Err(std::process::ExitCode::SUCCESS);
+    }
+    cli::rr3_cli_parse(args).map_err(|e| {
+        rrd::rr3_log_fatal(&e);
+        std::process::ExitCode::FAILURE
+    })
 }
 
 /// 主题装载（叠加层合并）：失败逐条点名并交回 None，由 main 统一非 0 退出。

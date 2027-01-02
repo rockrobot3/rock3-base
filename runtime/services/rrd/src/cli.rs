@@ -53,7 +53,19 @@ pub struct RrdConfig {
 /// 不变，只是"两可都不选"从此不是合法启动方式。拒绝发生在 parse 处，非 0 退出。
 const ASSEMBLY_SURFACE_REQUIRED: &str = "启动缺装配面：--profile（装机正门）与 --manifest（调试后门）至少给其一——两者都不给时装载门整体不跑（rrd 空起、十条校验零判定位），基-23 起不再合法";
 
-const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--machine <name>] [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>]\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--machine 覆盖装配单顶层 machine（同一装配单对多台物理机）；缺省用装配单 machine。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。";
+const USAGE: &str = "用法: rrd [--socket <path>] [--contracts <dir>] (--profile <path> | --manifest <path> | --manifest <path> --manifest <path> ...) [--machine <name>] [--topics-overlay <path>] [--restart-base-ms <n>] [--pre-register-timeout-ms <n>] [--watchdog-tick-ms <n>] [--boot-role <role>] | rrd -h | --help\n说明: --contracts 定位包内契约目录（topics.toml/slots.toml，缺省编译期仓内路径——deb 装机必给）。--machine 覆盖装配单顶层 machine（同一装配单对多台物理机）；缺省用装配单 machine。--boot-role 的值原样注入 boot 子进程的 RR3_SIM_PEER_ROLE，取值由夹具解释，rrd 不校验（E-6）。装配面必选（基-23）：--profile（装机正门）与 --manifest（调试后门）至少给其一；两者同给也拒（Q3：两路径共用仲裁与 spawn，不双真值）。-h/--help 打印本用法并以 0 退出（控制动作，在解析之前裁决，不参与装配面必选门）。";
+
+/// help 开关识别（生产入口 main 在 parse 之前调用）：help 是控制动作不是运行配置，
+/// 与"装配面必选"门不同族——混进解析循环会被必选门当缺参拒掉，`rrd --help`
+/// 既打印用法又以非 0 退出（cfg_backup 薄壳同款：帮助在 parse 前裁决）。
+pub fn rr3_cli_wants_help(args: &[String]) -> bool {
+    args.iter().any(|a| a == "-h" || a == "--help")
+}
+
+/// 用法文本只读口（main 的 help 臂打印源，与报错尾附的 USAGE 同一份）。
+pub fn rr3_cli_usage() -> &'static str {
+    USAGE
+}
 
 /// `--pre-register-timeout-ms` 的上界（5min）：超长值会让注册读超时形同虚设
 /// （连接可长期占用并发槽），boot 核对线程也会跟着长睡；5min 已远超任何真实
@@ -178,9 +190,10 @@ fn rr3_cli_arg(cfg: &mut RrdConfig, args: &[String], i: usize) -> Result<usize, 
     handle(cfg, args, i)
 }
 
-/// 开关 → 族处理器（路径/数值/杂项三族；未知开关由查表失败点名）。
+/// 开关 → 族处理器（路径/数值/杂项三族；未知开关由查表失败点名）。help 不在表内：
+/// 它由 [`rr3_cli_wants_help`] 在 parse 之前裁决，不是配置项。
 type Rr3ArgHandler = fn(&mut RrdConfig, &[String], usize) -> Result<usize, String>;
-const RR3_ARG_HANDLERS: [(&str, Rr3ArgHandler); 12] = [
+const RR3_ARG_HANDLERS: [(&str, Rr3ArgHandler); 10] = [
     ("--socket", rr3_cli_path),
     ("--topics-overlay", rr3_cli_path),
     ("--contracts", rr3_cli_path),
@@ -190,9 +203,7 @@ const RR3_ARG_HANDLERS: [(&str, Rr3ArgHandler); 12] = [
     ("--restart-base-ms", rr3_cli_num),
     ("--pre-register-timeout-ms", rr3_cli_num),
     ("--watchdog-tick-ms", rr3_cli_num),
-    ("--boot-role", rr3_cli_misc),
-    ("-h", rr3_cli_misc),
-    ("--help", rr3_cli_misc),
+    ("--boot-role", rr3_cli_role),
 ];
 
 /// 路径型参数族：值走 `need_path_value`（缺值/疑似开关一律拒，不静默回落）。
@@ -293,18 +304,6 @@ const RR3_NUM_OPTS: [(&str, Rr3NumSet); 3] = [
         Ok(())
     }),
 ];
-
-/// 杂项参数族：boot-role 的两道拒法 + help。
-fn rr3_cli_misc(cfg: &mut RrdConfig, args: &[String], i: usize) -> Result<usize, String> {
-    match args[i].as_str() {
-        "--boot-role" => rr3_cli_role(cfg, args, i),
-        "-h" | "--help" => {
-            println!("{USAGE}");
-            Ok(i + 1)
-        }
-        other => Err(format!("未知选项 {other}\n{USAGE}")),
-    }
-}
 
 /// `--machine`：物理机器覆盖名；疑似开关由 `need_path_value` 拒、字符集由
 /// [`crate::profile::rr3_machine_ok`] 拒（与装配单 machine 键同一道闸）。

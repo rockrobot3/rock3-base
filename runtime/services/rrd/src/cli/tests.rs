@@ -72,6 +72,28 @@ fn boot_role_rejections() {
     );
 }
 
+/// help 是控制动作：在 parse 之前由 main 裁决（打印用法并以 0 退出），不进解析循环
+/// ——混进循环会被装配面必选门当"缺装配面"拒掉，`rrd --help` 打印用法后非 0 退出。
+#[test]
+fn help_flag_control() {
+    for args in [
+        a(&["--help"]),
+        a(&["-h"]),
+        a(&["--profile", "/p.toml", "--help"]),
+    ] {
+        assert!(rr3_cli_wants_help(&args), "{args:?} 应识别为 help");
+    }
+    assert!(!rr3_cli_wants_help(&a(&["--profile", "/p.toml"])));
+    assert!(!rr3_cli_wants_help(&a(&[])));
+    assert!(
+        rr3_cli_usage().contains("用法: rrd") && rr3_cli_usage().contains("--help"),
+        "用法文本须自述 help 开关"
+    );
+    // 解析层不再收 help：绕过 main 直调 parse 按未知选项报错，不静默吞掉
+    let e = rr3_cli_parse(&a(&["--help"])).expect_err("help 不属配置解析");
+    assert!(e.contains("未知选项 --help"), "{e}");
+}
+
 mod defaults;
 mod doors;
 mod numeric;
