@@ -302,3 +302,6 @@ pub(super) fn rr3_build(
         )?
         .build()
 }
+
+#[cfg(test)]
+mod tests;

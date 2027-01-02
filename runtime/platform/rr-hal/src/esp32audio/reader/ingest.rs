@@ -144,3 +144,6 @@ fn rr3_esp32_lost(
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

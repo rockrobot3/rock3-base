@@ -314,3 +314,6 @@ fn rr3_display_esp32() -> (Box<dyn crate::Rr3Display>, &'static str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

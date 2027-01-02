@@ -93,6 +93,12 @@ pub(super) struct Rr3Esp32AudioCore {
     pub(super) reconnects: AtomicU64,
 }
 
+#[cfg(test)]
+#[path = "core/tests/support.rs"]
+mod test_support;
+#[cfg(test)]
+pub(super) use test_support::rr3_core_test;
+
 /// 断连重连（永不放弃）：歇口 → [`HANDSHAKE_TRIES`] 轮逐次**重开 fd** + 握手
 /// （宿主侧 USB RX 冻结唯一捅法）；全败外层循环续轮。stop 置位即收兵回 None。
 ///

@@ -225,3 +225,6 @@ impl Rr3BridgeConn {
         self.conn.as_mut().ok_or(Rr3HalError::Busy)
     }
 }
+
+#[cfg(test)]
+mod tests;
